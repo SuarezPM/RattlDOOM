@@ -1,0 +1,88 @@
+// RL-T012 driver (unproved test harness, no claims). stdin: u32 LE length, the WAD bytes, then query names one per
+// line. stdout: the same text as wadharness.c (numlumps, `lump i NAME position size`, `find NAME index`).
+#![targets("x86_64-linux")]
+
+fn number(out: &mut Vec<u8>, value: i64) {
+    if value < 0 {
+        out.push(b'-');
+    }
+    let mut v: u64 = if value < 0 { (0 - (value + 1)) as u64 + 1 } else { value as u64 };
+    let mut digits = [0u8; 20];
+    let mut n = 0;
+    loop {
+        digits[n] = b'0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    while n > 0 {
+        n -= 1;
+        out.push(digits[n]);
+    }
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    let mut chunk = [0u8; 65536];
+    loop {
+        match std::io::read(0, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut k = 0;
+                while k < n {
+                    input.push(chunk[k]);
+                    k += 1;
+                }
+            }
+            Err(_) => return 1,
+        }
+    }
+    let len = u32::from_le_bytes([input[0], input[1], input[2], input[3]]) as usize;
+    let wad = match wad::parse(&input[4..4 + len]) {
+        Some(w) => w,
+        None => return 2,
+    };
+    let mut out = Vec::new();
+    for b in b"numlumps " { out.push(*b); }
+    number(&mut out, wad.lumps.len() as i64);
+    out.push(b'\n');
+    let mut i = 0;
+    while i < wad.lumps.len() {
+        let l = wad.lumps[i];
+        for b in b"lump " { out.push(*b); }
+        number(&mut out, i as i64);
+        out.push(b' ');
+        let mut k = 0;
+        while k < 8 && l.name[k] != 0 {
+            out.push(l.name[k]);
+            k += 1;
+        }
+        out.push(b' ');
+        number(&mut out, l.position as i64);
+        out.push(b' ');
+        number(&mut out, l.size as i64);
+        out.push(b'\n');
+        i += 1;
+    }
+    let mut start = 4 + len;
+    let mut j = start;
+    while j < input.len() {
+        if input[j] == b'\n' {
+            let q = &input[start..j];
+            for b in b"find " { out.push(*b); }
+            for b in q { out.push(*b); }
+            out.push(b' ');
+            match wad::check_num_for_name(&wad, q) {
+                Some(x) => number(&mut out, x as i64),
+                None => number(&mut out, -1),
+            }
+            out.push(b'\n');
+            start = j + 1;
+        }
+        j += 1;
+    }
+    let _ = std::io::write(1, &out);
+    0
+}

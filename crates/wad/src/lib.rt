@@ -1,0 +1,122 @@
+// WAD files (w_wad.c of Chocolate Doom 3.1.1, GPL-2.0-or-later): header, directory and name lookup.
+// The parser is total: input that C would reject with I_Error, or read past the end of, gives None (tier 3).
+#![targets("x86_64-linux")]
+
+/// One directory entry. `position` and `size` are C `int`s read with LONG(), so they stay signed.
+#[derive(Clone, Copy, Drop)]
+pub struct Lump {
+    pub name: [u8; 8],
+    pub position: i32,
+    pub size: i32,
+}
+
+#[derive(Drop)]
+pub struct Wad {
+    pub lumps: Vec<Lump>,
+}
+
+/// A little-endian 32-bit word at `at`, if the four bytes are there.
+#[total]
+fn word_at(bytes: &[u8], at: usize) -> Option<u32>
+    ensures { (w : ℕ) → result ≡ Some w → at + 4 ≤ length bytes.now }
+{
+    if at > bytes.len() || bytes.len() - at < 4 {
+        return None;
+    }
+    Some(u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]))
+}
+
+/// LONG(): the same four bytes read as a signed C `int`.
+#[total]
+fn int_at(bytes: &[u8], at: usize) -> Option<i32>
+    ensures { (w : ℤ) → result ≡ Some w → at + 4 ≤ length bytes.now }
+{
+    if at > bytes.len() || bytes.len() - at < 4 {
+        return None;
+    }
+    Some(i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]))
+}
+
+/// The 16-byte directory entry `i` of a table at `table`: filepos, size, name[8].
+#[total]
+fn entry_at(bytes: &[u8], table: usize, i: usize) -> Option<Lump> {
+    if i > (usize::MAX - table) / 16 {
+        return None;
+    }
+    let at = table + i * 16;
+    let position = match int_at(bytes, at) {
+        Some(w) => w,
+        None => return None,
+    };
+    let size = match int_at(bytes, at + 4) {
+        Some(w) => w,
+        None => return None,
+    };
+    if bytes.len() - at < 16 {
+        return None;
+    }
+    let n = at + 8;
+    let name = [bytes[n], bytes[n + 1], bytes[n + 2], bytes[n + 3], bytes[n + 4], bytes[n + 5], bytes[n + 6], bytes[n + 7]];
+    Some(Lump { name, position, size })
+}
+
+/// W_AddFile for a WAD: "IWAD" or "PWAD", numlumps and infotableofs, then the directory.
+#[total]
+pub fn parse(bytes: &[u8]) -> Option<Wad> {
+    if bytes.len() < 12 || !(bytes[0] == b'I' || bytes[0] == b'P') || bytes[1] != b'W' || bytes[2] != b'A' || bytes[3] != b'D' {
+        return None;
+    }
+    let numlumps = match word_at(bytes, 4) {
+        Some(w) => w as usize,
+        None => return None,
+    };
+    let table = match word_at(bytes, 8) {
+        Some(w) => w as usize,
+        None => return None,
+    };
+    let mut lumps = Vec::new();
+    for i in 0..numlumps {
+        match entry_at(bytes, table, i) {
+            Some(lump) => lumps.push(lump),
+            None => return None,
+        }
+    }
+    Some(Wad { lumps })
+}
+
+/// C's toupper in the "C" locale.
+#[total]
+fn upper(c: u8) -> u8 {
+    if c >= b'a' && c <= b'z' { c - 32 } else { c }
+}
+
+/// strncasecmp(lump, name, 8) == 0, with `name` read as a C string (NUL past its end).
+#[total]
+pub fn same_name(lump: &[u8; 8], name: &[u8]) -> bool {
+    for k in 0..8 {
+        let a = upper(lump[k]);
+        let b = if k < name.len() { upper(name[k]) } else { 0 };
+        if a != b {
+            return false;
+        }
+        if a == 0 {
+            return true;
+        }
+    }
+    true
+}
+
+/// W_CheckNumForName: the LAST lump whose name matches, so later lumps (patch WADs) take precedence.
+#[total]
+pub fn check_num_for_name(wad: &Wad, name: &[u8]) -> Option<usize>
+    ensures { (i : ℕ) → result ≡ Some i → i < length wad.now.lumps }
+{
+    let mut i = wad.lumps.len();
+    while i > 0 {
+        i -= 1;
+        if same_name(&wad.lumps[i].name, name) {
+            return Some(i);
+        }
+    }
+    None
+}

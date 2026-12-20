@@ -17,3 +17,14 @@ for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlie
 printf '\x01' | ./driver > rgot.bin
 cmp got.bin expect.bin && echo "fixed: 10000/10000 pairs equal (FixedMul, FixedDiv)"
 cmp rgot.bin random.bin && echo "random: 512 P_Random + 512 M_Random equal"
+
+# RL-T012: lump table and W_CheckNumForName against the unmodified w_wad.c.
+wadfile=${WAD:-$proj/rattle/x86-model/x86-examples/doom/work/root/usr/share/games/doom/freedoom1.wad}
+tar xzf "$proj/workspaces/lab/refdata/chocolate-doom/chocolate-doom-3.1.1.tar.gz" --wildcards '*/src/*.h' '*/src/w_wad.c'
+gcc -O2 -g -include config.h -I "$here/stubwad" -I "$src" "$here/wadharness.c" "$src/w_wad.c" "$here/stubwad/stubs.c" -o wadharness
+"$R/build/rattle" build --crate-name wadmain --output wadmain --unproved --library-crates core,os,access,heap,global,alloc,std "${args[@]}" \
+  "wad=$rl/crates/wad/src/lib.rt$earlier" "wadmain=$here/wadmain.rt$earlier,wad"
+python3 -I "$here/wad_queries.py" "$wadfile" > queries.txt
+./wadharness "$wadfile" < queries.txt > wad.expect
+python3 -I -c 'import struct,sys; w=open(sys.argv[1],"rb").read(); sys.stdout.buffer.write(struct.pack("<I",len(w))+w+open(sys.argv[2],"rb").read())' "$wadfile" queries.txt | ./wadmain > wad.got
+cmp wad.got wad.expect && echo "wad: $(grep -c '^lump' wad.expect) lumps and $(grep -c '^find' wad.expect) lookups equal"

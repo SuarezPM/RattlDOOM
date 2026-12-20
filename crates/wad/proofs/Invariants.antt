@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wad.crate.given use check_num_for_name-given
+from RattleGenerated.Prelude use length, ◌≤◌
+
+abbrev pub check_num_for_name {𝓁} : check_num_for_name-given {𝓁, _}
+check_num_for_name = record {
+  loop-i = λ now. now.i ≤ length now.wad.now.lumps;
+  loop-i-measure = λ now. now.i;
+}
