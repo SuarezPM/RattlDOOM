@@ -1,0 +1,48 @@
+// Doom's table-driven random numbers (m_random.c of Chocolate Doom 3.1.1, GPL-2.0-or-later).
+// The two indices live in an explicit context (RL-D5), not in C's globals.
+#![targets("x86_64-linux")]
+
+use tables::RNDTABLE;
+
+#[derive(Drop)]
+pub struct Rng {
+    pub rndindex: u8,
+    pub prndindex: u8,
+}
+
+impl Rng {
+    /// M_ClearRandom.
+    #[total]
+    pub fn new() -> Rng
+        ensures { result.rndindex ≡ 0 × result.prndindex ≡ 0 }
+    {
+        Rng { rndindex: 0, prndindex: 0 }
+    }
+
+    /// M_ClearRandom on an existing context.
+    #[total]
+    pub fn clear(&mut self)
+        ensures { self.new.rndindex ≡ 0 × self.new.prndindex ≡ 0 }
+    {
+        self.rndindex = 0;
+        self.prndindex = 0;
+    }
+
+    /// P_Random: the play simulation's stream; `(prndindex + 1) & 0xff`, then the table entry.
+    #[total]
+    pub fn p_random(&mut self) -> u8
+        ensures { self.new.prndindex ≡ (self.old.prndindex + 1) % 256 × self.new.rndindex ≡ self.old.rndindex }
+    {
+        self.prndindex = self.prndindex.wrapping_add(1);
+        RNDTABLE[self.prndindex as usize]
+    }
+
+    /// M_Random: the menu and sound stream, which demos do not depend on.
+    #[total]
+    pub fn m_random(&mut self) -> u8
+        ensures { self.new.rndindex ≡ (self.old.rndindex + 1) % 256 × self.new.prndindex ≡ self.old.prndindex }
+    {
+        self.rndindex = self.rndindex.wrapping_add(1);
+        RNDTABLE[self.rndindex as usize]
+    }
+}

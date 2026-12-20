@@ -1,0 +1,44 @@
+// Doom's 16.16 fixed point and binary angles (m_fixed.h/.c, tables.h of Chocolate Doom 3.1.1), GPL-2.0-or-later.
+// Wrap semantics per RL-D8; every C UB or implementation-defined step is an explicit, proved choice (UB ledger).
+#![targets("x86_64-linux")]
+
+pub type Fixed = i32;
+pub type Angle = u32;
+
+pub const FRACBITS: u32 = 16;
+pub const FRACUNIT: i32 = 65536;
+
+/// C's `(int)` of an `int64_t` on x86-64: the low 32 bits, two's complement (RL-UB-0001).
+#[total]
+pub fn trunc_i32(x: i64) -> i32
+    ensures { result ≡ specs.trunc32 x }
+{
+    let low = x.rem_euclid(4294967296);
+    if low >= 2147483648 {
+        (low - 4294967296) as i32
+    } else {
+        low as i32
+    }
+}
+
+/// FixedMul: `((int64_t) a * (int64_t) b) >> FRACBITS`, arithmetic shift, then truncated.
+#[total]
+pub fn fixed_mul(a: i32, b: i32) -> i32
+    ensures { result ≡ specs.fixed_mul a b }
+{
+    trunc_i32((a as i64) * (b as i64) >> 16)
+}
+
+/// FixedDiv: saturate when `(abs(a) >> 14) >= abs(b)`, else `((int64_t) a << FRACBITS) / b`.
+/// C's `abs(INT_MIN)` stays INT_MIN (RL-UB-0003); a zero divisor that slips past the guard (only for
+/// a = INT_MIN, where C divides by zero) saturates like the guard's branch (RL-UB-0004).
+#[total]
+pub fn fixed_div(a: i32, b: i32) -> i32
+    ensures { result ≡ specs.fixed_div a b }
+{
+    if (a.wrapping_abs() >> 14) >= b.wrapping_abs() || b == 0 {
+        if (a < 0) != (b < 0) { i32::MIN } else { i32::MAX }
+    } else {
+        trunc_i32((a as i64) * 65536 / (b as i64))
+    }
+}

@@ -1,0 +1,37 @@
+// RL-T010/T011 driver (unproved test harness, no claims): stdin byte 0 selects the mode.
+// 0: (a, b) little-endian i32 pairs until EOF → (fixed_mul, fixed_div) pairs. 1: 512 p_random, then 512 m_random.
+#![targets("x86_64-linux")]
+
+use random::Rng;
+
+fn main() -> u8 {
+    let mut mode = [255u8];
+    let _ = std::io::read(0, &mut mode);
+    if mode[0] == 1 {
+        let mut rng = Rng::new();
+        let mut out = [0u8; 1024];
+        let mut i = 0;
+        while i < 512 {
+            out[i] = rng.p_random();
+            i += 1;
+        }
+        while i < 1024 {
+            out[i] = rng.m_random();
+            i += 1;
+        }
+        let _ = std::io::write(1, &out);
+        return 0;
+    }
+    let mut buf = [0u8; 8];
+    loop {
+        match std::io::read(0, &mut buf) {
+            Ok(8) => {}
+            _ => return 0,
+        }
+        let a = i32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
+        let b = i32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+        let m = fixed::fixed_mul(a, b).to_le_bytes();
+        let d = fixed::fixed_div(a, b).to_le_bytes();
+        let _ = std::io::write(1, &[m[0], m[1], m[2], m[3], d[0], d[1], d[2], d[3]]);
+    }
+}

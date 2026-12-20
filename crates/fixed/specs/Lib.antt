@@ -1,0 +1,32 @@
+-- Doom's 16.16 fixed point (m_fixed.c of Chocolate Doom 3.1.1, GPL-2.0-or-later), stated over ℤ (RL-D8).
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleIntegers.Integer use floor_div, ltb_ℤ, magnitude, negsuc, pos, ℤ, ◌*ℤ◌, ◌/ℤ◌, ◌≤ℤ◌
+from Rattle.core.specs.Numbers.Int use wrapped, shifted_right
+from std.Bool use Bool, cond, false, not, true
+
+-- C's `(int)` of a wider value on this target: the low 32 bits, two's complement.
+abbrev pub trunc32 : ℤ → ℤ
+trunc32 x = wrapped 32 x
+
+-- FixedMul: ((int64) a * b) >> 16, then (fixed_t).
+abbrev pub fixed_mul : ℤ → ℤ → ℤ
+fixed_mul a b = trunc32 (shifted_right (a *ℤ b) 16)
+
+-- C's abs on an int: abs(INT_MIN) is INT_MIN in practice (UB site RL-UB-0003).
+abbrev pub cabs : ℤ → ℤ
+cabs a = wrapped 32 (pos (magnitude a))
+
+-- (a ^ b) < 0: the signs differ.
+abbrev pub signs_differ : ℤ → ℤ → Bool
+signs_differ a b = cond (ltb_ℤ a (pos 0)) (not (ltb_ℤ b (pos 0))) (ltb_ℤ b (pos 0))
+
+-- The guard (abs(a) >> 14) >= abs(b); a zero divisor that slips past it (a = INT_MIN) is taken by the guard's
+-- branch too (UB site RL-UB-0004: C divides by zero there).
+abbrev pub saturates : ℤ → ℤ → Bool
+saturates a b = cond (ltb_ℤ (shifted_right (cabs a) 14) (cabs b)) (cond (ltb_ℤ b (pos 0)) false (not (ltb_ℤ (pos 0) b))) true
+
+abbrev pub fixed_div : ℤ → ℤ → ℤ
+fixed_div a b =
+    cond (saturates a b)
+        (cond (signs_differ a b) (negsuc 2147483647) (pos 2147483647))
+        (trunc32 ((a *ℤ pos 65536) /ℤ b))
