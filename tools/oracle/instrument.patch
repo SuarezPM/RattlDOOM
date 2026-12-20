@@ -1,0 +1,175 @@
+diff -ruN a/src/doom/CMakeLists.txt b/src/doom/CMakeLists.txt
+--- a/src/doom/CMakeLists.txt	2025-08-16 14:17:00.000000000 -0300
++++ b/src/doom/CMakeLists.txt	2026-12-20 02:40:11.862575910 -0300
+@@ -29,6 +29,7 @@
+             info.c          info.h
+             m_menu.c        m_menu.h
+             m_random.c      m_random.h
++            rl_trace.c
+             p_ceilng.c
+             p_doors.c
+             p_enemy.c
+diff -ruN a/src/doom/d_main.c b/src/doom/d_main.c
+--- a/src/doom/d_main.c	2025-08-16 14:17:00.000000000 -0300
++++ b/src/doom/d_main.c	2026-12-20 02:40:11.862077071 -0300
+@@ -284,6 +284,7 @@
+     M_Drawer ();          // menu is drawn even on top of everything
+     NetUpdate ();         // send out any new accumulation
+ 
++    { void RL_TraceFrame(void); RL_TraceFrame(); }  // RL: oracle trace (logging only)
+     return wipe;
+ }
+ 
+diff -ruN a/src/doom/g_game.c b/src/doom/g_game.c
+--- a/src/doom/g_game.c	2025-08-16 14:17:00.000000000 -0300
++++ b/src/doom/g_game.c	2026-12-20 02:40:11.861165278 -0300
+@@ -1078,6 +1078,7 @@
+ 	D_PageTicker (); 
+ 	break;
+     }        
++    { void RL_TraceTic(void); RL_TraceTic(); }  // RL: oracle trace (logging only)
+ } 
+  
+  
+diff -ruN a/src/doom/m_random.c b/src/doom/m_random.c
+--- a/src/doom/m_random.c	2025-08-16 14:17:00.000000000 -0300
++++ b/src/doom/m_random.c	2026-12-20 02:40:11.862476581 -0300
+@@ -43,6 +43,8 @@
+     120, 163, 236, 249
+ };
+ 
++unsigned char RL_RndTable(int i) { return rndtable[i & 0xff]; }  // RL: read-only accessor for the trace dump
++
+ int	rndindex = 0;
+ int	prndindex = 0;
+ 
+diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
+--- a/src/doom/rl_trace.c	1969-12-31 21:00:00.000000000 -0300
++++ b/src/doom/rl_trace.c	2026-12-20 02:40:11.851885083 -0300
+@@ -0,0 +1,126 @@
++// Rattloom oracle instrumentation (logging only). Active only when the environment variable RL_TRACE names a file.
++// Writes one JSON object per line: tic records (end of G_Ticker) and frame records (end of D_Display), and once,
++// a table dump to "$RL_TRACE.tables.json". Never changes game state.
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <stdint.h>
++#include "doomdef.h"
++#include "doomstat.h"
++#include "d_player.h"
++#include "info.h"
++#include "p_local.h"
++#include "r_state.h"
++#include "tables.h"
++#include "w_wad.h"
++#include "z_zone.h"
++#include "i_video.h"
++#include "m_random.h"
++
++extern int rndindex, prndindex;
++extern fixed_t viewx, viewy;
++extern angle_t viewangle;
++unsigned char RL_RndTable(int i);
++
++static FILE *rl_out;
++static int rl_state;  // 0 unknown, 1 on, -1 off
++static int rl_frame;
++
++static int RL_On(void)
++{
++    if (rl_state == 0)
++    {
++        const char *p = getenv("RL_TRACE");
++        rl_state = (p && *p) ? 1 : -1;
++        if (rl_state == 1)
++        {
++            rl_out = fopen(p, "w");
++            if (!rl_out) rl_state = -1;
++        }
++    }
++    return rl_state == 1;
++}
++
++static uint64_t fnv(uint64_t h, const void *data, size_t n)
++{
++    const unsigned char *b = data;
++    for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 0x100000001b3ULL; }
++    return h;
++}
++
++static uint64_t fnv_le32(uint64_t h, uint32_t v)
++{
++    unsigned char b[4] = { v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff };
++    return fnv(h, b, 4);
++}
++
++static void RL_DumpTables(void)
++{
++    const char *p = getenv("RL_TRACE");
++    char name[4096];
++    snprintf(name, sizeof name, "%s.tables.json", p);
++    FILE *f = fopen(name, "w");
++    if (!f) return;
++    fprintf(f, "{\"finesine\":[");
++    for (int i = 0; i < 5 * FINEANGLES / 4; i++) fprintf(f, "%s%d", i ? "," : "", finesine[i]);
++    fprintf(f, "],\"finetangent\":[");
++    for (int i = 0; i < FINEANGLES / 2; i++) fprintf(f, "%s%d", i ? "," : "", finetangent[i]);
++    fprintf(f, "],\"tantoangle\":[");
++    for (int i = 0; i <= SLOPERANGE; i++) fprintf(f, "%s%u", i ? "," : "", (unsigned) tantoangle[i]);
++    fprintf(f, "],\"rndtable\":[");
++    for (int i = 0; i < 256; i++) fprintf(f, "%s%u", i ? "," : "", RL_RndTable(i));
++    fprintf(f, "],\"states\":[");
++    for (int i = 0; i < NUMSTATES; i++)
++        fprintf(f, "%s[%d,%d,%d,%d,%d,%d,%d]", i ? "," : "", (int) states[i].sprite, (int) states[i].frame, states[i].tics,
++                states[i].action.acv != NULL, (int) states[i].nextstate, states[i].misc1, states[i].misc2);
++    fprintf(f, "],\"mobjinfo\":[");
++    for (int i = 0; i < NUMMOBJTYPES; i++)
++    {
++        mobjinfo_t *m = &mobjinfo[i];
++        fprintf(f, "%s[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]", i ? "," : "",
++                m->doomednum, m->spawnstate, m->spawnhealth, m->seestate, m->seesound, m->reactiontime, m->attacksound,
++                m->painstate, m->painchance, m->painsound, m->meleestate, m->missilestate, m->deathstate, m->xdeathstate,
++                m->deathsound, m->speed, m->radius, m->height, m->mass, m->damage, m->activesound, m->flags);
++    }
++    fprintf(f, "],\"playpal\":[");
++    const unsigned char *pal = W_CacheLumpName("PLAYPAL", PU_STATIC);
++    int len = W_LumpLength(W_GetNumForName("PLAYPAL"));
++    for (int i = 0; i < len; i++) fprintf(f, "%s%u", i ? "," : "", pal[i]);
++    fprintf(f, "]}\n");
++    fclose(f);
++}
++
++void RL_TraceTic(void)
++{
++    static int dumped;
++    if (!RL_On()) return;
++    if (!dumped) { RL_DumpTables(); dumped = 1; }
++    mobj_t *pm = players[consoleplayer].mo;
++    uint64_t h = 0xcbf29ce484222325ULL;
++    int n = 0;
++    for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next)
++    {
++        n++;
++        if (t->function.acp1 == (actionf_p1) P_MobjThinker)
++        {
++            mobj_t *m = (mobj_t *) t;
++            h = fnv_le32(h, (uint32_t) m->x); h = fnv_le32(h, (uint32_t) m->y); h = fnv_le32(h, (uint32_t) m->z);
++            h = fnv_le32(h, (uint32_t) m->angle); h = fnv_le32(h, (uint32_t) (m->state - states)); h = fnv_le32(h, (uint32_t) m->flags);
++        }
++    }
++    fprintf(rl_out, "{\"k\":\"tic\",\"gametic\":%d,\"prndindex\":%d,\"rndindex\":%d,", gametic, prndindex, rndindex);
++    if (pm)
++        fprintf(rl_out, "\"player\":{\"x\":%d,\"y\":%d,\"z\":%d,\"angle\":%u,\"momx\":%d,\"momy\":%d,\"health\":%d},",
++                pm->x, pm->y, pm->z, (unsigned) pm->angle, pm->momx, pm->momy, pm->health);
++    fprintf(rl_out, "\"thinkers\":%d,\"mobj_fnv\":\"%016llx\",\"view\":{\"x\":%d,\"y\":%d,\"angle\":%u}}\n",
++            n, (unsigned long long) h, viewx, viewy, (unsigned) viewangle);
++    fflush(rl_out);
++}
++
++void RL_TraceFrame(void)
++{
++    if (!RL_On()) return;
++    uint64_t h = fnv(0xcbf29ce484222325ULL, I_VideoBuffer, SCREENWIDTH * SCREENHEIGHT * sizeof(pixel_t));
++    fprintf(rl_out, "{\"k\":\"frame\",\"index\":%d,\"gametic\":%d,\"vbuf_fnv\":\"%016llx\"}\n", ++rl_frame, gametic, (unsigned long long) h);
++    fflush(rl_out);
++}

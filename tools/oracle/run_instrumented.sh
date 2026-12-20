@@ -3,7 +3,8 @@
 # hash the last 70 frames. With RL_TRACE set (instrumented build), also writes oracle/trace.jsonl.
 set -euo pipefail
 DOOM=/home/thelinconx/Proyectos/project_rattle/rattle/x86-model/x86-examples/doom
-BIN=${BIN:-/home/thelinconx/Proyectos/project_rattle/workspaces/rattloom/work/choco/chocolate-doom}
+BIN=${1:-/home/thelinconx/Proyectos/project_rattle/workspaces/rattloom/work/choco/chocolate-doom}
+RL_TRACE=${2:-}
 wad=$DOOM/work/root/usr/share/games/doom/freedoom1.wad
 frames=70
 cd /work && rm -rf out && mkdir out && cd out
@@ -19,3 +20,7 @@ n=0
 for f in $(printf '%s\n' SDL_window* | tail -n $frames); do mv "$f" $((n += 1)).bmp; done
 cat ./?.bmp ./??.bmp | sha256sum
 echo "exit status $status"
+if [ -n "$RL_TRACE" ]; then
+  mkdir -p "$(dirname "$RL_TRACE")"
+  for i in $(seq 1 70); do printf '%s %s\n' "$i" "$(sha256sum < $i.bmp | cut -c1-64)"; done > "$(dirname "$RL_TRACE")/bmp_sha256.txt"
+fi
