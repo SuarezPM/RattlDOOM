@@ -1,0 +1,27 @@
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import ub_ledger  # noqa: E402
+
+SITE = {"site_id": "RL-UB-0001", "kind": "UB-SOV", "c_location": {"file": "src/doom/m_fixed.c", "line": 40, "function": "FixedMul"},
+        "rattle_location": {"crate": "fixed", "file": "src/lib.rt", "line": 10}, "discovered_by": "review", "semantics": "wrapping",
+        "oracle_impact": "unknown", "run_ids": []}
+
+
+def test_append_validate_report(tmp_path):
+    p = tmp_path / "ub.jsonl"
+    ub_ledger.append(SITE, p)
+    with pytest.raises(ValueError):
+        ub_ledger.append(SITE, p)  # duplicate
+    with pytest.raises(ValueError):
+        ub_ledger.append(dict(SITE, site_id="RL-UB-0002", kind="NOPE"), p)
+    assert "| UB-SOV | wrapping | 1 |" in ub_ledger.report(p)
+
+
+def test_schema_equals_sdd():
+    a = Path(__file__).resolve().parents[3] / "sdd/specs/003-rattloom/contracts/rl-ub-site.schema.json"
+    assert a.read_bytes() == (Path(__file__).resolve().parents[1] / "tools/rl-ub-site.schema.json").read_bytes()

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rattle-lab.local/schemas/rl-ub-site.schema.json",
+  "title": "RL UbSite",
+  "description": "A place where Chocolate Doom 3.1.1 relied on undefined or implementation-defined behavior, made explicit in Rattloom (RL-FR-005, RL-RQ1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["site_id", "kind", "c_location", "rattle_location", "discovered_by", "semantics", "oracle_impact", "run_ids"],
+  "properties": {
+    "site_id": {"type": "string", "pattern": "^RL-UB-[0-9]{4}$"},
+    "kind": {"enum": ["UB-SOV", "IDB-CAST", "UB-SHIFT", "UB-ABS", "UB-OOB", "UB-UNINIT", "IDB-DIV", "OTHER"]},
+    "c_location": {"type": "object", "additionalProperties": false, "required": ["file", "line"],
+      "properties": {"file": {"type": "string", "description": "path within chocolate-doom-3.1.1 sources"}, "line": {"type": "integer", "minimum": 1}, "function": {"type": "string"}, "expr": {"type": "string"}}},
+    "rattle_location": {"type": "object", "additionalProperties": false, "required": ["crate", "file", "line"],
+      "properties": {"crate": {"type": "string"}, "file": {"type": "string"}, "line": {"type": "integer", "minimum": 1}}},
+    "discovered_by": {"enum": ["dialect-panic", "proof-obligation", "review", "trace-divergence"]},
+    "semantics": {"enum": ["wrapping", "saturating", "proved-in-range", "widened", "checked-error", "zero-init", "other"]},
+    "oracle_impact": {"enum": ["none", "needed-for-hash", "unknown"], "description": "needed-for-hash: choosing any other semantics breaks the oracle hash"},
+    "reachable_in_demo": {"type": "boolean"},
+    "subsystem": {"enum": ["fixed", "tables", "random", "wad", "level", "play", "render", "hud", "game", "frame", "app"]},
+    "notes": {"type": "string"},
+    "upstream_report": {"type": "string", "description": "Finding id if reported to Chocolate Doom"},
+    "run_ids": {"type": "array", "items": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"}, "minItems": 1}
+  }
+}
