@@ -1,0 +1,8 @@
+Rattloom is a port of Chocolate Doom 3.1.1 to Rattle.
+
+Chocolate Doom: Copyright(C) 1993-1996 Id Software, Inc.; Copyright(C) 2005-2014 Simon Howard and contributors.
+Licensed under the GNU General Public License, version 2 or (at your option) any later version.
+The Doom source release by id Software (1997, relicensed GPL in 1999) underlies Chocolate Doom.
+
+Rattloom contains no IWAD. Testing uses Freedoom (BSD-3-Clause), fetched at run time from the Ubuntu archive
+with a pinned SHA-256, exactly as rattle/x86-model/x86-examples/doom does.
