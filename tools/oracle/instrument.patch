@@ -45,8 +45,8 @@ diff -ruN a/src/doom/m_random.c b/src/doom/m_random.c
  
 diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 --- a/src/doom/rl_trace.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/doom/rl_trace.c	2026-12-20 02:40:11.851885083 -0300
-@@ -0,0 +1,126 @@
++++ b/src/doom/rl_trace.c	2026-12-20 02:41:20.547552763 -0300
+@@ -0,0 +1,134 @@
 +// Rattloom oracle instrumentation (logging only). Active only when the environment variable RL_TRACE names a file.
 +// Writes one JSON object per line: tic records (end of G_Ticker) and frame records (end of D_Display), and once,
 +// a table dump to "$RL_TRACE.tables.json". Never changes game state.
@@ -169,6 +169,14 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +void RL_TraceFrame(void)
 +{
 +    if (!RL_On()) return;
++    static FILE *vb;
++    if (!vb)
++    {
++        char name[4096];
++        snprintf(name, sizeof name, "%s.vbuf", getenv("RL_TRACE"));
++        vb = fopen(name, "wb");
++    }
++    if (vb) { fwrite(I_VideoBuffer, sizeof(pixel_t), SCREENWIDTH * SCREENHEIGHT, vb); fflush(vb); }
 +    uint64_t h = fnv(0xcbf29ce484222325ULL, I_VideoBuffer, SCREENWIDTH * SCREENHEIGHT * sizeof(pixel_t));
 +    fprintf(rl_out, "{\"k\":\"frame\",\"index\":%d,\"gametic\":%d,\"vbuf_fnv\":\"%016llx\"}\n", ++rl_frame, gametic, (unsigned long long) h);
 +    fflush(rl_out);
