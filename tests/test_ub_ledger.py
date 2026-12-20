@@ -9,7 +9,7 @@ import ub_ledger  # noqa: E402
 
 SITE = {"site_id": "RL-UB-0001", "kind": "UB-SOV", "c_location": {"file": "src/doom/m_fixed.c", "line": 40, "function": "FixedMul"},
         "rattle_location": {"crate": "fixed", "file": "src/lib.rt", "line": 10}, "discovered_by": "review", "semantics": "wrapping",
-        "oracle_impact": "unknown", "run_ids": []}
+        "oracle_impact": "unknown", "run_ids": ["01MA8Z7MGF4HC3DF9BVATGZHQS"]}
 
 
 def test_append_validate_report(tmp_path):
