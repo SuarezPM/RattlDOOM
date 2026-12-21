@@ -54,10 +54,47 @@ diff -ruN a/src/doom/p_setup.c b/src/doom/p_setup.c
  	
      // build subsector connect matrix
      //	UNUSED P_ConnectSubsectors ();
+diff -ruN a/src/doom/r_data.c b/src/doom/r_data.c
+--- a/src/doom/r_data.c	2025-08-16 14:17:00.000000000 -0300
++++ b/src/doom/r_data.c	2026-12-20 23:01:57.520735872 -0300
+@@ -902,3 +902,33 @@
+ 
+ 
+ 
++
++// RL: oracle trace (logging only). Fingerprints of the texture lookup tables, flats, colormaps and sprite lumps.
++static unsigned long long RL_H(unsigned long long h, int v)
++{
++    unsigned int u = (unsigned int) v;
++    for (int k = 0; k < 4; k++) { h ^= (u >> (8 * k)) & 0xff; h *= 0x100000001b3ULL; }
++    return h;
++}
++
++void RL_HashRData(FILE *f)
++{
++    unsigned long long h = 0xcbf29ce484222325ULL;
++    for (int i = 0; i < numtextures; i++)
++    {
++        texture_t *t = textures[i];
++        h = RL_H(h, t->width); h = RL_H(h, t->height); h = RL_H(h, texturewidthmask[i]); h = RL_H(h, textureheight[i]);
++        h = RL_H(h, texturecompositesize[i]); h = RL_H(h, t->patchcount);
++        for (int x = 0; x < t->width; x++) { h = RL_H(h, texturecolumnlump[i][x]); h = RL_H(h, texturecolumnofs[i][x]); }
++    }
++    fprintf(f, ",\"textures\":[%d,\"%016llx\"]", numtextures, h);
++    h = 0xcbf29ce484222325ULL;
++    for (int i = 0; i < numflats; i++) h = RL_H(h, flattranslation[i]);
++    fprintf(f, ",\"flats\":[%d,%d,\"%016llx\"]", firstflat, numflats, h);
++    h = 0xcbf29ce484222325ULL;
++    for (int i = 0; i < 34 * 256; i++) h = RL_H(h, colormaps[i]);
++    fprintf(f, ",\"colormaps\":\"%016llx\"", h);
++    h = 0xcbf29ce484222325ULL;
++    for (int i = 0; i < numspritelumps; i++) { h = RL_H(h, spritewidth[i]); h = RL_H(h, spriteoffset[i]); h = RL_H(h, spritetopoffset[i]); }
++    fprintf(f, ",\"sprites\":[%d,%d,\"%016llx\"]", firstspritelump, numspritelumps, h);
++}
 diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 --- a/src/doom/rl_trace.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/doom/rl_trace.c	2026-12-20 22:33:36.878510307 -0300
-@@ -0,0 +1,277 @@
++++ b/src/doom/rl_trace.c	2026-12-20 23:01:57.531912353 -0300
+@@ -0,0 +1,278 @@
 +// Rattloom oracle instrumentation (logging only). Active only when the environment variable RL_TRACE names a file.
 +// Writes one JSON object per line: tic records (end of G_Ticker) and frame records (end of D_Display), and once,
 +// a table dump to "$RL_TRACE.tables.json". Never changes game state.
@@ -307,6 +344,7 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +    int n, nm;
 +    RL_HashThinkers(&h, &n, &nm);
 +    fprintf(f, ",\"thinkers\":%d,\"mobjs\":%d,\"mobj_fnv\":\"%016llx\",\"thinker_fnv\":\"%016llx\"", n, nm, (unsigned long long) h, (unsigned long long) rl_h);
++    { void RL_HashRData(FILE *); RL_HashRData(f); }
 +    fprintf(f, ",\"prndindex\":%d,\"rndindex\":%d,\"totalkills\":%d,\"totalitems\":%d,\"totalsecret\":%d}\n",
 +            prndindex, rndindex, totalkills, totalitems, totalsecret);
 +    fclose(f);
