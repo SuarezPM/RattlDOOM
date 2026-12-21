@@ -33,27 +33,41 @@ def arr(name, ty, vals, per=12):
 
 def write():
     c = load()
-    t = HEADER + "#![targets(\"x86_64-linux\")]\n\n"
+    t = HEADER + "#![targets(\"x86_64-linux\")]\n\nghost { from native.List use get_elem? };\n\n"
     t += arr("FINESINE", "i32", c["finesine"]) + "\n" + arr("FINETANGENT", "i32", c["finetangent"]) + "\n"
     t += arr("TANTOANGLE", "u32", c["tantoangle"]) + "\n" + arr("RNDTABLE", "u8", c["rndtable"], 16)
     # Accessors: another crate can't see these tables' values, so it reads them through total functions.
     t += """
 /// finesine[i]; 0 past the end.
 #[total]
-pub fn finesine(i: usize) -> i32 {
+pub fn finesine(i: usize) -> i32
+    ensures { i < 10240 → get_elem? specs.finesine i ≡ Some result }
+{
     if i < 10240 { FINESINE[i] } else { 0 }
 }
 
 /// tantoangle[i]; 0 past the end.
 #[total]
-pub fn tantoangle(i: usize) -> u32 {
+pub fn tantoangle(i: usize) -> u32
+    ensures { i < 2049 → get_elem? specs.tantoangle i ≡ Some result }
+{
     if i < 2049 { TANTOANGLE[i] } else { 0 }
 }
 
 /// finetangent[i]; 0 past the end.
 #[total]
-pub fn finetangent(i: usize) -> i32 {
+pub fn finetangent(i: usize) -> i32
+    ensures { i < 4096 → get_elem? specs.finetangent i ≡ Some result }
+{
     if i < 4096 { FINETANGENT[i] } else { 0 }
+}
+
+/// rndtable[i] (M_Random and P_Random read it with a u8 index).
+#[total]
+pub fn rnd(i: u8) -> u8
+    ensures { get_elem? specs.rndtable i ≡ Some result }
+{
+    RNDTABLE[i as usize]
 }
 """
     (ROOT / "crates/tables/src/lib.rt").write_text(t)

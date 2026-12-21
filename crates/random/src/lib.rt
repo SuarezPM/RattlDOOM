@@ -2,7 +2,10 @@
 // The two indices live in an explicit context (RL-D5), not in C's globals.
 #![targets("x86_64-linux")]
 
-use tables::RNDTABLE;
+use tables::rnd;
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.tables.specs use rndtable };
 
 #[derive(Drop)]
 pub struct Rng {
@@ -32,17 +35,19 @@ impl Rng {
     #[total]
     pub fn p_random(&mut self) -> u8
         ensures { self.new.prndindex ≡ (self.old.prndindex + 1) % 256 × self.new.rndindex ≡ self.old.rndindex }
+        ensures drawn { get_elem? rndtable self.new.prndindex ≡ Some result }
     {
         self.prndindex = self.prndindex.wrapping_add(1);
-        RNDTABLE[self.prndindex as usize]
+        rnd(self.prndindex)
     }
 
     /// M_Random: the menu and sound stream, which demos do not depend on.
     #[total]
     pub fn m_random(&mut self) -> u8
         ensures { self.new.rndindex ≡ (self.old.rndindex + 1) % 256 × self.new.prndindex ≡ self.old.prndindex }
+        ensures drawn { get_elem? rndtable self.new.rndindex ≡ Some result }
     {
         self.rndindex = self.rndindex.wrapping_add(1);
-        RNDTABLE[self.rndindex as usize]
+        rnd(self.rndindex)
     }
 }
