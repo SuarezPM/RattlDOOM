@@ -1,0 +1,89 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.render.crate.given use
+    view-impl-View-check_bbox-given, view-impl-View-crunch-given, view-impl-View-draw_column-given,
+    view-impl-View-source_byte-given, view-impl-View-clip_solid-given, view-impl-View-clip_pass-given,
+    view-impl-View-store_wall_range-given, view-impl-View-check_plane-given, view-impl-View-generate_composite-given, things-impl-View-add_sprites-given
+use Rattle.render.crate.given as given
+from RattleGenerated.Prelude use bit_and, cond, eqb, length, pos, ◌+◌, ℕ, ℤ, ⊤, ◌<◌, ◌≡◌, ◌+ℤ◌, ◌-ℤ◌, ◌-◌, ◌≤◌, ◌≤ℤ◌
+from RattleIntegers.Integer use positive_part
+
+abbrev pub view-impl-View-source_byte {𝓁} : view-impl-View-source_byte-given {𝓁, _}
+view-impl-View-source_byte = record {
+  loop-n = λ now. (now.n ≤ length now.self.old.alloc_order);
+  loop-n-measure = λ now. length now.self.alloc_order - now.n;
+}
+
+abbrev pub view-impl-View-check_bbox {𝓁} : view-impl-View-check_bbox-given {𝓁, _}
+view-impl-View-check_bbox = record {
+  loop-start = λ now. ⊤;
+  loop-start-measure = λ now. now.self.newend - now.start;
+}
+
+abbrev pub view-impl-View-draw_column {𝓁} : view-impl-View-draw_column-given {𝓁, _}
+view-impl-View-draw_column = record {
+  loop-y = λ now. (now.yh ≤ℤ pos 199);
+  loop-y-measure = λ now. positive_part ((now.yh +ℤ pos 1) -ℤ now.y);
+}
+
+abbrev pub view-impl-View-crunch {𝓁} : view-impl-View-crunch-given {𝓁, _}
+view-impl-View-crunch = record {
+  loop-k = λ now. ⊤;
+  loop-k-measure = λ now. now.k;
+}
+
+abbrev pub view-impl-View-clip_solid {𝓁} : view-impl-View-clip_solid-given {𝓁, _}
+view-impl-View-clip_solid = record {
+  loop-start = λ now. ⊤;
+  loop-start-measure = λ now. now.self.newend - now.start;
+  loop-n1 = λ now. now.next < now.end;
+  loop-n1-measure = λ now. now.end - now.next;
+}
+
+abbrev pub view-impl-View-clip_pass {𝓁} : view-impl-View-clip_pass-given {𝓁, _}
+view-impl-View-clip_pass = record {
+  loop-start = λ now. ⊤;
+  loop-start-measure = λ now. now.self.newend - now.start;
+  loop-n1 = λ now. now.start < now.end;
+  loop-n1-measure = λ now. now.end - now.start;
+}
+
+abbrev pub view-impl-View-store_wall_range {𝓁} : view-impl-View-store_wall_range-given {𝓁, _}
+view-impl-View-store_wall_range = record {
+  loop-self = λ now. ⊤;
+  loop-rw_x = λ now. ⊤;
+  loop-rw_x-measure = λ now. positive_part (now.rw_stopx -ℤ now.rw_x);
+  loop-x = λ now. ⊤;
+  loop-x-measure = λ now. positive_part (now.x-end -ℤ now.x);
+  loop-x-then-sprbottomclip-eq = λ now. ⊤;
+  loop-x-then-sprbottomclip-eq-measure = λ now. positive_part (now.x-end -ℤ now.x);
+}
+
+abbrev pub view-impl-View-check_plane {𝓁} : view-impl-View-check_plane-given {𝓁, _}
+view-impl-View-check_plane = record {
+  loop-x = λ now. (pos 0 ≤ℤ now.pl) × (positive_part now.pl < length now.self.old.visplanes);
+  loop-x-measure = λ now. positive_part (now.intrh -ℤ now.x);
+}
+
+abbrev pub view-impl-View-generate_composite {𝓁} : view-impl-View-generate_composite-given {𝓁, _}
+view-impl-View-generate_composite = record {
+  loop-block = λ now. now.tex < length now.self.old.composites;
+  loop-i = λ now. now.tex < length now.self.old.composites;
+  loop-x = λ now. now.tex < length now.self.old.composites;
+  loop-x-measure = λ now. positive_part (now.x2 -ℤ now.x);
+  loop-post = λ now. now.tex < length now.self.old.composites;
+  loop-post-measure = λ now. length now.bytes - now.post;
+  loop-k = λ now. now.tex < length now.self.old.composites;
+  loop-k-measure = λ now. positive_part (now.count -ℤ now.k);
+}
+
+abbrev pub things-impl-View-add_sprites {𝓁} : things-impl-View-add_sprites-given {𝓁, _}
+things-impl-View-add_sprites = record {
+  loop-cur = λ now. ⊤;
+  loop-cur-measure = λ now. length now.world.mobjs - now.steps;
+}
+
+-- R_RenderBSPNode descends only to subsectors (bit 15) or to nodes with a smaller index (RL-T032).
+abbrev pub view-impl-View-render_bsp_node-size {𝓁} : given.view-impl-View-render_bsp_node-size-type {𝓁}
+view-impl-View-render_bsp_node-size self bytes wad level rdata bspnum = cond (eqb (bit_and bspnum 32768) 0) (bspnum + 1) 0

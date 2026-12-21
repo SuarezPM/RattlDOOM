@@ -404,7 +404,7 @@ impl View {
     }
 
     /// Byte `i` of a texture column source.
-    #[never_panics]
+    #[total]
     pub fn source_byte(&mut self, bytes: &[u8], src: Source, i: i32) -> u8 {
         match src {
             Source::File(at) => {
@@ -458,7 +458,7 @@ impl View {
     }
 
     /// R_GetColumn.
-    #[never_panics]
+    #[total]
     pub fn get_column(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData, tex: usize, col: i32) -> Source {
         if tex >= data.textures.len() {
             return Source::Nothing;
@@ -485,7 +485,7 @@ impl View {
 
     /// R_GenerateComposite with R_DrawColumnInCache. C leaves bytes no patch covers as they were in the zone;
     /// here they are 0, and drawing them counts as a stray read only if a column is uncovered.
-    #[never_panics]
+    #[total]
     fn generate_composite(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData, tex: usize) {
         if tex >= data.textures.len() || tex >= self.composites.len() {
             return;
@@ -544,12 +544,12 @@ impl View {
                             if dst < block.len() && srcp < bytes.len() {
                                 block[dst] = bytes[srcp];
                             }
-                            k = ad(k, 1);
+                            k += 1;
                         }
-                        post = post.wrapping_add(length as usize).wrapping_add(4);
+                        post = post + (length as usize) + 4;
                     }
                 }
-                x = ad(x, 1);
+                x += 1;
             }
         }
         self.composites[tex] = block;
@@ -557,11 +557,14 @@ impl View {
     }
 
     /// R_DrawColumn: rows yl..=yh of column x, from `src` scaled by iscale around texturemid.
-    #[never_panics]
+    #[total]
     pub fn draw_column(&mut self, bytes: &[u8], data: &RData, x: i32, yl: i32, yh: i32, src: Source, map: i32, iscale: i32, texturemid: i32) {
         if yh < yl {
             return;
         }
+        // Rows past the screen are never stored (put ignores them); stopping there also bounds the loop, which
+        // C's `y <= yh` would not end at INT_MAX (RL-T032).
+        let yh = if yh > 199 { 199 } else { yh };
         let mut frac = texturemid.wrapping_add(sb(yl, CENTERY).wrapping_mul(iscale));
         let mut y = yl;
         while y <= yh {
@@ -569,7 +572,7 @@ impl View {
             let p = View::shade(data, map, c);
             self.put(x, y, p);
             frac = frac.wrapping_add(iscale);
-            y = ad(y, 1);
+            y += 1;
         }
     }
 
@@ -658,7 +661,7 @@ impl View {
     }
 
     /// R_FindPlane.
-    #[never_panics]
+    #[total]
     fn find_plane(&mut self, height: i32, picnum: i32, lightlevel: i32) -> i32 {
         let (height, lightlevel) = if picnum == self.skyflatnum { (0, 0) } else { (height, lightlevel) };
         for i in 0..self.visplanes.len() {
@@ -670,7 +673,7 @@ impl View {
         self.new_plane(height, picnum, lightlevel, SCREENWIDTH, -1)
     }
 
-    #[never_panics]
+    #[total]
     fn new_plane(&mut self, height: i32, picnum: i32, lightlevel: i32, minx: i32, maxx: i32) -> i32 {
         let mut top = Vec::new();
         let mut bottom = Vec::new();
@@ -731,7 +734,7 @@ impl View {
     }
 
     /// R_CheckPlane.
-    #[never_panics]
+    #[total]
     fn check_plane(&mut self, pl: i32, start: i32, stop: i32) -> i32 {
         if pl < 0 || (pl as usize) >= self.visplanes.len() {
             return pl;
@@ -742,14 +745,21 @@ impl View {
         };
         let (intrl, unionl) = if start < minx { (minx, start) } else { (start, minx) };
         let (intrh, unionh) = if stop > maxx { (maxx, stop) } else { (stop, maxx) };
+        // C: for (x = intrl; x <= intrh; x++) if (top[x] != 0xff) break; then `x > intrh` means none was found.
+        // The search stops at intrh itself, so it never computes INT_MAX + 1 (RL-T032).
         let mut x = intrl;
+        let mut found = false;
         while x <= intrh {
             if self.top(pl, x) != 255 {
+                found = true;
                 break;
             }
-            x = ad(x, 1);
+            if x == intrh {
+                break;
+            }
+            x += 1;
         }
-        if x > intrh {
+        if !found {
             self.visplanes[pl as usize].minx = unionl;
             self.visplanes[pl as usize].maxx = unionh;
             return pl;
@@ -771,7 +781,7 @@ impl View {
     }
 
     /// R_ClipSolidWallSegment.
-    #[never_panics]
+    #[total]
     fn clip_solid(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, first: i32, last: i32) {
         let mut start: usize = 0;
         while start < self.newend && self.ss(start).last < sb(first, 1) {
@@ -780,6 +790,8 @@ impl View {
         if start >= self.newend {
             return;
         }
+        // newend does not change below (store_wall_range never touches it), so its bound is read once.
+        let end = self.newend;
         if first < self.ss(start).first {
             if last < sb(self.ss(start).first, 1) {
                 self.store_wall_range(bytes, wad, level, data, first, last);
@@ -801,7 +813,7 @@ impl View {
         let mut next = start;
         loop {
             let n1 = next.wrapping_add(1);
-            if n1 >= self.newend || last < sb(self.ss(n1).first, 1) {
+            if n1 >= end || last < sb(self.ss(n1).first, 1) {
                 break;
             }
             let a = ad(self.ss(next).last, 1);
@@ -825,7 +837,7 @@ impl View {
     }
 
     /// The `crunch:` tail of R_ClipSolidWallSegment: drop the ranges start+1 ..= next.
-    #[never_panics]
+    #[total]
     fn crunch(&mut self, start: usize, next: usize) {
         if next == start {
             return;
@@ -841,7 +853,7 @@ impl View {
     }
 
     /// R_ClipPassWallSegment.
-    #[never_panics]
+    #[total]
     fn clip_pass(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, first: i32, last: i32) {
         let mut start: usize = 0;
         while start < self.newend && self.ss(start).last < sb(first, 1) {
@@ -850,6 +862,8 @@ impl View {
         if start >= self.newend {
             return;
         }
+        // newend does not change below (store_wall_range never touches it), so its bound is read once.
+        let end = self.newend;
         if first < self.ss(start).first {
             if last < sb(self.ss(start).first, 1) {
                 self.store_wall_range(bytes, wad, level, data, first, last);
@@ -863,7 +877,7 @@ impl View {
         }
         loop {
             let n1 = start.wrapping_add(1);
-            if n1 >= self.newend || last < sb(self.ss(n1).first, 1) {
+            if n1 >= end || last < sb(self.ss(n1).first, 1) {
                 break;
             }
             let a = ad(self.ss(start).last, 1);
@@ -884,7 +898,7 @@ impl View {
     }
 
     /// R_AddLine.
-    #[never_panics]
+    #[total]
     fn add_line(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, segi: usize) {
         if segi >= level.segs.len() {
             return;
@@ -957,7 +971,7 @@ impl View {
     }
 
     /// R_CheckBBox.
-    #[never_panics]
+    #[total]
     fn check_bbox(&self, b: [i32; 4]) -> bool {
         let boxx = if self.viewx <= b[2] { 0 } else if self.viewx < b[3] { 1 } else { 2 };
         let boxy = if self.viewy >= b[0] { 0 } else if self.viewy > b[1] { 1 } else { 2 };
@@ -1017,7 +1031,7 @@ impl View {
     }
 
     /// R_Subsector (sprites are added by the caller's hook in a later step).
-    #[never_panics]
+    #[total]
     fn subsector(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, num: usize) {
         if num >= level.subsectors.len() {
             return;
@@ -1050,7 +1064,7 @@ impl View {
     /// R_RenderBSPNode, front to back (world::front_back). It descends into a child node only if that node comes
     /// before its parent, as in every nodebuilder's output (RL-T026's NodeOk, true of all 36 freedoom1 maps), so the
     /// walk ends on any input; C would loop forever on a cyclic tree.
-    #[never_panics]
+    #[total]
     fn render_bsp_node(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, bspnum: usize) {
         if bspnum & 32768 != 0 {
             self.subsector(bytes, wad, level, data, bspnum & 32767);
@@ -1072,7 +1086,7 @@ impl View {
     }
 
     /// R_StoreWallRange with R_RenderSegLoop.
-    #[never_panics]
+    #[total]
     fn store_wall_range(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, start: i32, stop: i32) {
         if self.drawsegs.len() >= 256 || start >= VIEWWIDTH || start > stop {
             return;
@@ -1386,7 +1400,7 @@ impl View {
             rw_scale = rw_scale.wrapping_add(rw_scalestep);
             topfrac = topfrac.wrapping_add(topstep);
             bottomfrac = bottomfrac.wrapping_add(bottomstep);
-            rw_x = ad(rw_x, 1);
+            rw_x += 1;
         }
         if (ds.silhouette & SIL_TOP != 0 || maskedtexture) && ds.sprtopclip == NULLCLIP {
             ds.sprtopclip = (iz(self.openings.len()) as i64).wrapping_sub(start as i64);

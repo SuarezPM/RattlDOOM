@@ -78,7 +78,7 @@ fn gi(v: &Vec<i32>, i: i64) -> i32 {
 
 impl View {
     /// R_AddSprites for sector `sec`, once a frame.
-    #[never_panics]
+    #[total]
     pub fn add_sprites(&mut self, level: &Level, world: &World, data: &RData, sec: i32) {
         if sec < 0 || sec as usize >= self.sector_validcount.len() {
             return;
@@ -91,15 +91,18 @@ impl View {
         let lightnum = ad(light >> 4, self.extralight);
         self.spritelights = if lightnum < 0 { 0 } else if lightnum >= 16 { 15 } else { lightnum };
         let mut cur = if (sec as usize) < world.thinglist.len() { world.thinglist[sec as usize] } else { -1 };
-        while cur >= 0 && (cur as usize) < world.mobjs.len() {
+        // A valid thing list visits each mobj at most once; the count bounds a cyclic one, which C would walk forever.
+        let mut steps = 0;
+        while cur >= 0 && (cur as usize) < world.mobjs.len() && steps < world.mobjs.len() {
             let m = world.mobjs[cur as usize];
             self.project_sprite(data, m.x, m.y, m.z, m.angle, m.sprite as usize, m.frame, m.flags);
             cur = m.snext;
+            steps += 1;
         }
     }
 
     /// R_ProjectSprite.
-    #[never_panics]
+    #[total]
     fn project_sprite(&mut self, data: &RData, x: i32, y: i32, z: i32, angle: u32, sprite: usize, frame: u32, flags: i32) {
         let viewsin = tables::finesine((self.viewangle >> 19) as usize);
         let viewcos = tables::finesine((self.viewangle >> 19) as usize + 2048);
