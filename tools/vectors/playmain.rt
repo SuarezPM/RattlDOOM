@@ -189,7 +189,10 @@ fn main() -> u8 {
         field(&mut out, b"psp0sx", g.player.psprites[0].sx as i64);
         field(&mut out, b"psp0sy", g.player.psprites[0].sy as i64);
         text(&mut out, b"},\"unsupported\":");
-        text(&mut out, match g.unsupported { Some(_) => b"true", None => b"false" });
+        match g.unsupported {
+            Some(a) => number(&mut out, a as i64),
+            None => text(&mut out, b"false"),
+        }
         text(&mut out, b"}\n");
         t += 1;
     }

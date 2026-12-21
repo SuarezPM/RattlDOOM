@@ -151,6 +151,41 @@ pub struct Game {
     pub spechit: Vec<usize>,
     /// Whether the level's first frame (and its melt wipe) has been drawn.
     pub wiped: bool,
+    /// Per sector: validcount, soundtraversed and soundtarget (a mobj index or -1) of P_RecursiveSound.
+    pub sector_validcount: Vec<i32>,
+    pub soundtraversed: Vec<i32>,
+    pub soundtarget: Vec<i32>,
+    pub shot: Shot,
+    pub intercepts: Vec<Intercept>,
+    pub skyflatnum: i32,
+    pub extralight: i32,
+}
+
+/// The globals of p_map.c's line attacks and p_maputl.c's trace.
+#[derive(Clone, Copy, Drop)]
+pub struct Shot {
+    pub thing: usize,
+    pub z: i32,
+    pub range: i32,
+    pub aimslope: i32,
+    pub topslope: i32,
+    pub bottomslope: i32,
+    /// linetarget, or -1.
+    pub linetarget: i32,
+    pub damage: i32,
+    pub bulletslope: i32,
+    pub tx: i32,
+    pub ty: i32,
+    pub tdx: i32,
+    pub tdy: i32,
+}
+
+/// intercept_t: a line or a mobj index, at `frac` along the trace.
+#[derive(Clone, Copy, Drop)]
+pub struct Intercept {
+    pub frac: i32,
+    pub isaline: bool,
+    pub index: usize,
 }
 
 /// The globals of p_map.c's position checks, and P_LineOpening's.
@@ -219,6 +254,12 @@ pub fn aprox_distance(dx: i32, dy: i32) -> i32 {
         return dx.wrapping_add(dy).wrapping_sub(dx >> 1);
     }
     dx.wrapping_add(dy).wrapping_sub(dy >> 1)
+}
+
+/// An index as a C int (-1 if it does not fit, which no level reaches).
+#[total]
+fn idx(i: usize) -> i32 {
+    if i <= 2147483647 { i as i32 } else { -1 }
 }
 
 /// C's conversion of an int to unsigned.
@@ -568,16 +609,43 @@ impl Game {
         };
         mo.threshold = 0;
         self.put_mobj(actor, mo);
-        // A sector's soundtarget is set only by P_NoiseAlert, which nothing ported calls yet.
-        if !self.look_for_players(actor, false) {
+        let sec = self.sector_of(&mo);
+        let targ = if sec >= 0 && (sec as usize) < self.soundtarget.len() { self.soundtarget[sec as usize] } else { -1 };
+        let mut seen = false;
+        if targ >= 0 {
+            let shootable = match self.mobj(targ as usize) {
+                Some(t) => t.flags & MF_SHOOTABLE != 0,
+                None => false,
+            };
+            if shootable {
+                mo.target = targ;
+                self.put_mobj(actor, mo);
+                if mo.flags & MF_AMBUSH != 0 {
+                    seen = self.check_sight(actor, targ as usize);
+                } else {
+                    seen = true;
+                }
+            }
+        }
+        if !seen && !self.look_for_players(actor, false) {
             return;
         }
         // seeyou: the see sound (P_Random for the posit/bgsit variants), then the see state.
         let seesound = info(mo.mtype, 4);
-        if seesound == 36 || seesound == 37 || seesound == 38 {
-            self.world.rng.p_random();
-        } else if seesound == 39 || seesound == 40 {
-            self.world.rng.p_random();
+        if seesound != 0 {
+            let sound = if seesound == 36 || seesound == 37 || seesound == 38 {
+                36 + (self.world.rng.p_random() % 3) as i32
+            } else if seesound == 39 || seesound == 40 {
+                39 + (self.world.rng.p_random() % 2) as i32
+            } else {
+                seesound
+            };
+            // MT_SPIDER (19) and MT_CYBORG (21) are heard everywhere: S_StartSound(NULL, …).
+            if mo.mtype == 19 || mo.mtype == 21 {
+                self.start_sound(None, false, sound);
+            } else {
+                self.mobj_sound(actor, sound);
+            }
         }
         let see = info(mo.mtype, 3);
         if see >= 0 {
@@ -594,9 +662,460 @@ impl Game {
             self.a_look(i);
             return;
         }
+        if action == Action::Chase {
+            self.a_chase(i);
+            return;
+        }
+        if action == Action::FaceTarget {
+            self.a_face_target(i);
+            return;
+        }
+        if action == Action::Pain {
+            let m = match self.mobj(i) {
+                Some(m) => m,
+                None => return,
+            };
+            let sound = info(m.mtype, 9);
+            if sound != 0 {
+                self.mobj_sound(i, sound);
+            }
+            return;
+        }
         if self.unsupported.is_none() {
             self.unsupported = Some(action);
         }
+    }
+
+    /// S_StartSound with sound off still does this much: for a source other than the listener, the distance
+    /// cut-off and R_PointToAngle2 from the listener (which moves viewx/viewy); then, if audible, one M_Random
+    /// for the pitch (none for sfx_itemup and sfx_tink). snd_SfxVolume is 64 (sfxVolume 8, the default).
+    #[total]
+    fn start_sound(&mut self, origin: Option<(i32, i32)>, from_player: bool, sfx: i32) {
+        if sfx < 1 {
+            return;
+        }
+        if !from_player {
+            match origin {
+                Some((sx, sy)) => {
+                    let listener = match self.mobj(self.player.mo) {
+                        Some(m) => m,
+                        None => return,
+                    };
+                    let adx = cabs(listener.x.wrapping_sub(sx));
+                    let ady = cabs(listener.y.wrapping_sub(sy));
+                    let small = if adx < ady { adx } else { ady };
+                    let dist = adx.wrapping_add(ady).wrapping_sub(small >> 1);
+                    let clip = 1200 * FRACUNIT;
+                    if dist > clip {
+                        return;
+                    }
+                    self.point_to_angle2(listener.x, listener.y, sx, sy);
+                    let vol = if dist < 200 * FRACUNIT { 64 } else { 64 * (clip.wrapping_sub(dist) >> 16) / 1000 };
+                    if vol <= 0 {
+                        return;
+                    }
+                }
+                None => {}
+            }
+        }
+        if sfx != 32 && sfx != 87 {
+            self.world.rng.m_random();
+        }
+    }
+
+    /// S_StartSound from a mobj (NULL-origin sounds pass None).
+    #[total]
+    fn mobj_sound(&mut self, i: usize, sfx: i32) {
+        let m = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let from_player = i == self.player.mo;
+        self.start_sound(Some((m.x, m.y)), from_player, sfx);
+    }
+
+    /// A_Chase.
+    #[partial]
+    fn a_chase(&mut self, i: usize) {
+        let mut mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        if mo.reactiontime != 0 {
+            mo.reactiontime = mo.reactiontime.wrapping_sub(1);
+        }
+        if mo.threshold != 0 {
+            let dead = match self.target_of(&mo) {
+                Some(t) => t.health <= 0,
+                None => true,
+            };
+            if dead {
+                mo.threshold = 0;
+            } else {
+                mo.threshold = mo.threshold.wrapping_sub(1);
+            }
+        }
+        if mo.movedir >= 0 && mo.movedir < 8 {
+            mo.angle = mo.angle & (7u32 << 29);
+            let delta = i32::from_le_bytes(mo.angle.wrapping_sub((mo.movedir as u32) << 29).to_le_bytes());
+            if delta > 0 {
+                mo.angle = mo.angle.wrapping_sub(ANG90 / 2);
+            } else if delta < 0 {
+                mo.angle = mo.angle.wrapping_add(ANG90 / 2);
+            }
+        }
+        self.put_mobj(i, mo);
+        let shootable = match self.target_of(&mo) {
+            Some(t) => t.flags & MF_SHOOTABLE != 0,
+            None => false,
+        };
+        if !shootable {
+            if self.look_for_players(i, true) {
+                return;
+            }
+            let spawn = info(mo.mtype, 1);
+            self.set_mobj_state(i, if spawn > 0 { spawn as usize } else { 0 });
+            return;
+        }
+        if mo.flags & MF_JUSTATTACKED != 0 {
+            mo.flags = mo.flags & !MF_JUSTATTACKED;
+            self.put_mobj(i, mo);
+            if self.world.skill != 4 {
+                self.new_chase_dir(i);
+            }
+            return;
+        }
+        let melee = info(mo.mtype, 10);
+        if melee > 0 && self.check_melee_range(i) {
+            let attack = info(mo.mtype, 6);
+            if attack != 0 {
+                self.mobj_sound(i, attack);
+            }
+            self.set_mobj_state(i, melee as usize);
+            return;
+        }
+        let missile = info(mo.mtype, 11);
+        if missile > 0 {
+            let cur = match self.mobj(i) {
+                Some(m) => m,
+                None => return,
+            };
+            if !(self.world.skill < 4 && cur.movecount != 0) && self.check_missile_range(i) {
+                self.set_mobj_state(i, missile as usize);
+                match self.mobj(i) {
+                    Some(mut m) => {
+                        m.flags = m.flags | MF_JUSTATTACKED;
+                        self.put_mobj(i, m);
+                    }
+                    None => {}
+                }
+                return;
+            }
+        }
+        let mut cur = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        cur.movecount = cur.movecount.wrapping_sub(1);
+        self.put_mobj(i, cur);
+        if cur.movecount < 0 || !self.p_move(i) {
+            self.new_chase_dir(i);
+        }
+        let active = info(mo.mtype, 20);
+        if active != 0 && self.world.rng.p_random() < 3 {
+            self.mobj_sound(i, active);
+        }
+    }
+
+    #[total]
+    fn target_of(&self, mo: &Mobj) -> Option<Mobj> {
+        if mo.target < 0 { None } else { self.mobj(mo.target as usize) }
+    }
+
+    /// A_FaceTarget.
+    #[total]
+    fn a_face_target(&mut self, i: usize) {
+        let mut mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let t = match self.target_of(&mo) {
+            Some(t) => t,
+            None => return,
+        };
+        mo.flags = mo.flags & !MF_AMBUSH;
+        mo.angle = self.point_to_angle2(mo.x, mo.y, t.x, t.y);
+        if t.flags & MF_SHADOW != 0 {
+            let a = self.world.rng.p_random() as i32;
+            let b = self.world.rng.p_random() as i32;
+            mo.angle = mo.angle.wrapping_add(unsigned((a - b).wrapping_mul(2097152)));
+        }
+        self.put_mobj(i, mo);
+    }
+
+    /// P_CheckMeleeRange (exe_ultimate: range MELEERANGE - 20 + the target's radius).
+    #[partial]
+    fn check_melee_range(&mut self, i: usize) -> bool {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return false,
+        };
+        let t = match self.target_of(&mo) {
+            Some(t) => t,
+            None => return false,
+        };
+        if mo.target < 0 {
+            return false;
+        }
+        let dist = aprox_distance(t.x.wrapping_sub(mo.x), t.y.wrapping_sub(mo.y));
+        let range = MELEERANGE.wrapping_sub(20 * FRACUNIT).wrapping_add(info(t.mtype, 16));
+        if dist >= range {
+            return false;
+        }
+        self.check_sight(i, mo.target as usize)
+    }
+
+    /// P_CheckMissileRange.
+    #[partial]
+    fn check_missile_range(&mut self, i: usize) -> bool {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return false,
+        };
+        if mo.target < 0 || !self.check_sight(i, mo.target as usize) {
+            return false;
+        }
+        let mut mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return false,
+        };
+        if mo.flags & 64 != 0 {
+            mo.flags = mo.flags & !64;
+            self.put_mobj(i, mo);
+            return true;
+        }
+        if mo.reactiontime != 0 {
+            return false;
+        }
+        let t = match self.target_of(&mo) {
+            Some(t) => t,
+            None => return false,
+        };
+        let mut dist = aprox_distance(mo.x.wrapping_sub(t.x), mo.y.wrapping_sub(t.y)).wrapping_sub(64 * FRACUNIT);
+        if info(mo.mtype, 10) == 0 {
+            dist = dist.wrapping_sub(128 * FRACUNIT);
+        }
+        dist = dist >> 16;
+        // MT_VILE 3, MT_UNDEAD 5, MT_CYBORG 21, MT_SPIDER 19, MT_SKULL 18.
+        if mo.mtype == 3 && dist > 14 * 64 {
+            return false;
+        }
+        if mo.mtype == 5 {
+            if dist < 196 {
+                return false;
+            }
+            dist = dist >> 1;
+        }
+        if mo.mtype == 21 || mo.mtype == 19 || mo.mtype == 18 {
+            dist = dist >> 1;
+        }
+        if dist > 200 {
+            dist = 200;
+        }
+        if mo.mtype == 21 && dist > 160 {
+            dist = 160;
+        }
+        if (self.world.rng.p_random() as i32) < dist {
+            return false;
+        }
+        true
+    }
+
+    /// P_Move. Monsters using special lines (doors) are not ported yet.
+    #[partial]
+    fn p_move(&mut self, i: usize) -> bool {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return false,
+        };
+        if mo.movedir == 8 {
+            return false;
+        }
+        if mo.movedir < 0 || mo.movedir >= 8 {
+            return false;
+        }
+        let xspeed = [65536, 47000, 0, -47000, -65536, -47000, 0, 47000];
+        let yspeed = [0, 47000, 65536, 47000, 0, -47000, -65536, -47000];
+        let d = mo.movedir as usize;
+        let speed = info(mo.mtype, 15);
+        let tryx = mo.x.wrapping_add(speed.wrapping_mul(xspeed[d]));
+        let tryy = mo.y.wrapping_add(speed.wrapping_mul(yspeed[d]));
+        if !self.try_move(i, tryx, tryy) {
+            let mut m = match self.mobj(i) {
+                Some(m) => m,
+                None => return false,
+            };
+            if m.flags & MF_FLOAT != 0 && self.tm.floatok {
+                if m.z < self.tm.floorz {
+                    m.z = m.z.wrapping_add(FLOATSPEED);
+                } else {
+                    m.z = m.z.wrapping_sub(FLOATSPEED);
+                }
+                m.flags = m.flags | MF_INFLOAT;
+                self.put_mobj(i, m);
+                return true;
+            }
+            if self.spechit.len() == 0 {
+                return false;
+            }
+            m.movedir = 8;
+            self.put_mobj(i, m);
+            // P_UseSpecialLine for a monster: only non-secret manual doors (specials 1, 32, 33, 34) answer.
+            let mut good = false;
+            let mut k = self.spechit.len();
+            while k > 0 {
+                k -= 1;
+                if k >= self.spechit.len() {
+                    break;
+                }
+                let ld = self.spechit[k];
+                if ld < self.level.lines.len() {
+                    let l = self.level.lines[ld];
+                    let door = l.special == 1 || l.special == 32 || l.special == 33 || l.special == 34;
+                    if door && l.flags & 32 == 0 {
+                        good = true;
+                        if self.unsupported.is_none() {
+                            self.unsupported = Some(Action::BrainAwake);
+                        }
+                    }
+                }
+            }
+            return good;
+        }
+        let mut m = match self.mobj(i) {
+            Some(m) => m,
+            None => return false,
+        };
+        m.flags = m.flags & !MF_INFLOAT;
+        if m.flags & MF_FLOAT == 0 {
+            m.z = m.floorz;
+        }
+        self.put_mobj(i, m);
+        true
+    }
+
+    /// P_TryWalk.
+    #[partial]
+    fn try_walk(&mut self, i: usize) -> bool {
+        if !self.p_move(i) {
+            return false;
+        }
+        let r = (self.world.rng.p_random() & 15) as i32;
+        match self.mobj(i) {
+            Some(mut m) => {
+                m.movecount = r;
+                self.put_mobj(i, m);
+            }
+            None => {}
+        }
+        true
+    }
+
+    #[total]
+    fn set_movedir(&mut self, i: usize, d: i32) {
+        match self.mobj(i) {
+            Some(mut m) => {
+                m.movedir = d;
+                self.put_mobj(i, m);
+            }
+            None => {}
+        }
+    }
+
+    /// P_NewChaseDir.
+    #[partial]
+    fn new_chase_dir(&mut self, i: usize) {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let t = match self.target_of(&mo) {
+            Some(t) => t,
+            None => return,
+        };
+        let opposite = [4, 5, 6, 7, 0, 1, 2, 3, 8];
+        let diags = [3, 1, 5, 7];
+        let olddir = mo.movedir;
+        let turnaround = if olddir >= 0 && olddir <= 8 { opposite[olddir as usize] } else { 8 };
+        let deltax = t.x.wrapping_sub(mo.x);
+        let deltay = t.y.wrapping_sub(mo.y);
+        let mut d1 = if deltax > 10 * FRACUNIT { 0 } else if deltax < -10 * FRACUNIT { 4 } else { 8 };
+        let mut d2 = if deltay < -10 * FRACUNIT { 6 } else if deltay > 10 * FRACUNIT { 2 } else { 8 };
+        if d1 != 8 && d2 != 8 {
+            let k = (if deltay < 0 { 2 } else { 0 }) + (if deltax > 0 { 1 } else { 0 });
+            let dir = diags[k];
+            self.set_movedir(i, dir);
+            if dir != turnaround && self.try_walk(i) {
+                return;
+            }
+        }
+        if self.world.rng.p_random() > 200 || cabs(deltay) > cabs(deltax) {
+            let tdir = d1;
+            d1 = d2;
+            d2 = tdir;
+        }
+        if d1 == turnaround {
+            d1 = 8;
+        }
+        if d2 == turnaround {
+            d2 = 8;
+        }
+        if d1 != 8 {
+            self.set_movedir(i, d1);
+            if self.try_walk(i) {
+                return;
+            }
+        }
+        if d2 != 8 {
+            self.set_movedir(i, d2);
+            if self.try_walk(i) {
+                return;
+            }
+        }
+        if olddir != 8 {
+            self.set_movedir(i, olddir);
+            if self.try_walk(i) {
+                return;
+            }
+        }
+        if self.world.rng.p_random() & 1 != 0 {
+            for tdir in 0..8 {
+                if tdir != turnaround {
+                    self.set_movedir(i, tdir);
+                    if self.try_walk(i) {
+                        return;
+                    }
+                }
+            }
+        } else {
+            let mut tdir = 7;
+            while tdir >= 0 {
+                if tdir != turnaround {
+                    self.set_movedir(i, tdir);
+                    if self.try_walk(i) {
+                        return;
+                    }
+                }
+                tdir -= 1;
+            }
+        }
+        if turnaround != 8 {
+            self.set_movedir(i, turnaround);
+            if self.try_walk(i) {
+                return;
+            }
+        }
+        self.set_movedir(i, 8);
     }
 
     /// P_SetMobjState. S_NULL removes the mobj (P_RemoveMobj); its slot stays, unlinked from the lists.
@@ -1041,7 +1560,7 @@ impl Game {
         if thing.flags & 1 != 0 {
             let solid = thing.flags & 2 != 0;
             if self.tm.flags & 2048 != 0 && self.unsupported.is_none() {
-                self.unsupported = Some(Action::Pain);
+                self.unsupported = Some(Action::Metal);
             }
             return !solid;
         }
@@ -1321,7 +1840,7 @@ impl Game {
                 d.dtype = 0;
             }
         } else if self.unsupported.is_none() {
-            self.unsupported = Some(Action::OpenShotgun2);
+            self.unsupported = Some(Action::CloseShotgun2);
         }
         self.world.doors[tag] = d;
     }
@@ -1382,6 +1901,16 @@ impl Game {
             self.a_raise(position);
         } else if action == Action::WeaponReady {
             self.a_weapon_ready(position);
+        } else if action == Action::FirePistol {
+            self.a_fire_pistol();
+        } else if action == Action::Light0 {
+            self.extralight = 0;
+        } else if action == Action::Light1 {
+            self.extralight = 1;
+        } else if action == Action::Light2 {
+            self.extralight = 2;
+        } else if action == Action::ReFire {
+            self.a_refire();
         } else if self.unsupported.is_none() {
             self.unsupported = Some(action);
         }
@@ -1426,9 +1955,7 @@ impl Game {
         if self.player.cmd.buttons & BT_ATTACK != 0 {
             if !self.player.attackdown || (self.player.readyweapon != 4 && self.player.readyweapon != 6) {
                 self.player.attackdown = true;
-                if self.unsupported.is_none() {
-                    self.unsupported = Some(Action::FirePistol);
-                }
+                self.fire_weapon();
                 return;
             }
         } else {
@@ -1438,6 +1965,738 @@ impl Game {
         self.player.psprites[position].sx = FRACUNIT.wrapping_add(fixed_mul(self.player.bob, finecosine(angle)));
         let angle = angle & 4095;
         self.player.psprites[position].sy = WEAPONTOP.wrapping_add(fixed_mul(self.player.bob, finesine(angle)));
+    }
+
+    /// P_CheckAmmo: true while the ready weapon has a shot's worth (switching weapons is not ported yet).
+    #[total]
+    fn check_ammo(&mut self) -> bool {
+        let w = self.player.readyweapon;
+        let am = weapon(w, 0);
+        let count = if w == 6 { 40 } else if w == 8 { 2 } else { 1 };
+        if am == 5 || (am < 4 && self.player.ammo[am] >= count) {
+            return true;
+        }
+        if self.unsupported.is_none() {
+            self.unsupported = Some(Action::CheckReload);
+        }
+        false
+    }
+
+    /// P_FireWeapon.
+    #[partial]
+    fn fire_weapon(&mut self) {
+        if !self.check_ammo() {
+            return;
+        }
+        let pmo = self.player.mo;
+        self.set_mobj_state(pmo, S_PLAY_ATK1);
+        let atk = weapon(self.player.readyweapon, 4);
+        self.set_psprite(0, atk);
+        self.noise_alert(pmo, pmo);
+    }
+
+    /// A_ReFire.
+    #[partial]
+    fn a_refire(&mut self) {
+        if self.player.cmd.buttons & BT_ATTACK != 0 && self.player.pendingweapon == WP_NOCHANGE && self.player.health != 0 {
+            self.player.refire = self.player.refire.wrapping_add(1);
+            self.fire_weapon();
+        } else {
+            self.player.refire = 0;
+            self.check_ammo();
+        }
+    }
+
+    /// A_FirePistol.
+    #[partial]
+    fn a_fire_pistol(&mut self) {
+        let pmo = self.player.mo;
+        self.mobj_sound(pmo, 1);
+        self.set_mobj_state(pmo, S_PLAY_ATK2);
+        let am = weapon(self.player.readyweapon, 0);
+        if am < 4 {
+            self.player.ammo[am] = self.player.ammo[am].wrapping_sub(1);
+        }
+        let flash = weapon(self.player.readyweapon, 5);
+        self.set_psprite(1, flash);
+        self.bullet_slope(pmo);
+        let accurate = self.player.refire == 0;
+        self.gun_shot(pmo, accurate);
+    }
+
+    /// P_BulletSlope.
+    #[partial]
+    fn bullet_slope(&mut self, i: usize) {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let mut an = mo.angle;
+        self.shot.bulletslope = self.aim_line_attack(i, an, 16 * 64 * FRACUNIT);
+        if self.shot.linetarget < 0 {
+            an = an.wrapping_add(1u32 << 26);
+            self.shot.bulletslope = self.aim_line_attack(i, an, 16 * 64 * FRACUNIT);
+            if self.shot.linetarget < 0 {
+                an = an.wrapping_sub(2u32 << 26);
+                self.shot.bulletslope = self.aim_line_attack(i, an, 16 * 64 * FRACUNIT);
+            }
+        }
+    }
+
+    /// P_SubRandom.
+    #[total]
+    fn sub_random(&mut self) -> i32 {
+        let a = self.world.rng.p_random() as i32;
+        let b = self.world.rng.p_random() as i32;
+        a - b
+    }
+
+    /// P_GunShot.
+    #[partial]
+    fn gun_shot(&mut self, i: usize, accurate: bool) {
+        let damage = 5 * ((self.world.rng.p_random() % 3) as i32 + 1);
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let mut angle = mo.angle;
+        if !accurate {
+            angle = angle.wrapping_add(unsigned(self.sub_random().wrapping_mul(262144)));
+        }
+        let slope = self.shot.bulletslope;
+        self.line_attack(i, angle, 2048 * FRACUNIT, slope, damage);
+    }
+
+    /// P_NoiseAlert: flood the emitter's sector with the target as soundtarget.
+    #[partial]
+    fn noise_alert(&mut self, target: usize, emitter: usize) {
+        let em = match self.mobj(emitter) {
+            Some(m) => m,
+            None => return,
+        };
+        self.validcount = self.validcount.wrapping_add(1);
+        let sec = self.sector_of(&em);
+        if sec >= 0 {
+            self.recursive_sound(sec as usize, 0, idx(target));
+        }
+    }
+
+    /// P_RecursiveSound.
+    #[partial]
+    fn recursive_sound(&mut self, sec: usize, soundblocks: i32, target: i32) {
+        if sec >= self.sector_validcount.len() || sec >= self.soundtraversed.len() || sec >= self.soundtarget.len() || sec >= self.level.sectors.len() {
+            return;
+        }
+        if self.sector_validcount[sec] == self.validcount && self.soundtraversed[sec] <= soundblocks.wrapping_add(1) {
+            return;
+        }
+        self.sector_validcount[sec] = self.validcount;
+        self.soundtraversed[sec] = soundblocks.wrapping_add(1);
+        self.soundtarget[sec] = target;
+        let first = self.level.sectors[sec].first_line;
+        let count = self.level.sectors[sec].linecount;
+        if count < 0 {
+            return;
+        }
+        for j in 0..count as usize {
+            if first > usize::MAX - j {
+                return;
+            }
+            let k = first + j;
+            if k >= self.level.sector_lines.len() {
+                return;
+            }
+            let li = self.level.sector_lines[k];
+            if li >= self.level.lines.len() {
+                return;
+            }
+            let check = self.level.lines[li];
+            if check.flags & ML_TWOSIDED == 0 {
+                continue;
+            }
+            self.line_opening(li);
+            if self.tm.openrange <= 0 {
+                continue;
+            }
+            let s0 = if check.sidenum[0] >= 0 && (check.sidenum[0] as usize) < self.level.sides.len() { self.level.sides[check.sidenum[0] as usize].sector } else { -1 };
+            let s1 = if check.sidenum[1] >= 0 && (check.sidenum[1] as usize) < self.level.sides.len() { self.level.sides[check.sidenum[1] as usize].sector } else { -1 };
+            let other = if s0 == idx(sec) { s1 } else { s0 };
+            if other < 0 {
+                continue;
+            }
+            if check.flags & 64 != 0 {
+                if soundblocks == 0 {
+                    self.recursive_sound(other as usize, 1, target);
+                }
+            } else {
+                self.recursive_sound(other as usize, soundblocks, target);
+            }
+        }
+    }
+
+    /// P_AimLineAttack: the slope to the first shootable thing in view, or 0.
+    #[partial]
+    fn aim_line_attack(&mut self, i: usize, angle: u32, distance: i32) -> i32 {
+        let t1 = match self.mobj(i) {
+            Some(m) => m,
+            None => return 0,
+        };
+        let a = angle >> ANGLETOFINESHIFT;
+        self.shot.thing = i;
+        let x2 = t1.x.wrapping_add((distance >> 16).wrapping_mul(finecosine(a)));
+        let y2 = t1.y.wrapping_add((distance >> 16).wrapping_mul(finesine(a)));
+        self.shot.z = t1.z.wrapping_add(t1.height >> 1).wrapping_add(8 * FRACUNIT);
+        self.shot.topslope = 100 * FRACUNIT / 160;
+        self.shot.bottomslope = -100 * FRACUNIT / 160;
+        self.shot.range = distance;
+        self.shot.linetarget = -1;
+        self.path_traverse(t1.x, t1.y, x2, y2, false);
+        if self.shot.linetarget >= 0 { self.shot.aimslope } else { 0 }
+    }
+
+    /// P_LineAttack.
+    #[partial]
+    fn line_attack(&mut self, i: usize, angle: u32, distance: i32, slope: i32, damage: i32) {
+        let t1 = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let a = angle >> ANGLETOFINESHIFT;
+        self.shot.thing = i;
+        self.shot.damage = damage;
+        let x2 = t1.x.wrapping_add((distance >> 16).wrapping_mul(finecosine(a)));
+        let y2 = t1.y.wrapping_add((distance >> 16).wrapping_mul(finesine(a)));
+        self.shot.z = t1.z.wrapping_add(t1.height >> 1).wrapping_add(8 * FRACUNIT);
+        self.shot.range = distance;
+        self.shot.aimslope = slope;
+        self.path_traverse(t1.x, t1.y, x2, y2, true);
+    }
+
+    /// P_PointOnDivlineSide against the trace.
+    #[total]
+    fn point_on_trace_side(&self, x: i32, y: i32) -> i32 {
+        let t = self.shot;
+        if t.tdx == 0 {
+            if x <= t.tx {
+                return if t.tdy > 0 { 1 } else { 0 };
+            }
+            return if t.tdy < 0 { 1 } else { 0 };
+        }
+        if t.tdy == 0 {
+            if y <= t.ty {
+                return if t.tdx < 0 { 1 } else { 0 };
+            }
+            return if t.tdx > 0 { 1 } else { 0 };
+        }
+        let dx = x.wrapping_sub(t.tx);
+        let dy = y.wrapping_sub(t.ty);
+        if (t.tdy ^ t.tdx ^ dx ^ dy) < 0 {
+            if (t.tdy ^ dx) < 0 {
+                return 1;
+            }
+            return 0;
+        }
+        let left = fixed_mul(t.tdy >> 8, dx >> 8);
+        let right = fixed_mul(dy >> 8, t.tdx >> 8);
+        if right < left { 0 } else { 1 }
+    }
+
+    #[total]
+    fn add_intercept(&mut self, frac: i32, isaline: bool, index: usize) {
+        if self.intercepts.len() >= 128 && self.unsupported.is_none() {
+            // InterceptsOverrun's memory emulation is not ported yet.
+            self.unsupported = Some(Action::BrainSpit);
+        }
+        self.intercepts.push(Intercept { frac, isaline, index });
+    }
+
+    /// PIT_AddLineIntercepts (earlyout is off for attacks).
+    #[total]
+    fn add_line_intercepts(&mut self, ld: usize) -> bool {
+        if ld >= self.level.lines.len() {
+            return true;
+        }
+        let l = self.level.lines[ld];
+        if l.v1 >= self.level.vertexes.len() || l.v2 >= self.level.vertexes.len() {
+            return true;
+        }
+        let v1 = self.level.vertexes[l.v1];
+        let v2 = self.level.vertexes[l.v2];
+        let t = self.shot;
+        let big = 16 * FRACUNIT;
+        let (s1, s2) = if t.tdx > big || t.tdy > big || t.tdx < -big || t.tdy < -big {
+            (self.point_on_trace_side(v1.x, v1.y), self.point_on_trace_side(v2.x, v2.y))
+        } else {
+            (self.point_on_line_side(t.tx, t.ty, ld), self.point_on_line_side(t.tx.wrapping_add(t.tdx), t.ty.wrapping_add(t.tdy), ld))
+        };
+        if s1 == s2 {
+            return true;
+        }
+        let frac = intercept_vector2((t.tx, t.ty, t.tdx, t.tdy), (v1.x, v1.y, l.dx, l.dy));
+        if frac < 0 {
+            return true;
+        }
+        self.add_intercept(frac, true, ld);
+        true
+    }
+
+    /// PIT_AddThingIntercepts.
+    #[total]
+    fn add_thing_intercepts(&mut self, i: usize) -> bool {
+        let th = match self.mobj(i) {
+            Some(m) => m,
+            None => return true,
+        };
+        let t = self.shot;
+        let positive = (t.tdx ^ t.tdy) > 0;
+        let x1 = th.x.wrapping_sub(th.radius);
+        let x2 = th.x.wrapping_add(th.radius);
+        let (y1, y2) = if positive {
+            (th.y.wrapping_add(th.radius), th.y.wrapping_sub(th.radius))
+        } else {
+            (th.y.wrapping_sub(th.radius), th.y.wrapping_add(th.radius))
+        };
+        let s1 = self.point_on_trace_side(x1, y1);
+        let s2 = self.point_on_trace_side(x2, y2);
+        if s1 == s2 {
+            return true;
+        }
+        let frac = intercept_vector2((t.tx, t.ty, t.tdx, t.tdy), (x1, y1, x2.wrapping_sub(x1), y2.wrapping_sub(y1)));
+        if frac < 0 {
+            return true;
+        }
+        self.add_intercept(frac, false, i);
+        true
+    }
+
+    /// P_BlockLinesIterator with PIT_AddLineIntercepts.
+    #[partial]
+    fn block_lines_intercepts(&mut self, bx: i32, by: i32) {
+        let mut list = match self.block_list_start(bx, by) {
+            Some(o) => o,
+            None => return,
+        };
+        while list < self.level.blockmaplump.len() && self.level.blockmaplump[list] != -1 {
+            let ld = self.level.blockmaplump[list];
+            list += 1;
+            if ld < 0 || ld as usize >= self.line_validcount.len() {
+                continue;
+            }
+            let ld = ld as usize;
+            if self.line_validcount[ld] == self.validcount {
+                continue;
+            }
+            self.line_validcount[ld] = self.validcount;
+            self.add_line_intercepts(ld);
+        }
+    }
+
+    /// P_BlockThingsIterator with PIT_AddThingIntercepts.
+    #[partial]
+    fn block_things_intercepts(&mut self, bx: i32, by: i32) {
+        let w = self.level.bmapwidth;
+        if bx < 0 || by < 0 || bx >= w || by >= self.level.bmapheight || w > 32767 {
+            return;
+        }
+        let k = (by as usize) * (w as usize) + (bx as usize);
+        if k >= self.world.blocklinks.len() {
+            return;
+        }
+        let mut cur = self.world.blocklinks[k];
+        while cur >= 0 {
+            let i = cur as usize;
+            let next = match self.mobj(i) {
+                Some(m) => m.bnext,
+                None => return,
+            };
+            self.add_thing_intercepts(i);
+            cur = next;
+        }
+    }
+
+    /// P_PathTraverse with PT_ADDLINES | PT_ADDTHINGS, then P_TraverseIntercepts with the aim or shoot traverser.
+    #[partial]
+    fn path_traverse(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, shoot: bool) {
+        self.validcount = self.validcount.wrapping_add(1);
+        self.intercepts = Vec::new();
+        let ox = self.level.bmaporgx;
+        let oy = self.level.bmaporgy;
+        let mut x1 = x1;
+        let mut y1 = y1;
+        if x1.wrapping_sub(ox) & (8388608 - 1) == 0 {
+            x1 = x1.wrapping_add(FRACUNIT);
+        }
+        if y1.wrapping_sub(oy) & (8388608 - 1) == 0 {
+            y1 = y1.wrapping_add(FRACUNIT);
+        }
+        self.shot.tx = x1;
+        self.shot.ty = y1;
+        self.shot.tdx = x2.wrapping_sub(x1);
+        self.shot.tdy = y2.wrapping_sub(y1);
+        let x1 = x1.wrapping_sub(ox);
+        let y1 = y1.wrapping_sub(oy);
+        let xt1 = x1 >> 23;
+        let yt1 = y1 >> 23;
+        let x2 = x2.wrapping_sub(ox);
+        let y2 = y2.wrapping_sub(oy);
+        let xt2 = x2 >> 23;
+        let yt2 = y2 >> 23;
+        let mapxstep;
+        let mut partial;
+        let ystep;
+        if xt2 > xt1 {
+            mapxstep = 1;
+            partial = FRACUNIT - ((x1 >> 7) & (FRACUNIT - 1));
+            ystep = fixed_div(y2.wrapping_sub(y1), cabs(x2.wrapping_sub(x1)));
+        } else if xt2 < xt1 {
+            mapxstep = -1;
+            partial = (x1 >> 7) & (FRACUNIT - 1);
+            ystep = fixed_div(y2.wrapping_sub(y1), cabs(x2.wrapping_sub(x1)));
+        } else {
+            mapxstep = 0;
+            partial = FRACUNIT;
+            ystep = 256 * FRACUNIT;
+        }
+        let mut yintercept = (y1 >> 7).wrapping_add(fixed_mul(partial, ystep));
+        let mapystep;
+        let xstep;
+        if yt2 > yt1 {
+            mapystep = 1;
+            partial = FRACUNIT - ((y1 >> 7) & (FRACUNIT - 1));
+            xstep = fixed_div(x2.wrapping_sub(x1), cabs(y2.wrapping_sub(y1)));
+        } else if yt2 < yt1 {
+            mapystep = -1;
+            partial = (y1 >> 7) & (FRACUNIT - 1);
+            xstep = fixed_div(x2.wrapping_sub(x1), cabs(y2.wrapping_sub(y1)));
+        } else {
+            mapystep = 0;
+            partial = FRACUNIT;
+            xstep = 256 * FRACUNIT;
+        }
+        let mut xintercept = (x1 >> 7).wrapping_add(fixed_mul(partial, xstep));
+        let mut mapx = xt1;
+        let mut mapy = yt1;
+        for _ in 0..64 {
+            self.block_lines_intercepts(mapx, mapy);
+            self.block_things_intercepts(mapx, mapy);
+            if mapx == xt2 && mapy == yt2 {
+                break;
+            }
+            if (yintercept >> 16) == mapy {
+                yintercept = yintercept.wrapping_add(ystep);
+                mapx = mapx.wrapping_add(mapxstep);
+            } else if (xintercept >> 16) == mapx {
+                xintercept = xintercept.wrapping_add(xstep);
+                mapy = mapy.wrapping_add(mapystep);
+            }
+        }
+        // P_TraverseIntercepts(trav, FRACUNIT).
+        let count = self.intercepts.len();
+        for _ in 0..count {
+            let mut dist = i32::MAX;
+            let mut k = 0;
+            for j in 0..self.intercepts.len() {
+                if self.intercepts[j].frac < dist {
+                    dist = self.intercepts[j].frac;
+                    k = j;
+                }
+            }
+            if dist > FRACUNIT || k >= self.intercepts.len() {
+                return;
+            }
+            let it = self.intercepts[k];
+            let go = if shoot { self.shoot_traverse(it) } else { self.aim_traverse(it) };
+            if !go {
+                return;
+            }
+            if k < self.intercepts.len() {
+                self.intercepts[k].frac = i32::MAX;
+            }
+        }
+    }
+
+    /// PTR_AimTraverse.
+    #[total]
+    fn aim_traverse(&mut self, it: Intercept) -> bool {
+        if it.isaline {
+            if it.index >= self.level.lines.len() {
+                return false;
+            }
+            let li = self.level.lines[it.index];
+            if li.flags & ML_TWOSIDED == 0 {
+                return false;
+            }
+            self.line_opening(it.index);
+            if self.tm.openbottom >= self.tm.opentop {
+                return false;
+            }
+            let dist = fixed_mul(self.shot.range, it.frac);
+            let (ff, fc) = heights(&self.level, li.frontsector);
+            let (bf, bc) = heights(&self.level, li.backsector);
+            if li.backsector == NONE || ff != bf {
+                let slope = fixed_div(self.tm.openbottom.wrapping_sub(self.shot.z), dist);
+                if slope > self.shot.bottomslope {
+                    self.shot.bottomslope = slope;
+                }
+            }
+            if li.backsector == NONE || fc != bc {
+                let slope = fixed_div(self.tm.opentop.wrapping_sub(self.shot.z), dist);
+                if slope < self.shot.topslope {
+                    self.shot.topslope = slope;
+                }
+            }
+            return self.shot.topslope > self.shot.bottomslope;
+        }
+        if it.index == self.shot.thing {
+            return true;
+        }
+        let th = match self.mobj(it.index) {
+            Some(m) => m,
+            None => return true,
+        };
+        if th.flags & MF_SHOOTABLE == 0 {
+            return true;
+        }
+        let dist = fixed_mul(self.shot.range, it.frac);
+        let mut top = fixed_div(th.z.wrapping_add(th.height).wrapping_sub(self.shot.z), dist);
+        if top < self.shot.bottomslope {
+            return true;
+        }
+        let mut bottom = fixed_div(th.z.wrapping_sub(self.shot.z), dist);
+        if bottom > self.shot.topslope {
+            return true;
+        }
+        if top > self.shot.topslope {
+            top = self.shot.topslope;
+        }
+        if bottom < self.shot.bottomslope {
+            bottom = self.shot.bottomslope;
+        }
+        self.shot.aimslope = top.wrapping_add(bottom) / 2;
+        self.shot.linetarget = if it.index <= 2147483647 { it.index as i32 } else { -1 };
+        false
+    }
+
+    /// PTR_ShootTraverse.
+    #[partial]
+    fn shoot_traverse(&mut self, it: Intercept) -> bool {
+        if it.isaline {
+            if it.index >= self.level.lines.len() {
+                return false;
+            }
+            let li = self.level.lines[it.index];
+            // P_ShootSpecialLine acts only on specials 24, 46 and 47, which are not ported yet.
+            if (li.special == 24 || li.special == 46 || li.special == 47) && self.unsupported.is_none() {
+                self.unsupported = Some(Action::LoadShotgun2);
+            }
+            let mut hit = false;
+            if li.flags & ML_TWOSIDED == 0 {
+                hit = true;
+            } else {
+                self.line_opening(it.index);
+                let dist = fixed_mul(self.shot.range, it.frac);
+                let (ff, fc) = heights(&self.level, li.frontsector);
+                let (bf, bc) = heights(&self.level, li.backsector);
+                if li.backsector == NONE {
+                    if fixed_div(self.tm.openbottom.wrapping_sub(self.shot.z), dist) > self.shot.aimslope
+                        || fixed_div(self.tm.opentop.wrapping_sub(self.shot.z), dist) < self.shot.aimslope
+                    {
+                        hit = true;
+                    }
+                } else {
+                    if ff != bf && fixed_div(self.tm.openbottom.wrapping_sub(self.shot.z), dist) > self.shot.aimslope {
+                        hit = true;
+                    }
+                    if !hit && fc != bc && fixed_div(self.tm.opentop.wrapping_sub(self.shot.z), dist) < self.shot.aimslope {
+                        hit = true;
+                    }
+                }
+            }
+            if !hit {
+                return true;
+            }
+            let frac = it.frac.wrapping_sub(fixed_div(4 * FRACUNIT, self.shot.range));
+            let x = self.shot.tx.wrapping_add(fixed_mul(self.shot.tdx, frac));
+            let y = self.shot.ty.wrapping_add(fixed_mul(self.shot.tdy, frac));
+            let z = self.shot.z.wrapping_add(fixed_mul(self.shot.aimslope, fixed_mul(frac, self.shot.range)));
+            let front = li.frontsector;
+            if front >= 0 && (front as usize) < self.level.sectors.len() {
+                let fs = self.level.sectors[front as usize];
+                if fs.ceilingpic as i32 == self.skyflatnum {
+                    if z > fs.ceilingheight {
+                        return false;
+                    }
+                    let back = li.backsector;
+                    if back >= 0 && (back as usize) < self.level.sectors.len() && self.level.sectors[back as usize].ceilingpic as i32 == self.skyflatnum {
+                        return false;
+                    }
+                }
+            }
+            self.spawn_puff(x, y, z);
+            return false;
+        }
+        if it.index == self.shot.thing {
+            return true;
+        }
+        let th = match self.mobj(it.index) {
+            Some(m) => m,
+            None => return true,
+        };
+        if th.flags & MF_SHOOTABLE == 0 {
+            return true;
+        }
+        let dist = fixed_mul(self.shot.range, it.frac);
+        if fixed_div(th.z.wrapping_add(th.height).wrapping_sub(self.shot.z), dist) < self.shot.aimslope {
+            return true;
+        }
+        if fixed_div(th.z.wrapping_sub(self.shot.z), dist) > self.shot.aimslope {
+            return true;
+        }
+        let frac = it.frac.wrapping_sub(fixed_div(10 * FRACUNIT, self.shot.range));
+        let x = self.shot.tx.wrapping_add(fixed_mul(self.shot.tdx, frac));
+        let y = self.shot.ty.wrapping_add(fixed_mul(self.shot.tdy, frac));
+        let z = self.shot.z.wrapping_add(fixed_mul(self.shot.aimslope, fixed_mul(frac, self.shot.range)));
+        if th.flags & 524288 != 0 {
+            self.spawn_puff(x, y, z);
+        } else {
+            let d = self.shot.damage;
+            self.spawn_blood(x, y, z, d);
+        }
+        if self.shot.damage != 0 {
+            let src = idx(self.shot.thing);
+            let d = self.shot.damage;
+            self.damage_mobj(it.index, src, src, d);
+        }
+        false
+    }
+
+    /// P_SpawnPuff.
+    #[partial]
+    fn spawn_puff(&mut self, x: i32, y: i32, z: i32) {
+        let z = z.wrapping_add(self.sub_random().wrapping_mul(1024));
+        let i = match self.world.spawn_mobj(&self.level, x, y, z, 37) {
+            Some(i) => i,
+            None => return,
+        };
+        let r = (self.world.rng.p_random() & 3) as i32;
+        let mut th = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        th.momz = FRACUNIT;
+        th.tics = th.tics.wrapping_sub(r);
+        if th.tics < 1 {
+            th.tics = 1;
+        }
+        self.put_mobj(i, th);
+        if self.shot.range == MELEERANGE {
+            self.set_mobj_state(i, 95);
+        }
+    }
+
+    /// P_SpawnBlood.
+    #[partial]
+    fn spawn_blood(&mut self, x: i32, y: i32, z: i32, damage: i32) {
+        let z = z.wrapping_add(self.sub_random().wrapping_mul(1024));
+        let i = match self.world.spawn_mobj(&self.level, x, y, z, 38) {
+            Some(i) => i,
+            None => return,
+        };
+        let r = (self.world.rng.p_random() & 3) as i32;
+        let mut th = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        th.momz = FRACUNIT * 2;
+        th.tics = th.tics.wrapping_sub(r);
+        if th.tics < 1 {
+            th.tics = 1;
+        }
+        self.put_mobj(i, th);
+        if damage <= 12 && damage >= 9 {
+            self.set_mobj_state(i, 91);
+        } else if damage < 9 {
+            self.set_mobj_state(i, 92);
+        }
+    }
+
+    /// P_DamageMobj for monsters; damage to players and P_KillMobj are not ported yet.
+    #[partial]
+    fn damage_mobj(&mut self, target: usize, inflictor: i32, source: i32, damage: i32) {
+        let mut t = match self.mobj(target) {
+            Some(m) => m,
+            None => return,
+        };
+        if t.flags & MF_SHOOTABLE == 0 || t.health <= 0 {
+            return;
+        }
+        if t.flags & MF_SKULLFLY != 0 {
+            t.momx = 0;
+            t.momy = 0;
+            t.momz = 0;
+        }
+        if t.player >= 0 {
+            self.put_mobj(target, t);
+            if self.unsupported.is_none() {
+                self.unsupported = Some(Action::Pain);
+            }
+            return;
+        }
+        let chainsaw = source >= 0 && source as usize == self.player.mo && self.player.readyweapon == 7;
+        if inflictor >= 0 && t.flags & MF_NOCLIP == 0 && !chainsaw {
+            match self.mobj(inflictor as usize) {
+                Some(inf) => {
+                    let mut ang = self.point_to_angle2(inf.x, inf.y, t.x, t.y);
+                    let mass = info(t.mtype, 18);
+                    let mut thrust = if mass != 0 { damage.wrapping_mul(FRACUNIT >> 3).wrapping_mul(100).wrapping_div(mass) } else { 0 };
+                    if damage < 40 && damage > t.health && t.z.wrapping_sub(inf.z) > 64 * FRACUNIT && self.world.rng.p_random() & 1 != 0 {
+                        ang = ang.wrapping_add(ANG180);
+                        thrust = thrust.wrapping_mul(4);
+                    }
+                    let a = ang >> ANGLETOFINESHIFT;
+                    t.momx = t.momx.wrapping_add(fixed_mul(thrust, finecosine(a)));
+                    t.momy = t.momy.wrapping_add(fixed_mul(thrust, finesine(a)));
+                }
+                None => {}
+            }
+        }
+        t.health = t.health.wrapping_sub(damage);
+        self.put_mobj(target, t);
+        if t.health <= 0 {
+            if self.unsupported.is_none() {
+                self.unsupported = Some(Action::Fall);
+            }
+            return;
+        }
+        if (self.world.rng.p_random() as i32) < info(t.mtype, 8) && t.flags & MF_SKULLFLY == 0 {
+            match self.mobj(target) {
+                Some(mut m) => {
+                    m.flags = m.flags | 64;
+                    self.put_mobj(target, m);
+                }
+                None => {}
+            }
+            let pain = info(t.mtype, 7);
+            self.set_mobj_state(target, if pain > 0 { pain as usize } else { 0 });
+        }
+        let mut t = match self.mobj(target) {
+            Some(m) => m,
+            None => return,
+        };
+        t.reactiontime = 0;
+        let src_type = if source >= 0 { match self.mobj(source as usize) { Some(m) => idx(m.mtype), None => -1 } } else { -1 };
+        if (t.threshold == 0 || t.mtype == 3) && source >= 0 && source as usize != target && src_type != 3 {
+            t.target = source;
+            t.threshold = 100;
+            self.put_mobj(target, t);
+            let spawn = info(t.mtype, 1);
+            let see = info(t.mtype, 3);
+            if spawn >= 0 && t.state == spawn as usize && see != 0 {
+                self.set_mobj_state(target, if see > 0 { see as usize } else { 0 });
+            }
+        } else {
+            self.put_mobj(target, t);
+        }
     }
 
     /// P_SetupPsprites, then P_BringUpWeapon.
@@ -1592,7 +2851,7 @@ impl Game {
         let sec = self.sector_of(&mo);
         if sec >= 0 && (sec as usize) < self.level.sectors.len() && self.level.sectors[sec as usize].special != 0 {
             if self.unsupported.is_none() {
-                self.unsupported = Some(Action::Pain);
+                self.unsupported = Some(Action::Hoof);
             }
         }
         if self.player.cmd.buttons & BT_SPECIAL != 0 {
@@ -1732,6 +2991,12 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         return None;
     }
     let nlines = level.lines.len();
+    let skyflatnum = match (wad::check_num_for_name(wad, b"F_SKY1"), wad::check_num_for_name(wad, b"F_START")) {
+        (Some(sky), Some(start)) => {
+            if sky > start && sky - start - 1 < 32768 { (sky - start - 1) as i32 } else { -1 }
+        }
+        _ => -1,
+    };
     let none = Psp { state: 0, tics: 0, sx: 0, sy: 0 };
     let mut game = Game {
         level,
@@ -1776,9 +3041,21 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         tm: Tm { thing: 0, flags: 0, x: 0, y: 0, bbox: [0; 4], floorz: 0, ceilingz: 0, dropoffz: 0, ceilingline: -1, floatok: false, opentop: 0, openbottom: 0, openrange: 0, lowfloor: 0 },
         spechit: Vec::new(),
         wiped: false,
+        sector_validcount: Vec::new(),
+        soundtraversed: Vec::new(),
+        soundtarget: Vec::new(),
+        shot: Shot { thing: 0, z: 0, range: 0, aimslope: 0, topslope: 0, bottomslope: 0, linetarget: -1, damage: 0, bulletslope: 0, tx: 0, ty: 0, tdx: 0, tdy: 0 },
+        intercepts: Vec::new(),
+        skyflatnum: skyflatnum,
+        extralight: 0,
     };
     for _ in 0..nlines {
         game.line_validcount.push(0);
+    }
+    for _ in 0..game.level.sectors.len() {
+        game.sector_validcount.push(0);
+        game.soundtraversed.push(0);
+        game.soundtarget.push(-1);
     }
     game.setup_psprites();
     Some(game)
