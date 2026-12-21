@@ -14,3 +14,19 @@ rattle_binary(
         "@rattle//library/std",
     ],
 )
+
+# RL-FR-007 / RL-T035: the same program without proofs, optimized as a whole (perf baseline; no verdict covers it).
+rattle_binary(
+    name = "rattloom.unproved",
+    proved = False,
+    o3 = True,
+    deps = [
+        "//crates/frame",
+        "//crates/game",
+        "//crates/hud",
+        "//crates/play",
+        "//crates/render",
+        "//crates/wad",
+        "@rattle//library/std",
+    ],
+)
