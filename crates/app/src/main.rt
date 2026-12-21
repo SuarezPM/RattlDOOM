@@ -1,0 +1,145 @@
+//! Rattloom's command line: `app WAD DEMO`. It promises nothing about its I/O; the claims are in the crates.
+#![targets("x86_64-linux")]
+
+use game::Step;
+
+fn shown(g: &play::Game) -> hud::Shown {
+    let p = &g.player;
+    let w = p.readyweapon;
+    let ready = if w == 0 || w == 7 { 5 } else if w == 2 || w == 8 { 1 } else if w == 4 { 3 } else if w == 5 || w == 6 { 2 } else { 0 };
+    hud::Shown {
+        health: p.health,
+        armor: 0,
+        ammo: p.ammo,
+        maxammo: p.maxammo,
+        ready_ammo: ready,
+        weaponowned: p.weaponowned,
+        cards: [false; 6],
+        attackdown: p.attackdown,
+        damagecount: p.damagecount,
+        bonuscount: p.bonuscount,
+        godmode: p.cheats & 2 != 0,
+    }
+}
+
+fn digit(v: i32) -> char {
+    if v >= 0 && v < 10 { (b'0' + v as u8) as char } else { '?' }
+}
+
+/// The saved file of frame i (1 to 99), as run.sh renames them.
+fn name(i: i32) -> String {
+    let mut s = String::new();
+    if i >= 10 {
+        s.push(digit((i / 10) % 10));
+    }
+    s.push(digit(i % 10));
+    s.push_str(".bmp");
+    s
+}
+
+#[unconfined]
+fn fail(message: &str) -> u8 {
+    let _ = std::io::write_all(2, message.as_bytes());
+    1
+}
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    let mut args = match std::env::try_args() {
+        Ok(a) => a,
+        Err(_) => return fail("usage: app WAD DEMO\n"),
+    };
+    let _ = args.next();
+    let (wadpath, demopath) = match (args.next(), args.next()) {
+        (Some(w), Some(d)) => (w, d),
+        _ => return fail("usage: app WAD DEMO\n"),
+    };
+    let bytes = match std::fs::read(wadpath) {
+        Ok(b) => b,
+        Err(_) => return fail("cannot read the WAD\n"),
+    };
+    let demo = match std::fs::read(demopath) {
+        Ok(b) => b,
+        Err(_) => return fail("cannot read the demo\n"),
+    };
+    let wad = match wad::parse(&bytes) {
+        Some(w) => w,
+        None => return fail("bad WAD\n"),
+    };
+    let data = match render::init(&bytes, &wad) {
+        Some(d) => d,
+        None => return fail("bad graphics\n"),
+    };
+    let playpal = match wad::check_num_for_name(&wad, b"PLAYPAL") {
+        Some(l) => match render::lump_range(&bytes, &wad, l) {
+            Some((at, len)) if at <= bytes.len() && len <= bytes.len() - at => &bytes[at..at + len],
+            Some(_) => return fail("bad PLAYPAL\n"),
+            None => return fail("bad PLAYPAL\n"),
+        },
+        None => return fail("no PLAYPAL\n"),
+    };
+    let mut sky = 0;
+    let mut t = 0;
+    while t < data.textures.len() {
+        if wad::same_name(&data.textures[t].name, b"SKY1") {
+            sky = t;
+            break;
+        }
+        t += 1;
+    }
+    let mut d = match game::start(&bytes, &wad, demo) {
+        Some(d) => d,
+        None => return fail("cannot start the demo\n"),
+    };
+    let mut view = render::view::new(&data, d.game.skyflatnum, sky);
+    let mut face = hud::new_face(d.game.player.weaponowned);
+    loop {
+        match d.step() {
+            Step::Frame(i, _) => {
+                let g = &d.game;
+                if g.player.mo >= g.world.mobjs.len() {
+                    return fail("no player\n");
+                }
+                let p = g.world.mobjs[g.player.mo];
+                if p.subsector >= g.level.subsectors.len() {
+                    return fail("bad subsector\n");
+                }
+                view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.extralight, g.player.fixedcolormap);
+                let ps = [
+                    (g.player.psprites[0].state, g.player.psprites[0].sx, g.player.psprites[0].sy),
+                    (g.player.psprites[1].state, g.player.psprites[1].sx, g.player.psprites[1].sy),
+                ];
+                let sec = g.level.subsectors[p.subsector].sector;
+                let light = if sec >= 0 && (sec as usize) < g.level.sectors.len() {
+                    g.level.sectors[sec as usize].lightlevel as i32
+                } else {
+                    0
+                };
+                view.render(&bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
+                let s = shown(g);
+                hud::draw(&mut view.screen, &bytes, &wad, &s, &face);
+                let pal = frame::palette_index(g.player.damagecount, g.player.bonuscount, g.player.powers[1], g.player.powers[3]);
+                let file = frame::bmp(&view.screen, playpal, pal);
+                let mut f = match std::fs::File::create(name(i)) {
+                    Ok(f) => f,
+                    Err(_) => return fail("cannot create a frame file\n"),
+                };
+                if std::io::Write::write_all(&mut f, &file).is_err() {
+                    return fail("cannot write a frame file\n");
+                }
+            }
+            Step::Tic(_) => {
+                let s = shown(&d.game);
+                face.update(&s, d.game.st_randomnumber);
+            }
+            Step::Ended(n) => {
+                let mut out = Vec::new();
+                game::timed_prefix(n, &mut out);
+                out.push(b'\n');
+                let _ = std::io::write_all(2, &out);
+                return game::EXIT_TIMED;
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.frame.crate.given use bmp-given
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use ℕ, ◌<◌, ◌≤◌, ◌-◌, ◌*◌, ◌+◌, ◌≡◌, length
+
+abbrev pub bmp {𝓁} : bmp-given {𝓁, _}
+bmp = record {
+  loop-h = λ now. now.h ≤ 54;
+  loop-h-measure = λ now. 54 - now.h;
+  loop-row = λ now. (now.row ≤ 200) × (now.base ≤ 13 * 768);
+  loop-row-measure = λ now. 200 - now.row;
+  loop-x = λ now. (now.row < 200) × (now.x ≤ 320) × (now.base ≤ 13 * 768);
+  loop-x-measure = λ now. 320 - now.x;
+}
