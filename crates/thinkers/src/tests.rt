@@ -1,0 +1,74 @@
+// RL-T014: the order of tools/vectors/thinkers.expect, which Chocolate Doom's own p_tick.c prints for the same script.
+use crate::{CAP, Thinkers};
+
+#[partial]
+fn think(t: &mut Thinkers, tic: u32, id: usize, ids: &mut [usize; 9], log: &mut Vec<u32>) {
+    let tag = t.tag_of(id);
+    log.push(tag);
+    if tic == 1 && tag == 3 {
+        let i = t.add(1, 6);
+        ids[6] = i;
+        t.remove(ids[4]);
+    }
+    if tic == 1 && tag == 5 {
+        t.remove(ids[1]);
+    }
+    if tic == 1 && tag == 6 {
+        let i = t.add(1, 7);
+        ids[7] = i;
+    }
+    if tic == 1 && tag == 7 {
+        t.remove(ids[7]);
+    }
+    if tic == 2 && tag == 6 {
+        t.remove(ids[3]);
+    }
+}
+
+#[partial]
+fn run(t: &mut Thinkers, tic: u32, ids: &mut [usize; 9]) -> Vec<u32> {
+    let mut log = Vec::new();
+    let mut cur = t.advance(t.first());
+    while cur != CAP {
+        think(t, tic, cur, ids, &mut log);
+        cur = t.advance(t.next_of(cur));
+    }
+    log
+}
+
+#[partial]
+fn same(a: &Vec<u32>, b: &[u32]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < b.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[test]
+fn runs_in_the_order_of_p_tick() {
+    let mut t = Thinkers::new();
+    let mut ids = [CAP; 9];
+    ids[1] = t.add(1, 1);
+    ids[2] = t.add(1, 2);
+    ids[3] = t.add(1, 3);
+    ids[4] = t.add(1, 4);
+    ids[5] = t.add(1, 5);
+    t.remove(ids[2]);
+    assert!(same(&run(&mut t, 1, &mut ids), &[1, 3, 5, 6, 7]));
+    assert!(same(&t.tags(), &[1, 3, 5, 6, 7]));
+    assert!(t.is_removed(ids[1]) && t.is_removed(ids[7]));
+    assert!(same(&run(&mut t, 2, &mut ids), &[3, 5, 6]));
+    assert!(same(&t.tags(), &[3, 5, 6]));
+    assert!(t.is_removed(ids[3]));
+    let i = t.add(1, 8);
+    ids[8] = i;
+    assert!(same(&run(&mut t, 3, &mut ids), &[5, 6, 8]));
+    assert!(same(&t.tags(), &[5, 6, 8]));
+}

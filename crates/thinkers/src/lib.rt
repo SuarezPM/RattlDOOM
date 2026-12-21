@@ -1,0 +1,159 @@
+// The thinker list of p_tick.c (Chocolate Doom 3.1.1, GPL-2.0-or-later), per RL-D5: an index-linked doubly
+// linked list with slot 0 as `thinkercap`. P_AddThinker inserts at the tail, P_RemoveThinker only marks the
+// slot, and the slot is unlinked when the run reaches it, so the iteration order is the C one.
+// An index past the end reads as the cap and a write there is dropped: that keeps every function total,
+// and in a list built by these functions it never happens.
+#![targets("x86_64-linux")]
+
+mod tests;
+
+/// The `function.acv == -1` mark of P_RemoveThinker.
+pub const REMOVED: u32 = 4294967295;
+/// `&thinkercap`.
+pub const CAP: usize = 0;
+
+#[derive(Drop)]
+pub struct Thinkers {
+    prev: Vec<usize>,
+    next: Vec<usize>,
+    kind: Vec<u32>,
+    tag: Vec<u32>,
+    free: Vec<usize>,
+}
+
+#[total]
+fn at(v: &Vec<usize>, i: usize) -> usize {
+    if i < v.len() { v[i] } else { CAP }
+}
+
+#[total]
+fn at32(v: &Vec<u32>, i: usize) -> u32 {
+    if i < v.len() { v[i] } else { 0 }
+}
+
+#[total]
+fn put(v: &mut Vec<usize>, i: usize, x: usize) {
+    if i < v.len() {
+        v[i] = x;
+    }
+}
+
+#[total]
+fn put32(v: &mut Vec<u32>, i: usize, x: u32) {
+    if i < v.len() {
+        v[i] = x;
+    }
+}
+
+impl Thinkers {
+    /// P_InitThinkers: the cap alone, linked to itself.
+    #[total]
+    pub fn new() -> Thinkers {
+        let mut prev = Vec::new();
+        let mut next = Vec::new();
+        let mut kind = Vec::new();
+        let mut tag = Vec::new();
+        prev.push(CAP);
+        next.push(CAP);
+        kind.push(0);
+        tag.push(0);
+        Thinkers { prev, next, kind, tag, free: Vec::new() }
+    }
+
+    /// P_AddThinker on a fresh slot: the new thinker goes after `thinkercap.prev`.
+    #[total]
+    pub fn add(&mut self, kind: u32, tag: u32) -> usize {
+        let id = match self.free.pop() {
+            Some(i) => i,
+            None => {
+                let i = self.kind.len();
+                self.prev.push(CAP);
+                self.next.push(CAP);
+                self.kind.push(0);
+                self.tag.push(0);
+                i
+            }
+        };
+        let last = at(&self.prev, CAP);
+        put(&mut self.next, last, id);
+        put(&mut self.next, id, CAP);
+        put(&mut self.prev, id, last);
+        put(&mut self.prev, CAP, id);
+        put32(&mut self.kind, id, kind);
+        put32(&mut self.tag, id, tag);
+        id
+    }
+
+    /// P_RemoveThinker: mark only.
+    #[total]
+    pub fn remove(&mut self, id: usize) {
+        if id != CAP {
+            put32(&mut self.kind, id, REMOVED);
+        }
+    }
+
+    #[total]
+    pub fn first(&self) -> usize {
+        at(&self.next, CAP)
+    }
+
+    #[total]
+    pub fn next_of(&self, id: usize) -> usize {
+        at(&self.next, id)
+    }
+
+    #[total]
+    pub fn kind_of(&self, id: usize) -> u32 {
+        at32(&self.kind, id)
+    }
+
+    #[total]
+    pub fn tag_of(&self, id: usize) -> u32 {
+        at32(&self.tag, id)
+    }
+
+    #[total]
+    pub fn is_removed(&self, id: usize) -> bool {
+        id != CAP && at32(&self.kind, id) == REMOVED
+    }
+
+    /// The removal branch of P_RunThinkers: unlink `id`, free its slot, and give the next one.
+    #[total]
+    fn unlink(&mut self, id: usize) -> usize {
+        let n = at(&self.next, id);
+        let p = at(&self.prev, id);
+        put(&mut self.prev, n, p);
+        put(&mut self.next, p, n);
+        put32(&mut self.kind, id, 0);
+        self.free.push(id);
+        n
+    }
+
+    /// From `cur` on, unlink the removed thinkers as P_RunThinkers reaches them, and give the first live one,
+    /// or the cap. Run a tic as `cur = advance(first()); while cur != CAP { think(cur); cur = advance(next_of(cur)) }`:
+    /// `next_of` is read after the think, as in C.
+    #[total]
+    pub fn advance(&mut self, cur: usize) -> usize {
+        let mut cur = cur;
+        let mut fuel = self.next.len();
+        while fuel > 0 && self.is_removed(cur) {
+            cur = self.unlink(cur);
+            fuel -= 1;
+        }
+        cur
+    }
+
+    /// The tags from `thinkercap.next` to the cap, at most one per slot.
+    #[total]
+    pub fn tags(&self) -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut cur = self.first();
+        let mut fuel = self.next.len();
+        while fuel > 0 && cur != CAP {
+            out.push(self.tag_of(cur));
+            cur = self.next_of(cur);
+            fuel -= 1;
+        }
+        out
+    }
+}

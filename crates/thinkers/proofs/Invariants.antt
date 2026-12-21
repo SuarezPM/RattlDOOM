@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.thinkers.crate.given use impl-Thinkers-advance-given, impl-Thinkers-tags-given
+from RattleGenerated.Prelude use ⊤
+
+-- Both loops run on fuel: at most one step per slot, so a damaged list can't make them spin.
+abbrev pub impl-Thinkers-advance {𝓁} : impl-Thinkers-advance-given {𝓁, _}
+impl-Thinkers-advance = record {
+  loop-fuel = λ now. ⊤;
+  loop-fuel-measure = λ now. now.fuel;
+}
+
+abbrev pub impl-Thinkers-tags {𝓁} : impl-Thinkers-tags-given {𝓁, _}
+impl-Thinkers-tags = record {
+  loop-fuel = λ now. ⊤;
+  loop-fuel-measure = λ now. now.fuel;
+}

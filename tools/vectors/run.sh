@@ -28,3 +28,9 @@ python3 -I "$here/wad_queries.py" "$wadfile" > queries.txt
 ./wadharness "$wadfile" < queries.txt > wad.expect
 python3 -I -c 'import struct,sys; w=open(sys.argv[1],"rb").read(); sys.stdout.buffer.write(struct.pack("<I",len(w))+w+open(sys.argv[2],"rb").read())' "$wadfile" queries.txt | ./wadmain > wad.got
 cmp wad.got wad.expect && echo "wad: $(grep -c '^lump' wad.expect) lumps and $(grep -c '^find' wad.expect) lookups equal"
+
+# RL-T014: thinker-list order from the unmodified p_tick.c functions; crates/thinkers/src/tests.rt asserts the same.
+tar xzf "$proj/workspaces/lab/refdata/chocolate-doom/chocolate-doom-3.1.1.tar.gz" --wildcards '*/src/doom/p_tick.c' '*/src/doom/d_think.h'
+sed -n '/^void P_InitThinkers/,/^\/\/ P_Ticker/p' "$src/doom/p_tick.c" | grep -v 'P_Ticker' > thinkfns.c
+gcc -O2 -I "$src/doom" -I . "$here/thinkharness.c" -o thinkharness
+./thinkharness | cmp - "$here/thinkers.expect" && echo "thinkers: order equal to p_tick.c (3 tics)"
