@@ -3,3 +3,4 @@ work/
 __pycache__/
 oracle/frames/
 oracle/trace.jsonl.tables.json
+/bazel-*
