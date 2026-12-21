@@ -19,6 +19,7 @@
     "reachable_in_demo": {"type": "boolean"},
     "subsystem": {"enum": ["fixed", "tables", "random", "wad", "level", "play", "render", "hud", "game", "frame", "app"]},
     "notes": {"type": "string"},
+    "covers": {"type": "array", "description": "Every Rattle call site (crates/…/file.rt:line) that applies this entry's semantics; tools/ub_ledger.py cross-checks it against the sources (RL-T021)", "items": {"type": "string", "pattern": "^crates/.+\\.rt:[0-9]+$"}},
     "upstream_report": {"type": "string", "description": "Finding id if reported to Chocolate Doom"},
     "run_ids": {"type": "array", "items": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"}, "minItems": 1}
   }

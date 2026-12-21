@@ -25,3 +25,16 @@ def test_append_validate_report(tmp_path):
 def test_schema_equals_sdd():
     a = Path(__file__).resolve().parents[3] / "sdd/specs/003-rattloom/contracts/rl-ub-site.schema.json"
     assert a.read_bytes() == (Path(__file__).resolve().parents[1] / "tools/rl-ub-site.schema.json").read_bytes()
+
+
+def test_every_ledger_entry_is_valid():
+    rows = [json.loads(l) for l in ub_ledger.LEDGER.read_text().splitlines()]
+    bad = {r["site_id"]: ub_ledger.validate(r) for r in rows if ub_ledger.validate(r)}
+    assert not bad
+
+
+def test_every_wrapping_call_site_has_a_site_id():
+    """RL-T021 grep cross-check: each `wrapping_*`/`saturating_*` call in crates/ is listed by some ledger entry."""
+    missing = [s for s, ids in ub_ledger.call_sites().items() if not ids]
+    assert ub_ledger.call_sites(), "no call sites found"
+    assert not missing, missing[:10]
