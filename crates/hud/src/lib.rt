@@ -75,7 +75,7 @@ impl Face {
             if grin {
                 self.priority = 8;
                 self.count = 70;
-                self.index = self.pain_offset(p.health) + 6;
+                self.index = self.pain_offset(p.health).wrapping_add(6);
             }
         }
         if self.priority < 8 && p.damagecount != 0 {
@@ -90,7 +90,7 @@ impl Face {
                     self.lastattackdown = self.lastattackdown.wrapping_sub(1);
                     if self.lastattackdown == 0 {
                         self.priority = 5;
-                        self.index = self.pain_offset(p.health) + 7;
+                        self.index = self.pain_offset(p.health).wrapping_add(7);
                         self.count = 1;
                         self.lastattackdown = 1;
                     }
@@ -106,7 +106,7 @@ impl Face {
         }
         if self.count == 0 {
             let r = if randomnumber >= 0 { randomnumber % 3 } else { 0 };
-            self.index = self.pain_offset(p.health) + r;
+            self.index = self.pain_offset(p.health).wrapping_add(r);
             self.count = 17;
             self.priority = 0;
         }
@@ -130,7 +130,7 @@ fn draw_patch(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], x: i32
     let y = y.wrapping_sub(render::view::rd16_pub(bytes, pl.wrapping_add(6)));
     let mut col = 0;
     while col < w {
-        let ofs = render::view::rd32_pub(bytes, pl.wrapping_add(8).wrapping_add((col as usize).wrapping_mul(4)));
+        let ofs = render::view::rd32_pub(bytes, pl.wrapping_add(8).wrapping_add((if col >= 0 { col as usize } else { 0 }).wrapping_mul(4)));
         if ofs < 0 {
             return;
         }
@@ -147,7 +147,7 @@ fn draw_patch(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], x: i32
             let length = if post.wrapping_add(1) < bytes.len() { bytes[post.wrapping_add(1)] as i32 } else { 0 };
             let mut k = 0;
             while k < length {
-                let src = post.wrapping_add(3).wrapping_add(k as usize);
+                let src = post.wrapping_add(3).wrapping_add(if k >= 0 { k as usize } else { 0 });
                 let dx = x.wrapping_add(col);
                 let dy = y.wrapping_add(topdelta).wrapping_add(k);
                 if src < bytes.len() && dx >= 0 && dx < 320 && dy >= 0 && dy < 200 {
@@ -209,7 +209,8 @@ fn draw_num(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, prefix: &[u8], x: i32
     while num != 0 && numdigits > 0 {
         numdigits -= 1;
         x = x.wrapping_sub(w);
-        name[at] = b'0' + (num % 10) as u8;
+        let digit = num % 10;
+        name[at] = b'0' + (if digit >= 0 && digit < 10 { digit as u8 } else { 0 });
         draw_patch(screen, bytes, wad, &name, x, y);
         num /= 10;
     }
