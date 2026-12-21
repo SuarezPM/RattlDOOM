@@ -1,8 +1,10 @@
 \documentclass[sigplan,screen,review,anonymous]{acmart}
 \usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{pgfplots}
 \newcommand{\tier}[1]{\textsc{#1}}
 \begin{document}
-\title{Rattloom: Porting Doom to a Verified Systems Language}
+\title{Rattloom: Porting Doom to Rattle, a Systems Language with Proofs}
 \author{Anonymous}
 \begin{abstract}
 TODO. Every number is generated into the figures folder and included from there; every claim is listed in claims.jsonl.
@@ -12,6 +14,8 @@ TODO. Every number is generated into the figures folder and included from there;
 \section{Background: Rattle's trusted base}
 \section{Method}
 \section{Results}
+\input{../figures/results}
+\input{../figures/perf}
 \section{Threats to validity}
 See \texttt{threats.md}.
 \section{Related work}
