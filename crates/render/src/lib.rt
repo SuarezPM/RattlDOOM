@@ -1,5 +1,5 @@
 // The renderer's data (r_data.c of Chocolate Doom 3.1.1, GPL-2.0-or-later): texture definitions and their column
-// lookups (R_InitTextures, R_GenerateLookup), flats, sprite lumps and colormaps. Initialisation is #[partial]:
+// lookups (R_InitTextures, R_GenerateLookup), flats, sprite lumps and colormaps. Initialisation is #[never_panics]:
 // where C would stop with I_Error it gives None.
 #![targets("x86_64-linux")]
 
@@ -127,7 +127,7 @@ fn count(n: i32) -> usize {
 }
 
 /// R_InitTextures then R_GenerateLookup for each texture.
-#[partial]
+#[never_panics]
 pub fn init_textures(bytes: &[u8], wad: &Wad, data: &mut RData) -> bool {
     let (pn, pnsize) = match num_for_name(wad, b"PNAMES") {
         Some(i) => match lump_range(bytes, wad, i) {
@@ -232,7 +232,7 @@ fn putu16(v: &mut Vec<u16>, i: usize, x: u16) {
 }
 
 /// R_GenerateLookup. A column without a patch ends it early, as in C (the rest of the lookup is left as it was).
-#[partial]
+#[never_panics]
 fn generate_lookup(bytes: &[u8], wad: &Wad, data: &mut RData, t: usize) {
     if t >= data.textures.len() {
         return;
@@ -289,7 +289,7 @@ fn generate_lookup(bytes: &[u8], wad: &Wad, data: &mut RData, t: usize) {
 }
 
 /// R_InitData: textures, flats, sprite lumps, colormaps.
-#[partial]
+#[never_panics]
 pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
     let mut data = RData {
         textures: Vec::new(),
@@ -346,7 +346,7 @@ pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
 }
 
 /// R_InstallSpriteLump into the frames of one sprite. False where C stops with I_Error.
-#[partial]
+#[never_panics]
 fn install(temp: &mut Vec<SpriteFrame>, maxframe: &mut i32, lump: i32, frame: i32, rotation: i32, flipped: bool) -> bool {
     if frame < 0 || frame >= 29 || rotation < 0 || rotation > 8 {
         return false;
@@ -384,7 +384,7 @@ fn install(temp: &mut Vec<SpriteFrame>, maxframe: &mut i32, lump: i32, frame: i3
 }
 
 /// R_InitSpriteDefs over info::SPRNAMES (an IWAD alone: modifiedgame is false).
-#[partial]
+#[never_panics]
 pub fn init_sprite_defs(wad: &Wad, data: &mut RData) -> bool {
     let first = data.firstspritelump;
     let end = first.wrapping_add(data.numspritelumps);

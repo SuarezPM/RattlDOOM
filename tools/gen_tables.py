@@ -63,7 +63,7 @@ pub fn finetangent(i: usize) -> i32 {
     st = "#[derive(Clone, Copy)]\npub struct State {\n    pub sprite: u16,\n    pub frame: u32,\n    pub tics: i32,\n    pub action: Action,\n    pub next: u16,\n    pub misc1: i32,\n    pub misc2: i32,\n}\n\n"
     rows = [f"State {{ sprite: {s[0]}, frame: {s[1]}, tics: {s[2]}, action: Action::{var[a] if a else 'Nothing'}, next: {s[3]}, misc1: {s[4]}, misc2: {s[5]} }}"
             for s, a in zip(c["states"], c["actions"])]
-    i = HEADER + "#![targets(\"x86_64-linux\")]\n\n" + enum + "\n" + st
+    i = HEADER + "#![targets(\"x86_64-linux\")]\n// The derived ==, clone and copy of Action never panic (RL-T027: callers are #[never_panics]).\n#![total(derives)]\n\n" + enum + "\n" + st
     i += f"pub const STATES: [State; {len(rows)}] = [\n    " + ",\n    ".join(rows) + ",\n];\n\n"
     i += arr("MOBJINFO", "[i32; 23]", ["[" + ", ".join(str(x) for x in m) + "]" for m in c["mobjinfo"]], 1)
     i += "\npub const SPRNAMES: [&str; %d] = [%s];\n" % (len(c["sprnames"]), ", ".join(f'"{s}"' for s in c["sprnames"]))

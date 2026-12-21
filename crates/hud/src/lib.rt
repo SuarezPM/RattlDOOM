@@ -115,7 +115,7 @@ impl Face {
 }
 
 /// V_DrawPatch of the patch lump named `name` at (x, y), offsets applied, into a 320×200 screen.
-#[partial]
+#[never_panics]
 fn draw_patch(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], x: i32, y: i32) {
     let lump = match check_num_for_name(wad, name) {
         Some(l) => l,
@@ -165,7 +165,7 @@ fn draw_patch(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], x: i32
 }
 
 /// The width of the patch lump `name`.
-#[partial]
+#[never_panics]
 fn patch_width(bytes: &[u8], wad: &Wad, name: &[u8]) -> i32 {
     match check_num_for_name(wad, name) {
         Some(l) => match lump_range(bytes, wad, l) {
@@ -177,7 +177,7 @@ fn patch_width(bytes: &[u8], wad: &Wad, name: &[u8]) -> i32 {
 }
 
 /// STlib_drawNum: right-aligned digits from `prefix`0..9 at (x, y) (the erase is the background, already drawn).
-#[partial]
+#[never_panics]
 fn draw_num(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, prefix: &[u8], x: i32, y: i32, width: i32, num: i32) {
     let mut name = [0u8; 8];
     for k in 0..prefix.len() {
@@ -229,7 +229,7 @@ fn put(n: &mut [u8; 8], s: &[u8]) {
 }
 
 /// The face patch names in faces[] order (ST_loadGraphics).
-#[partial]
+#[never_panics]
 fn face_name(index: i32) -> [u8; 8] {
     let mut n = [0u8; 8];
     if index == 40 {
@@ -270,7 +270,7 @@ fn face_name(index: i32) -> [u8; 8] {
 
 /// ST_Drawer for the full bar: background (STBAR, or STMBARR at the arms if there is no STBAR), then the widgets
 /// in ST_drawWidgets' order.
-#[partial]
+#[never_panics]
 pub fn draw(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, p: &Shown, face: &Face) {
     if check_num_for_name(wad, b"STBAR").is_some() {
         draw_patch(screen, bytes, wad, b"STBAR", 0, ST_Y);

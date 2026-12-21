@@ -28,7 +28,7 @@ pub struct Demo {
 }
 
 /// G_DoPlayDemo: the level of the demo's header, its first tic not yet run.
-#[partial]
+#[never_panics]
 pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Demo> {
     match play::start(bytes, wad, demo) {
         Some(game) => Some(Demo { game, gametic: 0, frames: 0, drawn: false, over: false }),
@@ -38,7 +38,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Demo> {
 
 impl Demo {
     /// The next step: a frame (from the third tic on, one before each tic), else a tic.
-    #[partial]
+    #[never_panics]
     pub fn step(&mut self) -> Step {
         if self.over {
             return Step::Ended(self.gametic);
@@ -62,7 +62,7 @@ impl Demo {
 }
 
 /// The first part of G_CheckDemoStatus's report. The rest, "in R realtics (F fps)", is wall-clock time.
-#[partial]
+#[never_panics]
 pub fn timed_prefix(gametics: i32, out: &mut Vec<u8>) {
     for b in b"timed " {
         out.push(*b);

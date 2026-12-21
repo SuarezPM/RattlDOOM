@@ -78,7 +78,7 @@ fn gi(v: &Vec<i32>, i: i64) -> i32 {
 
 impl View {
     /// R_AddSprites for sector `sec`, once a frame.
-    #[partial]
+    #[never_panics]
     pub fn add_sprites(&mut self, level: &Level, world: &World, data: &RData, sec: i32) {
         if sec < 0 || sec as usize >= self.sector_validcount.len() {
             return;
@@ -99,7 +99,7 @@ impl View {
     }
 
     /// R_ProjectSprite.
-    #[partial]
+    #[never_panics]
     fn project_sprite(&mut self, data: &RData, x: i32, y: i32, z: i32, angle: u32, sprite: usize, frame: u32, flags: i32) {
         let viewsin = tables::finesine((self.viewangle >> 19) as usize);
         let viewcos = tables::finesine((self.viewangle >> 19) as usize + 2048);
@@ -187,7 +187,7 @@ impl View {
     }
 
     /// R_DrawMaskedColumn for the column of a patch lump at file offset `col`.
-    #[partial]
+    #[never_panics]
     fn draw_masked_column(&mut self, bytes: &[u8], data: &RData, x: i32, col: usize, map: i32, iscale: i32, texturemid: i32, sprtopscreen: i32, spryscale: i32, fclip: i32, cclip: i32) {
         let mut post = col;
         loop {
@@ -222,7 +222,7 @@ impl View {
     }
 
     /// R_DrawMaskedColumn over a composite block read as posts, from byte `at` (which may be before the block).
-    #[partial]
+    #[never_panics]
     fn draw_masked_composite(&mut self, data: &RData, x: i32, t: usize, at: i64, map: i32, iscale: i32, texturemid: i32, sprtopscreen: i32, spryscale: i32, fclip: i32, cclip: i32) {
         let mut post = at;
         loop {
@@ -269,7 +269,7 @@ impl View {
     }
 
     /// R_DrawFuzzColumn: darken from the pixel a row above or below; fuzzpos runs on across frames.
-    #[partial]
+    #[never_panics]
     fn draw_fuzz_column(&mut self, data: &RData, x: i32, yl: i32, yh: i32) {
         let yl = if yl == 0 { 1 } else { yl };
         let yh = if yh == VIEWHEIGHT - 1 { VIEWHEIGHT - 2 } else { yh };
@@ -285,7 +285,7 @@ impl View {
     }
 
     /// R_DrawVisSprite with the given clip arrays (bottom, top) over x1..=x2.
-    #[partial]
+    #[never_panics]
     fn draw_vis_sprite(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData, vis: Vissprite, clipbot: &Vec<i32>, cliptop: &Vec<i32>) {
         let lump = data.firstspritelump.wrapping_add(ix(vis.patch));
         let (pl, _) = match crate::lump_range(bytes, wad, lump) {
@@ -358,7 +358,7 @@ impl View {
     }
 
     /// R_RenderMaskedSegRange.
-    #[partial]
+    #[never_panics]
     fn render_masked_seg_range(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, di: usize, x1: i32, x2: i32) {
         if di >= self.drawsegs.len() || self.drawsegs[di].seg >= level.segs.len() {
             return;
@@ -443,7 +443,7 @@ impl View {
     }
 
     /// R_DrawSprite: clip against the drawsegs in front, drawing masked walls behind first.
-    #[partial]
+    #[never_panics]
     fn draw_sprite(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, spr: Vissprite) {
         let width = ad(sb(spr.x2, spr.x1), 1);
         let n = if width > 0 { width as usize } else { 0 };
@@ -506,7 +506,7 @@ impl View {
 
     /// R_DrawMasked: sprites far to near (R_SortVisSprites is a stable selection by scale), masked walls,
     /// then the player's weapon sprites.
-    #[partial]
+    #[never_panics]
     pub fn draw_masked(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, psprites: [(usize, i32, i32); 2], invisibility: i32, player_light: i32) {
         let mut order: Vec<usize> = Vec::new();
         let mut used: Vec<bool> = Vec::new();
@@ -558,7 +558,7 @@ impl View {
     }
 
     /// R_DrawPSprite.
-    #[partial]
+    #[never_panics]
     fn draw_psprite(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData, state: usize, sx: i32, sy: i32, invisibility: i32) {
         if state >= 967 {
             return;

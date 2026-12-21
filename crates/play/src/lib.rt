@@ -1,6 +1,6 @@
 // The play simulation of one level (g_game.c, p_tick.c, p_user.c, p_pspr.c, p_mobj.c, p_enemy.c, p_sight.c,
 // p_lights.c, p_doors.c, r_main.c and tables.c of Chocolate Doom 3.1.1, GPL-2.0-or-later), for single-player
-// demo playback. The state machine (P_SetMobjState and the actions it calls) is #[partial]: C itself can cycle
+// demo playback. The state machine (P_SetMobjState and the actions it calls) is #[never_panics]: C itself can cycle
 // there without end. An action not ported yet sets `unsupported` to its Action and does nothing, so a trace shows
 // the first tic where the port is incomplete instead of a silent divergence.
 #![targets("x86_64-linux")]
@@ -485,7 +485,7 @@ impl Game {
     }
 
     /// P_CrossBSPNode, recursive as in C.
-    #[partial]
+    #[never_panics]
     fn cross_bsp_node(&mut self, bspnum: usize) -> bool {
         if bspnum & 32768 != 0 {
             return self.cross_subsector(bspnum & 32767);
@@ -510,7 +510,7 @@ impl Game {
     }
 
     /// P_CheckSight.
-    #[partial]
+    #[never_panics]
     pub fn check_sight(&mut self, t1: usize, t2: usize) -> bool {
         let a = match self.mobj(t1) {
             Some(m) => m,
@@ -560,7 +560,7 @@ impl Game {
     }
 
     /// P_LookForPlayers for a single-player game: only player 0 is in the game.
-    #[partial]
+    #[never_panics]
     fn look_for_players(&mut self, actor: usize, allaround: bool) -> bool {
         let mut mo = match self.mobj(actor) {
             Some(m) => m,
@@ -606,7 +606,7 @@ impl Game {
     }
 
     /// A_Look.
-    #[partial]
+    #[never_panics]
     fn a_look(&mut self, actor: usize) {
         let mut mo = match self.mobj(actor) {
             Some(m) => m,
@@ -658,7 +658,7 @@ impl Game {
         }
     }
 
-    #[partial]
+    #[never_panics]
     fn mobj_action(&mut self, i: usize, action: Action) {
         if action == Action::Nothing {
             return;
@@ -777,7 +777,7 @@ impl Game {
     }
 
     /// A_Chase.
-    #[partial]
+    #[never_panics]
     fn a_chase(&mut self, i: usize) {
         let mut mo = match self.mobj(i) {
             Some(m) => m,
@@ -896,7 +896,7 @@ impl Game {
     }
 
     /// P_CheckMeleeRange (exe_ultimate: range MELEERANGE - 20 + the target's radius).
-    #[partial]
+    #[never_panics]
     fn check_melee_range(&mut self, i: usize) -> bool {
         let mo = match self.mobj(i) {
             Some(m) => m,
@@ -918,7 +918,7 @@ impl Game {
     }
 
     /// P_CheckMissileRange.
-    #[partial]
+    #[never_panics]
     fn check_missile_range(&mut self, i: usize) -> bool {
         let mo = match self.mobj(i) {
             Some(m) => m,
@@ -974,7 +974,7 @@ impl Game {
     }
 
     /// P_Move. Monsters using special lines (doors) are not ported yet.
-    #[partial]
+    #[never_panics]
     fn p_move(&mut self, i: usize) -> bool {
         let mo = match self.mobj(i) {
             Some(m) => m,
@@ -1047,7 +1047,7 @@ impl Game {
     }
 
     /// P_TryWalk.
-    #[partial]
+    #[never_panics]
     fn try_walk(&mut self, i: usize) -> bool {
         if !self.p_move(i) {
             return false;
@@ -1075,7 +1075,7 @@ impl Game {
     }
 
     /// P_NewChaseDir.
-    #[partial]
+    #[never_panics]
     fn new_chase_dir(&mut self, i: usize) {
         let mo = match self.mobj(i) {
             Some(m) => m,
@@ -1161,7 +1161,7 @@ impl Game {
     }
 
     /// P_SetMobjState. S_NULL removes the mobj (P_RemoveMobj); its slot stays, unlinked from the lists.
-    #[partial]
+    #[never_panics]
     pub fn set_mobj_state(&mut self, i: usize, state: usize) -> bool {
         let mut state = state;
         let mut cycles: u64 = 0;
@@ -1276,7 +1276,7 @@ impl Game {
     }
 
     /// P_MobjThinker.
-    #[partial]
+    #[never_panics]
     fn mobj_thinker(&mut self, i: usize, thinker: usize) {
         let mo = match self.mobj(i) {
             Some(m) => m,
@@ -1314,7 +1314,7 @@ impl Game {
     }
 
     /// P_XYMovement. Sliding (P_SlideMove) and missiles are not ported yet.
-    #[partial]
+    #[never_panics]
     fn xy_movement(&mut self, i: usize) {
         let mut mo = match self.mobj(i) {
             Some(m) => m,
@@ -1623,7 +1623,7 @@ impl Game {
     }
 
     /// P_BlockLinesIterator with PIT_CheckLine.
-    #[partial]
+    #[never_panics]
     fn block_lines_check(&mut self, bx: i32, by: i32) -> bool {
         let mut list = match self.block_list_start(bx, by) {
             Some(o) => o,
@@ -1648,7 +1648,7 @@ impl Game {
     }
 
     /// P_BlockThingsIterator with PIT_CheckThing.
-    #[partial]
+    #[never_panics]
     fn block_things_check(&mut self, bx: i32, by: i32) -> bool {
         let w = self.level.bmapwidth;
         if bx < 0 || by < 0 || bx >= w || by >= self.level.bmapheight || w > 32767 {
@@ -1674,7 +1674,7 @@ impl Game {
     }
 
     /// P_CheckPosition.
-    #[partial]
+    #[never_panics]
     fn check_position(&mut self, i: usize, x: i32, y: i32) -> bool {
         let thing = match self.mobj(i) {
             Some(m) => m,
@@ -1738,7 +1738,7 @@ impl Game {
     }
 
     /// P_TryMove. Crossing a special line (P_CrossSpecialLine) is not ported yet.
-    #[partial]
+    #[never_panics]
     fn try_move(&mut self, i: usize, x: i32, y: i32) -> bool {
         self.tm.floatok = false;
         if !self.check_position(i, x, y) {
@@ -1886,7 +1886,7 @@ impl Game {
     }
 
     /// P_RunThinkers.
-    #[partial]
+    #[never_panics]
     fn run_thinkers(&mut self) {
         let mut cur = self.world.thinkers.advance(self.world.thinkers.first());
         while cur != CAP {
@@ -1904,7 +1904,7 @@ impl Game {
     }
 
     /// P_SetPsprite.
-    #[partial]
+    #[never_panics]
     fn set_psprite(&mut self, position: usize, stnum: usize) {
         if position > 1 {
             return;
@@ -1935,7 +1935,7 @@ impl Game {
         }
     }
 
-    #[partial]
+    #[never_panics]
     fn psprite_action(&mut self, position: usize, action: Action) {
         if action == Action::Raise {
             self.a_raise(position);
@@ -1957,7 +1957,7 @@ impl Game {
     }
 
     /// A_Raise.
-    #[partial]
+    #[never_panics]
     fn a_raise(&mut self, position: usize) {
         if position > 1 {
             return;
@@ -1972,7 +1972,7 @@ impl Game {
     }
 
     /// A_WeaponReady.
-    #[partial]
+    #[never_panics]
     fn a_weapon_ready(&mut self, position: usize) {
         if position > 1 {
             return;
@@ -2023,7 +2023,7 @@ impl Game {
     }
 
     /// P_FireWeapon.
-    #[partial]
+    #[never_panics]
     fn fire_weapon(&mut self) {
         if !self.check_ammo() {
             return;
@@ -2036,7 +2036,7 @@ impl Game {
     }
 
     /// A_ReFire.
-    #[partial]
+    #[never_panics]
     fn a_refire(&mut self) {
         if self.player.cmd.buttons & BT_ATTACK != 0 && self.player.pendingweapon == WP_NOCHANGE && self.player.health != 0 {
             self.player.refire = self.player.refire.wrapping_add(1);
@@ -2048,7 +2048,7 @@ impl Game {
     }
 
     /// A_FirePistol.
-    #[partial]
+    #[never_panics]
     fn a_fire_pistol(&mut self) {
         let pmo = self.player.mo;
         self.mobj_sound(pmo, 1);
@@ -2065,7 +2065,7 @@ impl Game {
     }
 
     /// P_BulletSlope.
-    #[partial]
+    #[never_panics]
     fn bullet_slope(&mut self, i: usize) {
         let mo = match self.mobj(i) {
             Some(m) => m,
@@ -2092,7 +2092,7 @@ impl Game {
     }
 
     /// P_GunShot.
-    #[partial]
+    #[never_panics]
     fn gun_shot(&mut self, i: usize, accurate: bool) {
         let damage = 5 * ((self.world.rng.p_random() % 3) as i32 + 1);
         let mo = match self.mobj(i) {
@@ -2108,7 +2108,7 @@ impl Game {
     }
 
     /// P_NoiseAlert: flood the emitter's sector with the target as soundtarget.
-    #[partial]
+    #[never_panics]
     fn noise_alert(&mut self, target: usize, emitter: usize) {
         let em = match self.mobj(emitter) {
             Some(m) => m,
@@ -2122,7 +2122,7 @@ impl Game {
     }
 
     /// P_RecursiveSound.
-    #[partial]
+    #[never_panics]
     fn recursive_sound(&mut self, sec: usize, soundblocks: i32, target: i32) {
         if sec >= self.sector_validcount.len() || sec >= self.soundtraversed.len() || sec >= self.soundtarget.len() || sec >= self.level.sectors.len() {
             return;
@@ -2175,7 +2175,7 @@ impl Game {
     }
 
     /// P_AimLineAttack: the slope to the first shootable thing in view, or 0.
-    #[partial]
+    #[never_panics]
     fn aim_line_attack(&mut self, i: usize, angle: u32, distance: i32) -> i32 {
         let t1 = match self.mobj(i) {
             Some(m) => m,
@@ -2195,7 +2195,7 @@ impl Game {
     }
 
     /// P_LineAttack.
-    #[partial]
+    #[never_panics]
     fn line_attack(&mut self, i: usize, angle: u32, distance: i32, slope: i32, damage: i32) {
         let t1 = match self.mobj(i) {
             Some(m) => m,
@@ -2310,7 +2310,7 @@ impl Game {
     }
 
     /// P_BlockLinesIterator with PIT_AddLineIntercepts.
-    #[partial]
+    #[never_panics]
     fn block_lines_intercepts(&mut self, bx: i32, by: i32) {
         let mut list = match self.block_list_start(bx, by) {
             Some(o) => o,
@@ -2332,7 +2332,7 @@ impl Game {
     }
 
     /// P_BlockThingsIterator with PIT_AddThingIntercepts.
-    #[partial]
+    #[never_panics]
     fn block_things_intercepts(&mut self, bx: i32, by: i32) {
         let w = self.level.bmapwidth;
         if bx < 0 || by < 0 || bx >= w || by >= self.level.bmapheight || w > 32767 {
@@ -2355,7 +2355,7 @@ impl Game {
     }
 
     /// P_PathTraverse with PT_ADDLINES | PT_ADDTHINGS, then P_TraverseIntercepts with the aim or shoot traverser.
-    #[partial]
+    #[never_panics]
     fn path_traverse(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, mode: u32) {
         self.validcount = self.validcount.wrapping_add(1);
         self.intercepts = Vec::new();
@@ -2528,7 +2528,7 @@ impl Game {
     }
 
     /// P_SlideMove.
-    #[partial]
+    #[never_panics]
     fn slide_move(&mut self, i: usize) {
         self.slide_mo = i;
         let mut hitcount: i32 = 0;
@@ -2669,7 +2669,7 @@ impl Game {
     }
 
     /// PTR_ShootTraverse.
-    #[partial]
+    #[never_panics]
     fn shoot_traverse(&mut self, it: Intercept) -> bool {
         if it.isaline {
             if it.index >= self.level.lines.len() {
@@ -2762,7 +2762,7 @@ impl Game {
     }
 
     /// P_KillMobj for a monster killed by the player (a player's death is not ported yet).
-    #[partial]
+    #[never_panics]
     fn kill_mobj(&mut self, source: i32, target: usize) {
         let mut t = match self.mobj(target) {
             Some(m) => m,
@@ -2824,7 +2824,7 @@ impl Game {
     }
 
     /// P_SpawnPuff.
-    #[partial]
+    #[never_panics]
     fn spawn_puff(&mut self, x: i32, y: i32, z: i32) {
         let z = z.wrapping_add(self.sub_random().wrapping_mul(1024));
         let i = match self.world.spawn_mobj(&self.level, x, y, z, 37) {
@@ -2848,7 +2848,7 @@ impl Game {
     }
 
     /// P_SpawnBlood.
-    #[partial]
+    #[never_panics]
     fn spawn_blood(&mut self, x: i32, y: i32, z: i32, damage: i32) {
         let z = z.wrapping_add(self.sub_random().wrapping_mul(1024));
         let i = match self.world.spawn_mobj(&self.level, x, y, z, 38) {
@@ -2874,7 +2874,7 @@ impl Game {
     }
 
     /// P_DamageMobj for monsters; damage to players and P_KillMobj are not ported yet.
-    #[partial]
+    #[never_panics]
     fn damage_mobj(&mut self, target: usize, inflictor: i32, source: i32, damage: i32) {
         let mut t = match self.mobj(target) {
             Some(m) => m,
@@ -2951,7 +2951,7 @@ impl Game {
     }
 
     /// P_SetupPsprites, then P_BringUpWeapon.
-    #[partial]
+    #[never_panics]
     fn setup_psprites(&mut self) {
         self.player.psprites[0].state = 0;
         self.player.psprites[1].state = 0;
@@ -2966,7 +2966,7 @@ impl Game {
     }
 
     /// P_MovePsprites.
-    #[partial]
+    #[never_panics]
     fn move_psprites(&mut self) {
         for i in 0..2 {
             let psp = self.player.psprites[i];
@@ -2996,7 +2996,7 @@ impl Game {
     }
 
     /// P_MovePlayer.
-    #[partial]
+    #[never_panics]
     fn move_player(&mut self) {
         let pmo = self.player.mo;
         let cmd = self.player.cmd;
@@ -3063,7 +3063,7 @@ impl Game {
     }
 
     /// P_PlayerThink for a live player.
-    #[partial]
+    #[never_panics]
     fn player_think(&mut self) {
         let pmo = self.player.mo;
         let mut mo = match self.mobj(pmo) {
@@ -3201,7 +3201,7 @@ impl Game {
     }
 
     /// G_Ticker for a level in demo playback: the ticcmd, P_Ticker, then ST_Ticker's one M_Random.
-    #[partial]
+    #[never_panics]
     pub fn tick(&mut self) {
         self.read_demo_ticcmd();
         if self.demo_ended {
@@ -3217,7 +3217,7 @@ impl Game {
 
 /// G_InitNew and G_DoLoadLevel for a demo: its 13-byte header (version, skill, episode, map, deathmatch,
 /// respawn, fast, nomonsters, consoleplayer, playeringame[4]), then the level and the player.
-#[partial]
+#[never_panics]
 pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
     if demo.len() < 13 {
         return None;

@@ -45,6 +45,31 @@ def call_sites(path: Path = LEDGER, root: Path = HERE.parent) -> dict[str, list[
     return out
 
 
+# Which entry covers a call, by operation (RL-T021): abs → RL-UB-0003, div → RL-UB-0009, the rest → RL-UB-0007.
+COVER_BY_OP = {"abs": "RL-UB-0003", "div": "RL-UB-0009", "add": "RL-UB-0007", "sub": "RL-UB-0007", "mul": "RL-UB-0007",
+               "neg": "RL-UB-0007"}
+
+
+def refresh(path: Path = LEDGER, root: Path = HERE.parent) -> dict[str, int]:
+    """Recompute each entry's `covers` from the sources (after edits move lines); unknown operations raise."""
+    import re
+    rows = [json.loads(l) for l in path.read_text().splitlines()]
+    covers: dict[str, list[str]] = {sid: [] for sid in set(COVER_BY_OP.values())}
+    for f in sorted((root / "crates").rglob("*.rt")):
+        for i, line in enumerate(f.read_text().splitlines(), 1):
+            ops = set(re.findall(r"\b(?:wrapping|saturating)_([a-z]+)\(", line))
+            unknown = ops - COVER_BY_OP.keys()
+            if unknown:
+                raise ValueError(f"{f.relative_to(root)}:{i}: no ledger entry for {sorted(unknown)}")
+            for sid in sorted({COVER_BY_OP[o] for o in ops}):
+                covers[sid].append(f"{f.relative_to(root)}:{i}")
+    for r in rows:
+        if r["site_id"] in covers:
+            r["covers"] = covers[r["site_id"]]
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    return {k: len(v) for k, v in covers.items()}
+
+
 def report(path: Path = LEDGER) -> str:
     rows = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
     by = Counter((r["kind"], r["semantics"]) for r in rows)
@@ -53,7 +78,9 @@ def report(path: Path = LEDGER) -> str:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["report"], ["sites"]):
+    if sys.argv[1:2] == ["refresh"]:
+        print(refresh())
+    elif sys.argv[1:2] in (["report"], ["sites"]):
         print(report())
         sites = call_sites()
         for loc, ids in sites.items():

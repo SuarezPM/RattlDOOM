@@ -1,6 +1,6 @@
 // The 3-D view (r_main.c, r_bsp.c, r_segs.c, r_plane.c, r_sky.c and r_draw.c of Chocolate Doom 3.1.1,
 // GPL-2.0-or-later) for screenblocks 10 and high detail: a 320×168 window at the top of the 320×200 screen.
-// The drawing code is #[partial] (it loops over C's own arrays); every array access is checked, and a read that
+// The drawing code is #[never_panics] (it loops over C's own arrays); every array access is checked, and a read that
 // C would make outside any buffer this port knows counts in `stray_reads` instead of guessing a value.
 use fixed::{fixed_div, fixed_mul};
 use level::{Level, NONE};
@@ -211,7 +211,7 @@ pub struct View {
     pub sprite_sectors: Vec<i32>,
 }
 
-#[partial]
+#[never_panics]
 pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
     let mut v = View {
         viewangletox: Vec::new(),
@@ -404,7 +404,7 @@ impl View {
     }
 
     /// Byte `i` of a texture column source.
-    #[partial]
+    #[never_panics]
     pub fn source_byte(&mut self, bytes: &[u8], src: Source, i: i32) -> u8 {
         match src {
             Source::File(at) => {
@@ -458,7 +458,7 @@ impl View {
     }
 
     /// R_GetColumn.
-    #[partial]
+    #[never_panics]
     pub fn get_column(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData, tex: usize, col: i32) -> Source {
         if tex >= data.textures.len() {
             return Source::Nothing;
@@ -485,7 +485,7 @@ impl View {
 
     /// R_GenerateComposite with R_DrawColumnInCache. C leaves bytes no patch covers as they were in the zone;
     /// here they are 0, and drawing them counts as a stray read only if a column is uncovered.
-    #[partial]
+    #[never_panics]
     fn generate_composite(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData, tex: usize) {
         if tex >= data.textures.len() || tex >= self.composites.len() {
             return;
@@ -557,7 +557,7 @@ impl View {
     }
 
     /// R_DrawColumn: rows yl..=yh of column x, from `src` scaled by iscale around texturemid.
-    #[partial]
+    #[never_panics]
     pub fn draw_column(&mut self, bytes: &[u8], data: &RData, x: i32, yl: i32, yh: i32, src: Source, map: i32, iscale: i32, texturemid: i32) {
         if yh < yl {
             return;
@@ -574,7 +574,7 @@ impl View {
     }
 
     /// draw_column for a source that never reads the file.
-    #[partial]
+    #[never_panics]
     pub fn draw_column_pub(&mut self, data: &RData, x: i32, yl: i32, yh: i32, src: Source, map: i32, iscale: i32, texturemid: i32) {
         let none: [u8; 0] = [];
         self.draw_column(&none, data, x, yl, yh, src, map, iscale, texturemid);
@@ -636,7 +636,7 @@ impl View {
     }
 
     /// R_ClearPlanes, R_ClearClipSegs and R_ClearDrawSegs.
-    #[partial]
+    #[never_panics]
     fn clear(&mut self) {
         for i in 0..VIEWWIDTH {
             si(&mut self.floorclip, i, VIEWHEIGHT);
@@ -658,7 +658,7 @@ impl View {
     }
 
     /// R_FindPlane.
-    #[partial]
+    #[never_panics]
     fn find_plane(&mut self, height: i32, picnum: i32, lightlevel: i32) -> i32 {
         let (height, lightlevel) = if picnum == self.skyflatnum { (0, 0) } else { (height, lightlevel) };
         for i in 0..self.visplanes.len() {
@@ -670,7 +670,7 @@ impl View {
         self.new_plane(height, picnum, lightlevel, SCREENWIDTH, -1)
     }
 
-    #[partial]
+    #[never_panics]
     fn new_plane(&mut self, height: i32, picnum: i32, lightlevel: i32, minx: i32, maxx: i32) -> i32 {
         let mut top = Vec::new();
         let mut bottom = Vec::new();
@@ -731,7 +731,7 @@ impl View {
     }
 
     /// R_CheckPlane.
-    #[partial]
+    #[never_panics]
     fn check_plane(&mut self, pl: i32, start: i32, stop: i32) -> i32 {
         if pl < 0 || (pl as usize) >= self.visplanes.len() {
             return pl;
@@ -771,7 +771,7 @@ impl View {
     }
 
     /// R_ClipSolidWallSegment.
-    #[partial]
+    #[never_panics]
     fn clip_solid(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, first: i32, last: i32) {
         let mut start: usize = 0;
         while start < self.newend && self.ss(start).last < sb(first, 1) {
@@ -825,7 +825,7 @@ impl View {
     }
 
     /// The `crunch:` tail of R_ClipSolidWallSegment: drop the ranges start+1 ..= next.
-    #[partial]
+    #[never_panics]
     fn crunch(&mut self, start: usize, next: usize) {
         if next == start {
             return;
@@ -841,7 +841,7 @@ impl View {
     }
 
     /// R_ClipPassWallSegment.
-    #[partial]
+    #[never_panics]
     fn clip_pass(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, first: i32, last: i32) {
         let mut start: usize = 0;
         while start < self.newend && self.ss(start).last < sb(first, 1) {
@@ -884,7 +884,7 @@ impl View {
     }
 
     /// R_AddLine.
-    #[partial]
+    #[never_panics]
     fn add_line(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, segi: usize) {
         if segi >= level.segs.len() {
             return;
@@ -957,7 +957,7 @@ impl View {
     }
 
     /// R_CheckBBox.
-    #[partial]
+    #[never_panics]
     fn check_bbox(&self, b: [i32; 4]) -> bool {
         let boxx = if self.viewx <= b[2] { 0 } else if self.viewx < b[3] { 1 } else { 2 };
         let boxy = if self.viewy >= b[0] { 0 } else if self.viewy > b[1] { 1 } else { 2 };
@@ -1017,7 +1017,7 @@ impl View {
     }
 
     /// R_Subsector (sprites are added by the caller's hook in a later step).
-    #[partial]
+    #[never_panics]
     fn subsector(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, num: usize) {
         if num >= level.subsectors.len() {
             return;
@@ -1048,7 +1048,7 @@ impl View {
     }
 
     /// R_RenderBSPNode.
-    #[partial]
+    #[never_panics]
     fn render_bsp_node(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, bspnum: usize) {
         if bspnum & 32768 != 0 {
             self.subsector(bytes, wad, level, data, bspnum & 32767);
@@ -1068,7 +1068,7 @@ impl View {
     }
 
     /// R_StoreWallRange with R_RenderSegLoop.
-    #[partial]
+    #[never_panics]
     fn store_wall_range(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, start: i32, stop: i32) {
         if self.drawsegs.len() >= 256 || start >= VIEWWIDTH || start > stop {
             return;
@@ -1119,7 +1119,9 @@ impl View {
         let mut rw_scalestep = 0;
         if stop > start {
             ds.scale2 = self.scale_from_global_angle(self.viewangle.wrapping_add(gu(&self.xtoviewangle, stop)));
-            rw_scalestep = ds.scale2.wrapping_sub(rw_scale).wrapping_div(sb(stop, start));
+            // stop > start, so the width is not 0 (C divides only in this branch).
+            let width = sb(stop, start);
+            rw_scalestep = if width != 0 { ds.scale2.wrapping_sub(rw_scale).wrapping_div(width) } else { 0 };
             ds.scalestep = rw_scalestep;
         } else {
             ds.scale2 = ds.scale1;
@@ -1408,7 +1410,7 @@ impl View {
     }
 
     /// R_MapPlane with R_DrawSpan.
-    #[partial]
+    #[never_panics]
     fn map_plane(&mut self, bytes: &[u8], data: &RData, flat: usize, planeheight: i32, planezlight: i32, y: i32, x1: i32, x2: i32) {
         let distance;
         let xstep;
@@ -1457,7 +1459,7 @@ impl View {
     }
 
     /// R_DrawPlanes.
-    #[partial]
+    #[never_panics]
     fn draw_planes(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData) {
         for pi in 0..self.visplanes.len() {
             if pi >= self.visplanes.len() {
@@ -1515,7 +1517,7 @@ impl View {
     }
 
     /// R_MakeSpans.
-    #[partial]
+    #[never_panics]
     fn make_spans(&mut self, bytes: &[u8], data: &RData, flat: usize, ph: i32, light: i32, x: i32, t1: i32, b1: i32, t2: i32, b2: i32) {
         let mut t1 = t1;
         let mut b1 = b1;
@@ -1543,7 +1545,7 @@ impl View {
 
     /// R_RenderPlayerView: clear, BSP (sprites are projected per subsector, in visiting order), planes, then
     /// sprites, masked walls and the player's weapon. psprites: (state, sx, sy) of the weapon and its flash.
-    #[partial]
+    #[never_panics]
     pub fn render(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, world: &world::World, data: &RData, psprites: [(usize, i32, i32); 2], invisibility: i32, player_light: i32) {
         self.clear();
         self.validcount = self.validcount.wrapping_add(1);
