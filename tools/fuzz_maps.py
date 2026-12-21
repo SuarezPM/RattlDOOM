@@ -3,6 +3,7 @@ Usage: fuzz_maps.py WORKDIR N SEED. Each case writes 1–8 bytes (random, bounda
 E1M1 lump. Outcomes: `rejected` (load_checked refused), `ran` (demo played to its end), `crash` (the driver died on the
 case), `hang` (no answer within the chunk's time). Writes WORKDIR/fuzz.jsonl and prints the counts."""
 import json
+import os
 import random
 import struct
 import subprocess
@@ -11,7 +12,8 @@ from collections import Counter
 from pathlib import Path
 
 W, N, SEED = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
-WAD = "/home/thelinconx/Proyectos/project_rattle/rattle/x86-model/x86-examples/doom/work/root/usr/share/games/doom/freedoom1.wad"
+RATTLE_ROOT = Path(os.environ.get("RATTLE_ROOT", Path(__file__).resolve().parents[3] / "rattle"))
+WAD = str(RATTLE_ROOT / "x86-model/x86-examples/doom/work/root/usr/share/games/doom/freedoom1.wad")
 LUMPS = [b"THINGS", b"LINEDEFS", b"SIDEDEFS", b"VERTEXES", b"SEGS", b"SSECTORS", b"NODES", b"SECTORS", b"REJECT", b"BLOCKMAP"]
 RECORD = {b"THINGS": 10, b"LINEDEFS": 14, b"SIDEDEFS": 30, b"VERTEXES": 4, b"SEGS": 12, b"SSECTORS": 4, b"NODES": 28,
           b"SECTORS": 26, b"REJECT": 1, b"BLOCKMAP": 2}

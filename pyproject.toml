@@ -1,7 +1,7 @@
 [project]
 name = "rattloom-tools"
 version = "0.1.0"
-description = "Rattloom tooling (oracle, UB ledger, tables)"
+description = "RattlDOOM tooling (oracle, UB ledger, tables)"
 readme = "README.md"
 authors = [
     { name = "SuarezPM", email = "SuarezPM@users.noreply.github.com" }

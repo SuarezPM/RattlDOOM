@@ -2,8 +2,9 @@
 # RL-T007: run our own Chocolate Doom 3.1.1 build natively with exactly run.sh's environment, config and demo;
 # hash the last 70 frames. With RL_TRACE set (instrumented build), also writes oracle/trace.jsonl.
 set -euo pipefail
-DOOM=/home/thelinconx/Proyectos/project_rattle/rattle/x86-model/x86-examples/doom
-BIN=${1:-/home/thelinconx/Proyectos/project_rattle/workspaces/rattloom/work/choco/chocolate-doom}
+. "$(dirname "$0")/../env.sh"
+DOOM=$RATTLE_ROOT/x86-model/x86-examples/doom
+BIN=${1:-$rl/work/choco/chocolate-doom}
 RL_TRACE=${2:-}
 wad=$DOOM/work/root/usr/share/games/doom/freedoom1.wad
 frames=70

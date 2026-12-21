@@ -2,14 +2,16 @@
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[xbar, xmode=log, width=0.9\linewidth, height=4cm, xlabel={wall time per 71-tic timedemo (s, log scale)},
-  symbolic y coords={Rattloom, unproved O3,Rattloom, proved,Chocolate Doom (gcc)}, ytick=data, nodes near coords, nodes near coords align={horizontal},
+\begin{axis}[xbar, xmode=log, log origin=infty, scale only axis, width=0.62\linewidth, height=2.6cm, xmin=0.03, xmax=6, bar width=7pt,
+  enlarge y limits=0.3, xlabel={wall time per 71-tic timedemo (s, log scale)}, ticklabel style={font=\footnotesize},
+  symbolic y coords={unproved (O3),proved,C (gcc)}, ytick=data,
+  point meta=explicit symbolic, nodes near coords, nodes near coords align={horizontal}, every node near coord/.style={font=\footnotesize},
   error bars/x dir=both, error bars/x explicit]
-\addplot coordinates {(0.0602,{Rattloom, unproved O3}) -= (0.0025,0) += (0.0013,0) (0.0876,{Rattloom, proved}) -= (0.0025,0) += (0.0033,0) (1.1978,{Chocolate Doom (gcc)}) -= (0.0010,0) += (0.0020,0)};
+\addplot coordinates {(0.0602,{unproved (O3)}) -= (0.0025,0) += (0.0013,0) [0.060\,s] (0.0876,{proved}) -= (0.0025,0) += (0.0033,0) [0.088\,s] (1.1978,{C (gcc)}) -= (0.0010,0) += (0.0020,0) [1.198\,s]};
 \end{axis}
 \end{tikzpicture}
 \caption{Native timedemo of run.sh's 71-tic demo, median of 10 interleaved runs (bars: min--max), all writing
 the 70 BMPs with the oracle hash. Chocolate Doom's time includes its dynamic loader, SDL start-up and the start screen's
-melt, which follows the clock; Rattloom has none of these, so the gap is not a pure engine comparison.}
+melt, which follows the clock; RattlDOOM has none of these, so the gap is not a pure engine comparison.}
 \label{fig:perf}
 \end{figure}

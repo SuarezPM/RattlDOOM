@@ -2,9 +2,10 @@
 # RL-T004: run Anthropic's doom oracle natively and unmodified (inside `lab run --trust untrusted`, no network),
 # then copy the 70 frames and the BMP header into oracle/.
 set -euo pipefail
-EX=/home/thelinconx/Proyectos/project_rattle/rattle/x86-model/x86-examples
-OUT=/home/thelinconx/Proyectos/project_rattle/workspaces/rattloom/oracle
-export PATH=/home/thelinconx/.elan/bin:/usr/bin ELAN_HOME=/home/thelinconx/.elan NATIVE=1 HOME=/work
+. "$(dirname "$0")/../env.sh"
+EX=$RATTLE_ROOT/x86-model/x86-examples
+OUT=$rl/oracle
+export PATH=$HOME/.elan/bin:/usr/bin ELAN_HOME=$HOME/.elan NATIVE=1 HOME=/work
 cd "$EX/doom"
 ./run.sh </dev/null | tee /work/run.out
 mkdir -p "$OUT/frames"

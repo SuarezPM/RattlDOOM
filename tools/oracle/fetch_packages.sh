@@ -2,7 +2,8 @@
 # Trusted fetch for the Doom oracle: download every package listed in rattle's doom/packages from the Ubuntu
 # archive into x86-examples/downloads/, verifying the pinned SHA-256. Nothing is executed here.
 set -euo pipefail
-EX=/home/thelinconx/Proyectos/project_rattle/rattle/x86-model/x86-examples
+. "$(dirname "$0")/../env.sh"
+EX=$RATTLE_ROOT/x86-model/x86-examples
 mirror=${MIRROR:-https://archive.ubuntu.com/ubuntu}
 mkdir -p "$EX/downloads"
 while read -r sum path; do

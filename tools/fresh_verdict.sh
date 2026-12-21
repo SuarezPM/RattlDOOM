@@ -3,11 +3,11 @@
 # ANTT_CACHE_DIR, no disk cache (so the Rattle library is re-proved too) — then run the verdict executable.
 # Usage: METRICS=FILE tools/fresh_verdict.sh WORKDIR
 set -uo pipefail
-proj=/home/thelinconx/Proyectos/project_rattle; rl=$proj/workspaces/rattloom; W=$1
+. "$(dirname "$0")/env.sh"; W=$1
 rm -rf "$W" && mkdir -p "$W"
-B="$proj/workspaces/lab/toolchain/bin/bazel --output_user_root=$W/ob --host_jvm_args=-Xmx3g --max_idle_secs=120"
+B="$BAZEL --output_user_root=$W/ob --host_jvm_args=-Xmx3g --max_idle_secs=120"
 cd $rl
-ANTT_CACHE_DIR=$W/antt $B build --repository_cache=$proj/workspaces/lab/toolchain/bazel-repo-cache --repo_contents_cache= \
+ANTT_CACHE_DIR=$W/antt $B build ${REPO_CACHE:+--repository_cache=$REPO_CACHE} --repo_contents_cache= \
   --disk_cache= --incompatible_strict_action_env --local_resources=memory=HOST_RAM*.25 --local_resources=cpu=4 --jobs=4 \
   --profile=$W/profile.json.gz --symlink_prefix=$W/bazel- //crates/... //app:rattloom
 rc=$?

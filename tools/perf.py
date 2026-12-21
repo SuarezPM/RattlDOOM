@@ -10,9 +10,8 @@ import sys
 import time
 from pathlib import Path
 
-PROJ = Path("/home/thelinconx/Proyectos/project_rattle")
-RL = PROJ / "workspaces/rattloom"
-DOOM = PROJ / "rattle/x86-model/x86-examples/doom"
+RL = Path(__file__).resolve().parents[1]
+DOOM = Path(os.environ.get("RATTLE_ROOT", RL.parents[1] / "rattle")) / "x86-model/x86-examples/doom"
 ROOT = DOOM / "work/root"
 WAD = ROOT / "usr/share/games/doom/freedoom1.wad"
 LIBS = ROOT / "usr/lib/x86_64-linux-gnu"

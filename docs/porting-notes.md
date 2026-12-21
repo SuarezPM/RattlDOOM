@@ -20,9 +20,9 @@ table differs from `info.c` in 7 states. **The port must load and apply the IWAD
 fields and `[STRINGS]`), or the oracle hash cannot match. `tools/deh.py` is the executable specification; the test
 checks `info.c` + DEHACKED = the instrumented runtime dump, state by state.
 
-## Dogfooding Proved-but-Wrong on Rattloom (RL-T033)
+## Dogfooding Proved-but-Wrong on RattlDOOM (RL-T033)
 
-Rattloom was added as a local corpus entry (`lab/corpus/manifest.rattloom.jsonl`, commit 6eac33e) and run through
+RattlDOOM was added as a local corpus entry (`lab/corpus/manifest.rattloom.jsonl`, commit 6eac33e) and run through
 `pbw lint` and the ⊥-probe like any community crate.
 
 - **Lint (D01–D28): 0 candidates** over 24 `.rt` files (run 01MAC8VVT9SQJQE1AJATHN2TAA). Nothing to triage.
@@ -32,9 +32,9 @@ Rattloom was added as a local corpus entry (`lab/corpus/manifest.rattloom.jsonl`
   - `app` `main` (unconfined), `shown`, `digit`, `name` and thinkers' test `runs_in_the_order_of_p_tick`: no clause
     or mark to probe — expected.
   - `level::texture_names`: reported `no-body` although it is `#[total]` with a body. This is a scanner limit of
-    `pbw`'s `rtscan` (the function begins with a `for which in 0..2` loop over a range), not a property of Rattloom;
+    `pbw`'s `rtscan` (the function begins with a `for which in 0..2` loop over a range), not a property of RattlDOOM;
     noted for PB as a tool issue.
 
-What the dogfood does not show: the probe looks for contradictory facts, not for contracts that are too weak. Rattloom's
+What the dogfood does not show: the probe looks for contradictory facts, not for contracts that are too weak. RattlDOOM's
 functional contracts (fixed, tables, random, level validation) are pinned to independent specs (ℤ arithmetic, the C
 binary's runtime tables) and checked by planted bugs (STATUS-RL), which is the stronger evidence here.

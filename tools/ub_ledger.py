@@ -1,4 +1,4 @@
-"""UB-site ledger for Rattloom (RL-FR-007): every C undefined/implementation-defined behavior met while porting."""
+"""UB-site ledger for RattlDOOM (RL-FR-007): every C undefined/implementation-defined behavior met while porting."""
 import json
 import sys
 from collections import Counter

@@ -2,9 +2,9 @@
 # RL-T015+: build tools/vectors/playmain.rt (unproved driver) over crates/play, run the demo for N tics, and compare
 # each tic with oracle/trace.jsonl and oracle/tics.jsonl. Usage: tools/vectors/play.sh WORKDIR [TICS]
 set -euo pipefail
-proj=/home/thelinconx/Proyectos/project_rattle; rl=$proj/workspaces/rattloom; here=$rl/tools/vectors
+. "$(dirname "$0")/../env.sh"; here=$rl/tools/vectors
 W=$1; N=${2:-21}; mkdir -p $W; cd $W
-R=$proj/rattle/rattle; B=$R/bazel-bin/library; args=(); earlier=""
+R=$RATTLE_ROOT/rattle; B=$R/bazel-bin/library; args=(); earlier=""
 for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlier"); earlier="$earlier,$c"; done
 "$R/build/rattle" build --crate-name playmain --output playmain --unproved --library-crates core,os,access,heap,global,alloc,std "${args[@]}" \
   "fixed=$rl/crates/fixed/src/lib.rt$earlier" "wad=$rl/crates/wad/src/lib.rt$earlier" "level=$rl/crates/level/src/lib.rt$earlier,fixed,wad" \
@@ -13,7 +13,7 @@ for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlie
   "play=$rl/crates/play/src/lib.rt$earlier,fixed,info,level,random,tables,thinkers,wad,world" \
   "game=$rl/crates/game/src/lib.rt$earlier,play,wad" \
   "playmain=$here/playmain.rt$earlier,game,level,play,wad,world,thinkers"
-wadfile=$proj/rattle/x86-model/x86-examples/doom/work/root/usr/share/games/doom/freedoom1.wad
+wadfile=$WAD
 python3 -I -c '
 import struct,sys
 w=open(sys.argv[1],"rb").read(); n=int(sys.argv[2])
