@@ -1,6 +1,6 @@
 diff -ruN a/src/doom/CMakeLists.txt b/src/doom/CMakeLists.txt
 --- a/src/doom/CMakeLists.txt	2025-08-16 14:17:00.000000000 -0300
-+++ b/src/doom/CMakeLists.txt	2026-12-20 02:40:11.862575910 -0300
++++ b/src/doom/CMakeLists.txt	2026-12-20 22:20:46.326385811 -0300
 @@ -29,6 +29,7 @@
              info.c          info.h
              m_menu.c        m_menu.h
@@ -11,7 +11,7 @@ diff -ruN a/src/doom/CMakeLists.txt b/src/doom/CMakeLists.txt
              p_enemy.c
 diff -ruN a/src/doom/d_main.c b/src/doom/d_main.c
 --- a/src/doom/d_main.c	2025-08-16 14:17:00.000000000 -0300
-+++ b/src/doom/d_main.c	2026-12-20 02:40:11.862077071 -0300
++++ b/src/doom/d_main.c	2026-12-20 22:20:46.326650865 -0300
 @@ -284,6 +284,7 @@
      M_Drawer ();          // menu is drawn even on top of everything
      NetUpdate ();         // send out any new accumulation
@@ -22,7 +22,7 @@ diff -ruN a/src/doom/d_main.c b/src/doom/d_main.c
  
 diff -ruN a/src/doom/g_game.c b/src/doom/g_game.c
 --- a/src/doom/g_game.c	2025-08-16 14:17:00.000000000 -0300
-+++ b/src/doom/g_game.c	2026-12-20 02:40:11.861165278 -0300
++++ b/src/doom/g_game.c	2026-12-20 22:20:46.327299598 -0300
 @@ -1078,6 +1078,7 @@
  	D_PageTicker (); 
  	break;
@@ -33,7 +33,7 @@ diff -ruN a/src/doom/g_game.c b/src/doom/g_game.c
   
 diff -ruN a/src/doom/m_random.c b/src/doom/m_random.c
 --- a/src/doom/m_random.c	2025-08-16 14:17:00.000000000 -0300
-+++ b/src/doom/m_random.c	2026-12-20 02:40:11.862476581 -0300
++++ b/src/doom/m_random.c	2026-12-20 22:20:46.327929345 -0300
 @@ -43,6 +43,8 @@
      120, 163, 236, 249
  };
@@ -43,10 +43,21 @@ diff -ruN a/src/doom/m_random.c b/src/doom/m_random.c
  int	rndindex = 0;
  int	prndindex = 0;
  
+diff -ruN a/src/doom/p_setup.c b/src/doom/p_setup.c
+--- a/src/doom/p_setup.c	2025-08-16 14:17:00.000000000 -0300
++++ b/src/doom/p_setup.c	2026-12-20 22:21:17.895774419 -0300
+@@ -859,6 +859,7 @@
+ 	
+     // set up world state
+     P_SpawnSpecials ();
++    { void RL_TraceSetup(int, int); RL_TraceSetup(lumpnum, totallines); }  // RL: oracle trace (logging only)
+ 	
+     // build subsector connect matrix
+     //	UNUSED P_ConnectSubsectors ();
 diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 --- a/src/doom/rl_trace.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/doom/rl_trace.c	2026-12-20 02:41:20.547552763 -0300
-@@ -0,0 +1,134 @@
++++ b/src/doom/rl_trace.c	2026-12-20 22:21:59.431243656 -0300
+@@ -0,0 +1,243 @@
 +// Rattloom oracle instrumentation (logging only). Active only when the environment variable RL_TRACE names a file.
 +// Writes one JSON object per line: tic records (end of G_Ticker) and frame records (end of D_Display), and once,
 +// a table dump to "$RL_TRACE.tables.json". Never changes game state.
@@ -180,4 +191,113 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +    uint64_t h = fnv(0xcbf29ce484222325ULL, I_VideoBuffer, SCREENWIDTH * SCREENHEIGHT * sizeof(pixel_t));
 +    fprintf(rl_out, "{\"k\":\"frame\",\"index\":%d,\"gametic\":%d,\"vbuf_fnv\":\"%016llx\"}\n", ++rl_frame, gametic, (unsigned long long) h);
 +    fflush(rl_out);
++}
++
++// The state after P_SetupLevel, before the first tic: one fingerprint per map array, then the thinkers. Written to
++// "$RL_TRACE.setup.json". Indices stand for pointers (-1 for NULL, -2 for the null-address sector of P_LoadSegs).
++#include "p_spec.h"
++void T_FireFlicker(fireflicker_t *flick);
++static uint64_t rl_h;
++static void H(int32_t v) { rl_h = fnv_le32(rl_h, (uint32_t) v); }
++static int SecIx(sector_t *s) { return s ? (s >= sectors && s < sectors + numsectors ? (int) (s - sectors) : -2) : -1; }
++
++void RL_TraceSetup(int lumpnum, int totallines)
++{
++    const char *p = getenv("RL_TRACE");
++    if (!p || !*p) return;
++    char name[4096];
++    snprintf(name, sizeof name, "%s.setup.json", p);
++    FILE *f = fopen(name, "w");
++    if (!f) return;
++    int i, j;
++    fprintf(f, "{\"k\":\"setup\",\"totallines\":%d", totallines);
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < numvertexes; i++) { H(vertexes[i].x); H(vertexes[i].y); }
++    fprintf(f, ",\"vertexes\":[%d,\"%016llx\"]", numvertexes, (unsigned long long) rl_h);
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < numsectors; i++)
++    {
++        sector_t *s = &sectors[i];
++        H(s->floorheight); H(s->ceilingheight); H(s->floorpic); H(s->ceilingpic); H(s->lightlevel); H(s->special); H(s->tag);
++        H(s->linecount); H(s->soundorg.x); H(s->soundorg.y);
++        for (j = 0; j < 4; j++) H(s->blockbox[j]);
++        for (j = 0; j < s->linecount; j++) H((int) (s->lines[j] - lines));
++    }
++    fprintf(f, ",\"sectors\":[%d,\"%016llx\"]", numsectors, (unsigned long long) rl_h);
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < numsides; i++)
++    {
++        side_t *s = &sides[i];
++        H(s->textureoffset); H(s->rowoffset); H(s->toptexture); H(s->bottomtexture); H(s->midtexture); H(SecIx(s->sector));
++    }
++    fprintf(f, ",\"sides\":[%d,\"%016llx\"]", numsides, (unsigned long long) rl_h);
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < numlines; i++)
++    {
++        line_t *l = &lines[i];
++        H((int) (l->v1 - vertexes)); H((int) (l->v2 - vertexes)); H(l->dx); H(l->dy); H(l->flags); H(l->special); H(l->tag);
++        H(l->sidenum[0]); H(l->sidenum[1]);
++        for (j = 0; j < 4; j++) H(l->bbox[j]);
++        H(l->slopetype); H(SecIx(l->frontsector)); H(SecIx(l->backsector));
++    }
++    fprintf(f, ",\"lines\":[%d,\"%016llx\"]", numlines, (unsigned long long) rl_h);
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < numsubsectors; i++) { H(subsectors[i].numlines); H(subsectors[i].firstline); H(SecIx(subsectors[i].sector)); }
++    fprintf(f, ",\"subsectors\":[%d,\"%016llx\"]", numsubsectors, (unsigned long long) rl_h);
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < numnodes; i++)
++    {
++        node_t *n = &nodes[i];
++        H(n->x); H(n->y); H(n->dx); H(n->dy); H(n->children[0]); H(n->children[1]);
++        for (j = 0; j < 8; j++) H(n->bbox[j / 4][j % 4]);
++    }
++    fprintf(f, ",\"nodes\":[%d,\"%016llx\"]", numnodes, (unsigned long long) rl_h);
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < numsegs; i++)
++    {
++        seg_t *s = &segs[i];
++        H((int) (s->v1 - vertexes)); H((int) (s->v2 - vertexes)); H(s->angle); H(s->offset); H((int) (s->sidedef - sides));
++        H((int) (s->linedef - lines)); H(SecIx(s->frontsector)); H(SecIx(s->backsector));
++    }
++    fprintf(f, ",\"segs\":[%d,\"%016llx\"]", numsegs, (unsigned long long) rl_h);
++    int count = W_LumpLength(lumpnum + ML_BLOCKMAP) / 2;
++    rl_h = 0xcbf29ce484222325ULL;
++    for (i = 0; i < count; i++) H(blockmaplump[i]);
++    fprintf(f, ",\"blockmap\":[%d,\"%016llx\",%d,%d,%d,%d]", count, (unsigned long long) rl_h, bmaporgx, bmaporgy, bmapwidth, bmapheight);
++    int minlength = (numsectors * numsectors + 7) / 8;
++    fprintf(f, ",\"reject\":[%d,\"%016llx\"]", minlength, (unsigned long long) fnv(0xcbf29ce484222325ULL, rejectmatrix, minlength));
++    // Thinkers: the mobj hash of the tic records, a fuller one, and the other thinkers by kind and sector.
++    uint64_t h = 0xcbf29ce484222325ULL;
++    int n = 0, nm = 0;
++    rl_h = 0xcbf29ce484222325ULL;
++    for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next)
++    {
++        n++;
++        if (t->function.acp1 == (actionf_p1) P_MobjThinker)
++        {
++            mobj_t *m = (mobj_t *) t;
++            nm++;
++            h = fnv_le32(h, (uint32_t) m->x); h = fnv_le32(h, (uint32_t) m->y); h = fnv_le32(h, (uint32_t) m->z);
++            h = fnv_le32(h, (uint32_t) m->angle); h = fnv_le32(h, (uint32_t) (m->state - states)); h = fnv_le32(h, (uint32_t) m->flags);
++            H(0); H(m->type); H(m->tics); H(m->health); H(m->floorz); H(m->ceilingz); H(m->radius); H(m->height);
++            H(SecIx(m->subsector->sector)); H((int) (m->subsector - subsectors)); H(m->movedir); H(m->reactiontime);
++            H(m->spawnpoint.x); H(m->spawnpoint.y); H(m->spawnpoint.angle); H(m->spawnpoint.type); H(m->spawnpoint.options);
++        }
++        else
++        {
++            int kind = t->function.acp1 == (actionf_p1) T_LightFlash ? 1 : t->function.acp1 == (actionf_p1) T_StrobeFlash ? 2
++                     : t->function.acp1 == (actionf_p1) T_Glow ? 3 : t->function.acp1 == (actionf_p1) T_FireFlicker ? 4
++                     : t->function.acp1 == (actionf_p1) T_VerticalDoor ? 5 : 99;
++            H(kind);
++            if (kind == 1) { lightflash_t *l = (lightflash_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); H(l->maxtime); H(l->mintime); }
++            if (kind == 2) { strobe_t *l = (strobe_t *) t; H(SecIx(l->sector)); H(l->count); H(l->minlight); H(l->maxlight); H(l->darktime); H(l->brighttime); }
++            if (kind == 3) { glow_t *l = (glow_t *) t; H(SecIx(l->sector)); H(l->minlight); H(l->maxlight); H(l->direction); }
++            if (kind == 4) { fireflicker_t *l = (fireflicker_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); }
++            if (kind == 5) { vldoor_t *d = (vldoor_t *) t; H(SecIx(d->sector)); H(d->type); H(d->topheight); H(d->speed); H(d->direction); H(d->topwait); H(d->topcountdown); }
++        }
++    }
++    fprintf(f, ",\"thinkers\":%d,\"mobjs\":%d,\"mobj_fnv\":\"%016llx\",\"thinker_fnv\":\"%016llx\"", n, nm, (unsigned long long) h, (unsigned long long) rl_h);
++    fprintf(f, ",\"prndindex\":%d,\"rndindex\":%d,\"totalkills\":%d,\"totalitems\":%d,\"totalsecret\":%d}\n",
++            prndindex, rndindex, totalkills, totalitems, totalsecret);
++    fclose(f);
 +}
