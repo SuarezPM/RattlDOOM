@@ -36,6 +36,26 @@ def write():
     t = HEADER + "#![targets(\"x86_64-linux\")]\n\n"
     t += arr("FINESINE", "i32", c["finesine"]) + "\n" + arr("FINETANGENT", "i32", c["finetangent"]) + "\n"
     t += arr("TANTOANGLE", "u32", c["tantoangle"]) + "\n" + arr("RNDTABLE", "u8", c["rndtable"], 16)
+    # Accessors: another crate can't see these tables' values, so it reads them through total functions.
+    t += """
+/// finesine[i]; 0 past the end.
+#[total]
+pub fn finesine(i: usize) -> i32 {
+    if i < 10240 { FINESINE[i] } else { 0 }
+}
+
+/// tantoangle[i]; 0 past the end.
+#[total]
+pub fn tantoangle(i: usize) -> u32 {
+    if i < 2049 { TANTOANGLE[i] } else { 0 }
+}
+
+/// finetangent[i]; 0 past the end.
+#[total]
+pub fn finetangent(i: usize) -> i32 {
+    if i < 4096 { FINETANGENT[i] } else { 0 }
+}
+"""
     (ROOT / "crates/tables/src/lib.rt").write_text(t)
     names = sorted({a for a in c["actions"] if a})
     enum = "#[derive(Clone, Copy, PartialEq, Eq)]\npub enum Action {\n    Nothing,\n" + "".join(f"    {a[2:].replace('_', '')}{'' if a[2:].replace('_','').isidentifier() else '_'},\n" for a in names) + "}\n"

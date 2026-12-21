@@ -1,0 +1,1265 @@
+// The play simulation of one level (g_game.c, p_tick.c, p_user.c, p_pspr.c, p_mobj.c, p_enemy.c, p_sight.c,
+// p_lights.c, p_doors.c, r_main.c and tables.c of Chocolate Doom 3.1.1, GPL-2.0-or-later), for single-player
+// demo playback. The state machine (P_SetMobjState and the actions it calls) is #[partial]: C itself can cycle
+// there without end. An action not ported yet sets `unsupported` to its Action and does nothing, so a trace shows
+// the first tic where the port is incomplete instead of a silent divergence.
+#![targets("x86_64-linux")]
+
+use fixed::{fixed_div, fixed_mul};
+use info::{Action, MOBJINFO, STATES};
+use level::{Level, NONE, NULL_ADDRESS};
+
+use thinkers::CAP;
+use world::{Door, Light, Mobj, World, K_DOOR, K_FIREFLICKER, K_GLOW, K_LIGHTFLASH, K_MOBJ, K_STROBE};
+
+pub const FRACUNIT: i32 = 65536;
+const VIEWHEIGHT: i32 = 2686976;
+const MAXBOB: i32 = 1048576;
+const FINEMASK: u32 = 8191;
+const ANGLETOFINESHIFT: u32 = 19;
+const WEAPONTOP: i32 = 2097152;
+const WEAPONBOTTOM: i32 = 8388608;
+const RAISESPEED: i32 = 393216;
+const WP_NOCHANGE: usize = 10;
+const ANG90: u32 = 1073741824;
+const ANG180: u32 = 2147483648;
+const ANG270: u32 = 3221225472;
+const MELEERANGE: i32 = 4194304;
+const GRAVITY: i32 = 65536;
+const FLOATSPEED: i32 = 262144;
+
+const S_PLAY: usize = 149;
+const S_PLAY_RUN1: usize = 150;
+const S_PLAY_ATK1: usize = 154;
+const S_PLAY_ATK2: usize = 155;
+const S_SAW: usize = 67;
+
+const BT_ATTACK: u8 = 1;
+const BT_USE: u8 = 2;
+const BT_CHANGE: u8 = 4;
+const BT_SPECIAL: u8 = 128;
+
+const MF_SHOOTABLE: i32 = 4;
+const MF_AMBUSH: i32 = 32;
+const MF_JUSTATTACKED: i32 = 128;
+const MF_NOGRAVITY: i32 = 512;
+const MF_NOCLIP: i32 = 4096;
+const MF_FLOAT: i32 = 16384;
+const MF_MISSILE: i32 = 65536;
+const MF_SHADOW: i32 = 262144;
+const MF_INFLOAT: i32 = 2097152;
+const MF_COUNTKILL: i32 = 4194304;
+const MF_SKULLFLY: i32 = 16777216;
+const ML_TWOSIDED: i16 = 4;
+
+/// weaponinfo: ammo, upstate, downstate, readystate, atkstate, flashstate (d_items.c).
+const WEAPONINFO: [[usize; 6]; 9] = [
+    [5, 4, 3, 2, 5, 0],
+    [0, 12, 11, 10, 13, 17],
+    [1, 20, 19, 18, 21, 30],
+    [0, 51, 50, 49, 52, 55],
+    [3, 59, 58, 57, 60, 63],
+    [2, 76, 75, 74, 77, 79],
+    [2, 83, 82, 81, 84, 88],
+    [5, 70, 69, 67, 71, 0],
+    [1, 34, 33, 32, 35, 47],
+];
+
+/// The sector at address 0 (P_LoadSegs): I_GetMemoryValue's default DOS 7.1 dump gives these heights.
+const NULL_FLOOR: i32 = 13176734;
+const NULL_CEILING: i32 = 7341157;
+
+#[derive(Clone, Copy, Drop)]
+pub struct Cmd {
+    pub forwardmove: i8,
+    pub sidemove: i8,
+    pub angleturn: i16,
+    pub buttons: u8,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Psp {
+    /// A state index, 0 for none.
+    pub state: usize,
+    pub tics: i32,
+    pub sx: i32,
+    pub sy: i32,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Player {
+    pub mo: usize,
+    pub cmd: Cmd,
+    /// PST_LIVE 0, PST_DEAD 1, PST_REBORN 2.
+    pub playerstate: i32,
+    pub viewz: i32,
+    pub viewheight: i32,
+    pub deltaviewheight: i32,
+    pub bob: i32,
+    pub health: i32,
+    pub readyweapon: usize,
+    pub pendingweapon: usize,
+    pub weaponowned: [bool; 9],
+    pub ammo: [i32; 4],
+    pub maxammo: [i32; 4],
+    pub psprites: [Psp; 2],
+    pub powers: [i32; 6],
+    pub damagecount: i32,
+    pub bonuscount: i32,
+    pub cheats: i32,
+    pub usedown: bool,
+    pub attackdown: bool,
+    pub refire: i32,
+    pub fixedcolormap: i32,
+}
+
+/// The globals of p_sight.c for one P_CheckSight.
+#[derive(Clone, Copy, Drop)]
+pub struct Sight {
+    pub zstart: i32,
+    pub topslope: i32,
+    pub bottomslope: i32,
+    pub x: i32,
+    pub y: i32,
+    pub dx: i32,
+    pub dy: i32,
+    pub t2x: i32,
+    pub t2y: i32,
+}
+
+#[derive(Drop)]
+pub struct Game {
+    pub level: Level,
+    pub world: World,
+    pub player: Player,
+    pub leveltime: i32,
+    pub onground: bool,
+    /// viewx, viewy and viewangle, which R_PointToAngle2 also sets.
+    pub viewx: i32,
+    pub viewy: i32,
+    pub viewangle: u32,
+    pub validcount: i32,
+    pub line_validcount: Vec<i32>,
+    pub sight: Sight,
+    pub demo: Vec<u8>,
+    pub demo_p: usize,
+    pub demo_ended: bool,
+    pub gametic: i32,
+    /// The first action met that is not ported yet, or Nothing.
+    pub unsupported: Option<Action>,
+}
+
+#[total]
+fn finesine(a: u32) -> i32 {
+    tables::finesine(a as usize)
+}
+
+/// finecosine = finesine + FINEANGLES/4.
+#[total]
+fn finecosine(a: u32) -> i32 {
+    tables::finesine((a as usize) + 2048)
+}
+
+#[total]
+fn state_tics(st: usize) -> i32 {
+    if st < 967 { STATES[st].tics } else { -1 }
+}
+
+#[total]
+fn state_next(st: usize) -> usize {
+    if st < 967 { STATES[st].next as usize } else { 0 }
+}
+
+#[total]
+fn info(mtype: usize, field: usize) -> i32 {
+    if mtype < 137 && field < 23 { MOBJINFO[mtype][field] } else { 0 }
+}
+
+#[total]
+fn weapon(w: usize, field: usize) -> usize {
+    if w < 9 && field < 6 { WEAPONINFO[w][field] } else { 0 }
+}
+
+/// C's `abs` on an int; abs(INT_MIN) stays INT_MIN (RL-UB-0003).
+#[total]
+fn cabs(x: i32) -> i32 {
+    x.wrapping_abs()
+}
+
+/// P_AproxDistance.
+#[total]
+pub fn aprox_distance(dx: i32, dy: i32) -> i32 {
+    let dx = cabs(dx);
+    let dy = cabs(dy);
+    if dx < dy {
+        return dx.wrapping_add(dy).wrapping_sub(dx >> 1);
+    }
+    dx.wrapping_add(dy).wrapping_sub(dy >> 1)
+}
+
+/// C's conversion of an int to unsigned.
+#[total]
+fn unsigned(q: i32) -> u32 {
+    if q < 0 { ((q as i64) + 4294967296) as u32 } else { q as u32 }
+}
+
+/// SlopeDiv over unsigned ints; `num << 3` wraps.
+#[total]
+fn slope_div(num: u32, den: u32) -> usize {
+    if den < 512 {
+        return 2048;
+    }
+    let ans = num.wrapping_mul(8) / (den >> 8);
+    if ans <= 2048 { ans as usize } else { 2048 }
+}
+
+#[total]
+fn tantoangle(i: usize) -> u32 {
+    tables::tantoangle(i)
+}
+
+/// R_PointToAngle from (viewx, viewy); negation wraps as C's (int) arithmetic on x86.
+#[total]
+pub fn point_to_angle(viewx: i32, viewy: i32, x: i32, y: i32) -> u32 {
+    let x = x.wrapping_sub(viewx);
+    let y = y.wrapping_sub(viewy);
+    if x == 0 && y == 0 {
+        return 0;
+    }
+    if x >= 0 {
+        if y >= 0 {
+            if x > y {
+                tantoangle(slope_div(unsigned(y), unsigned(x)))
+            } else {
+                ANG90.wrapping_sub(1).wrapping_sub(tantoangle(slope_div(unsigned(x), unsigned(y))))
+            }
+        } else {
+            let y = y.wrapping_neg();
+            if x > y {
+                0u32.wrapping_sub(tantoangle(slope_div(unsigned(y), unsigned(x))))
+            } else {
+                ANG270.wrapping_add(tantoangle(slope_div(unsigned(x), unsigned(y))))
+            }
+        }
+    } else {
+        let x = x.wrapping_neg();
+        if y >= 0 {
+            if x > y {
+                ANG180.wrapping_sub(1).wrapping_sub(tantoangle(slope_div(unsigned(y), unsigned(x))))
+            } else {
+                ANG90.wrapping_add(tantoangle(slope_div(unsigned(x), unsigned(y))))
+            }
+        } else {
+            let y = y.wrapping_neg();
+            if x > y {
+                ANG180.wrapping_add(tantoangle(slope_div(unsigned(y), unsigned(x))))
+            } else {
+                ANG270.wrapping_sub(1).wrapping_sub(tantoangle(slope_div(unsigned(x), unsigned(y))))
+            }
+        }
+    }
+}
+
+/// A sector's floor and ceiling, with the null-address sector's.
+#[total]
+fn heights(level: &Level, s: i32) -> (i32, i32) {
+    if s == NULL_ADDRESS {
+        return (NULL_FLOOR, NULL_CEILING);
+    }
+    if s >= 0 && (s as usize) < level.sectors.len() {
+        let sec = level.sectors[s as usize];
+        return (sec.floorheight, sec.ceilingheight);
+    }
+    (0, 0)
+}
+
+/// P_DivlineSide, with vanilla's `x == node->y` test kept. Products wrap as on x86.
+#[total]
+fn divline_side(x: i32, y: i32, nx: i32, ny: i32, ndx: i32, ndy: i32) -> i32 {
+    if ndx == 0 {
+        if x == nx {
+            return 2;
+        }
+        if x <= nx {
+            return if ndy > 0 { 1 } else { 0 };
+        }
+        return if ndy < 0 { 1 } else { 0 };
+    }
+    if ndy == 0 {
+        if x == ny {
+            return 2;
+        }
+        if y <= ny {
+            return if ndx < 0 { 1 } else { 0 };
+        }
+        return if ndx > 0 { 1 } else { 0 };
+    }
+    let dx = x.wrapping_sub(nx);
+    let dy = y.wrapping_sub(ny);
+    let left = (ndy >> 16).wrapping_mul(dx >> 16);
+    let right = (dy >> 16).wrapping_mul(ndx >> 16);
+    if right < left {
+        return 0;
+    }
+    if left == right {
+        return 2;
+    }
+    1
+}
+
+/// P_InterceptVector2 of the sight line `v2` and the line `v1`.
+#[total]
+fn intercept_vector2(v2: (i32, i32, i32, i32), v1: (i32, i32, i32, i32)) -> i32 {
+    let den = fixed_mul(v1.3 >> 8, v2.2).wrapping_sub(fixed_mul(v1.2 >> 8, v2.3));
+    if den == 0 {
+        return 0;
+    }
+    let num = fixed_mul(v1.0.wrapping_sub(v2.0) >> 8, v1.3).wrapping_add(fixed_mul(v2.1.wrapping_sub(v1.1) >> 8, v1.2));
+    fixed_div(num, den)
+}
+
+impl Game {
+    #[total]
+    fn mobj(&self, i: usize) -> Option<Mobj> {
+        if i < self.world.mobjs.len() { Some(self.world.mobjs[i]) } else { None }
+    }
+
+    #[total]
+    fn put_mobj(&mut self, i: usize, mo: Mobj) {
+        if i < self.world.mobjs.len() {
+            self.world.mobjs[i] = mo;
+        }
+    }
+
+    #[total]
+    fn sector_of(&self, mo: &Mobj) -> i32 {
+        if mo.subsector < self.level.subsectors.len() { self.level.subsectors[mo.subsector].sector } else { NONE }
+    }
+
+    /// P_CrossSubsector.
+    #[total]
+    fn cross_subsector(&mut self, num: usize) -> bool {
+        if num >= self.level.subsectors.len() {
+            return false;
+        }
+        let sub = self.level.subsectors[num];
+        if sub.firstline < 0 || sub.numlines < 0 {
+            return true;
+        }
+        let first = sub.firstline as usize;
+        for k in 0..sub.numlines as usize {
+            if first + k >= self.level.segs.len() {
+                return true;
+            }
+            let seg = self.level.segs[first + k];
+            if seg.linedef >= self.level.lines.len() || seg.linedef >= self.line_validcount.len() {
+                return true;
+            }
+            if self.line_validcount[seg.linedef] == self.validcount {
+                continue;
+            }
+            self.line_validcount[seg.linedef] = self.validcount;
+            let line = self.level.lines[seg.linedef];
+            if line.v1 >= self.level.vertexes.len() || line.v2 >= self.level.vertexes.len() {
+                return true;
+            }
+            let v1 = self.level.vertexes[line.v1];
+            let v2 = self.level.vertexes[line.v2];
+            let st = self.sight;
+            let s1 = divline_side(v1.x, v1.y, st.x, st.y, st.dx, st.dy);
+            let s2 = divline_side(v2.x, v2.y, st.x, st.y, st.dx, st.dy);
+            if s1 == s2 {
+                continue;
+            }
+            let ddx = v2.x.wrapping_sub(v1.x);
+            let ddy = v2.y.wrapping_sub(v1.y);
+            let s1 = divline_side(st.x, st.y, v1.x, v1.y, ddx, ddy);
+            let s2 = divline_side(st.t2x, st.t2y, v1.x, v1.y, ddx, ddy);
+            if s1 == s2 {
+                continue;
+            }
+            if line.backsector == NONE {
+                return false;
+            }
+            if line.flags & ML_TWOSIDED == 0 {
+                return false;
+            }
+            let (ff, fc) = heights(&self.level, seg.frontsector);
+            let (bf, bc) = heights(&self.level, seg.backsector);
+            if ff == bf && fc == bc {
+                continue;
+            }
+            let opentop = if fc < bc { fc } else { bc };
+            let openbottom = if ff > bf { ff } else { bf };
+            if openbottom >= opentop {
+                return false;
+            }
+            let frac = intercept_vector2((st.x, st.y, st.dx, st.dy), (v1.x, v1.y, ddx, ddy));
+            if ff != bf {
+                let slope = fixed_div(openbottom.wrapping_sub(st.zstart), frac);
+                if slope > self.sight.bottomslope {
+                    self.sight.bottomslope = slope;
+                }
+            }
+            if fc != bc {
+                let slope = fixed_div(opentop.wrapping_sub(st.zstart), frac);
+                if slope < self.sight.topslope {
+                    self.sight.topslope = slope;
+                }
+            }
+            if self.sight.topslope <= self.sight.bottomslope {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// P_CrossBSPNode, recursive as in C.
+    #[partial]
+    fn cross_bsp_node(&mut self, bspnum: usize) -> bool {
+        if bspnum & 32768 != 0 {
+            return self.cross_subsector(bspnum & 32767);
+        }
+        if bspnum >= self.level.nodes.len() {
+            return false;
+        }
+        let bsp = self.level.nodes[bspnum];
+        let st = self.sight;
+        let mut side = divline_side(st.x, st.y, bsp.x, bsp.y, bsp.dx, bsp.dy);
+        if side == 2 {
+            side = 0;
+        }
+        let s = if side == 1 { 1 } else { 0 };
+        if !self.cross_bsp_node(bsp.children[s] as usize) {
+            return false;
+        }
+        if side == divline_side(st.t2x, st.t2y, bsp.x, bsp.y, bsp.dx, bsp.dy) {
+            return true;
+        }
+        self.cross_bsp_node(bsp.children[1 - s] as usize)
+    }
+
+    /// P_CheckSight.
+    #[partial]
+    pub fn check_sight(&mut self, t1: usize, t2: usize) -> bool {
+        let a = match self.mobj(t1) {
+            Some(m) => m,
+            None => return false,
+        };
+        let b = match self.mobj(t2) {
+            Some(m) => m,
+            None => return false,
+        };
+        let s1 = self.sector_of(&a);
+        let s2 = self.sector_of(&b);
+        let n = self.level.sectors.len();
+        if s1 < 0 || s2 < 0 || n > 46340 {
+            return false;
+        }
+        let pnum = (s1 as usize) * n + (s2 as usize);
+        let bytenum = pnum >> 3;
+        let bit = 1u8 << ((pnum & 7) as u32);
+        if bytenum < self.level.rejectmatrix.len() && self.level.rejectmatrix[bytenum] & bit != 0 {
+            return false;
+        }
+        self.validcount = self.validcount.wrapping_add(1);
+        let zstart = a.z.wrapping_add(a.height).wrapping_sub(a.height >> 2);
+        self.sight = Sight {
+            zstart,
+            topslope: b.z.wrapping_add(b.height).wrapping_sub(zstart),
+            bottomslope: b.z.wrapping_sub(zstart),
+            x: a.x,
+            y: a.y,
+            dx: b.x.wrapping_sub(a.x),
+            dy: b.y.wrapping_sub(a.y),
+            t2x: b.x,
+            t2y: b.y,
+        };
+        if self.level.nodes.len() == 0 {
+            return self.cross_subsector(0);
+        }
+        self.cross_bsp_node(self.level.nodes.len() - 1)
+    }
+
+    /// R_PointToAngle2, which leaves viewx and viewy at its first point.
+    #[total]
+    fn point_to_angle2(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+        self.viewx = x1;
+        self.viewy = y1;
+        point_to_angle(x1, y1, x2, y2)
+    }
+
+    /// P_LookForPlayers for a single-player game: only player 0 is in the game.
+    #[partial]
+    fn look_for_players(&mut self, actor: usize, allaround: bool) -> bool {
+        let mut mo = match self.mobj(actor) {
+            Some(m) => m,
+            None => return false,
+        };
+        let mut c = 0;
+        let stop = mo.lastlook.wrapping_sub(1) & 3;
+        loop {
+            if mo.lastlook == 0 {
+                if c == 2 || mo.lastlook == stop {
+                    self.put_mobj(actor, mo);
+                    return false;
+                }
+                c = 1 + (c & 1);
+                if self.player.health > 0 {
+                    self.put_mobj(actor, mo);
+                    let pmo = self.player.mo;
+                    if self.check_sight(actor, pmo) {
+                        let p = match self.mobj(pmo) {
+                            Some(p) => p,
+                            None => return false,
+                        };
+                        let mut seen = true;
+                        if !allaround {
+                            let an = self.point_to_angle2(mo.x, mo.y, p.x, p.y).wrapping_sub(mo.angle);
+                            if an > ANG90 && an < ANG270 {
+                                let dist = aprox_distance(p.x.wrapping_sub(mo.x), p.y.wrapping_sub(mo.y));
+                                if dist > MELEERANGE {
+                                    seen = false;
+                                }
+                            }
+                        }
+                        if seen {
+                            mo.target = if pmo <= 2147483647 { pmo as i32 } else { -1 };
+                            self.put_mobj(actor, mo);
+                            return true;
+                        }
+                    }
+                }
+            }
+            mo.lastlook = mo.lastlook.wrapping_add(1) & 3;
+        }
+    }
+
+    /// A_Look.
+    #[partial]
+    fn a_look(&mut self, actor: usize) {
+        let mut mo = match self.mobj(actor) {
+            Some(m) => m,
+            None => return,
+        };
+        mo.threshold = 0;
+        self.put_mobj(actor, mo);
+        // A sector's soundtarget is set only by P_NoiseAlert, which nothing ported calls yet.
+        if !self.look_for_players(actor, false) {
+            return;
+        }
+        // seeyou: the see sound (P_Random for the posit/bgsit variants), then the see state.
+        let seesound = info(mo.mtype, 4);
+        if seesound == 36 || seesound == 37 || seesound == 38 {
+            self.world.rng.p_random();
+        } else if seesound == 39 || seesound == 40 {
+            self.world.rng.p_random();
+        }
+        let see = info(mo.mtype, 3);
+        if see >= 0 {
+            self.set_mobj_state(actor, see as usize);
+        }
+    }
+
+    #[partial]
+    fn mobj_action(&mut self, i: usize, action: Action) {
+        if action == Action::Nothing {
+            return;
+        }
+        if action == Action::Look {
+            self.a_look(i);
+            return;
+        }
+        if self.unsupported.is_none() {
+            self.unsupported = Some(action);
+        }
+    }
+
+    /// P_SetMobjState. S_NULL removes the mobj (P_RemoveMobj); its slot stays, unlinked from the lists.
+    #[partial]
+    pub fn set_mobj_state(&mut self, i: usize, state: usize) -> bool {
+        let mut state = state;
+        let mut cycles: u64 = 0;
+        loop {
+            if state == 0 || state >= 967 {
+                self.remove_mobj(i);
+                return false;
+            }
+            let st = STATES[state];
+            let mut mo = match self.mobj(i) {
+                Some(m) => m,
+                None => return false,
+            };
+            mo.state = state;
+            mo.tics = st.tics;
+            mo.sprite = st.sprite;
+            mo.frame = st.frame;
+            self.put_mobj(i, mo);
+            self.mobj_action(i, st.action);
+            state = st.next as usize;
+            if cycles > 1000000 {
+                return false;
+            }
+            cycles = cycles + 1;
+            let now = match self.mobj(i) {
+                Some(m) => m,
+                None => return false,
+            };
+            if now.tics != 0 {
+                return true;
+            }
+        }
+    }
+
+    /// P_RemoveMobj: unlink, and mark the thinker removed. (Item respawn queues are deathmatch-only.)
+    #[total]
+    fn remove_mobj(&mut self, i: usize) {
+        self.world.unset_thing_position(&self.level, i);
+        if i < self.world.mobjs.len() {
+            let t = self.world.mobjs[i].thinker;
+            self.world.thinkers.remove(t);
+        }
+    }
+
+    /// P_ZMovement.
+    #[total]
+    fn z_movement(&mut self, i: usize) {
+        let mut mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        if mo.player >= 0 && mo.z < mo.floorz {
+            self.player.viewheight = self.player.viewheight.wrapping_sub(mo.floorz.wrapping_sub(mo.z));
+            self.player.deltaviewheight = VIEWHEIGHT.wrapping_sub(self.player.viewheight) >> 3;
+        }
+        mo.z = mo.z.wrapping_add(mo.momz);
+        if mo.flags & MF_FLOAT != 0 && mo.target >= 0 {
+            if mo.flags & MF_SKULLFLY == 0 && mo.flags & MF_INFLOAT == 0 {
+                match self.mobj(mo.target as usize) {
+                    Some(t) => {
+                        let dist = aprox_distance(mo.x.wrapping_sub(t.x), mo.y.wrapping_sub(t.y));
+                        let delta = t.z.wrapping_add(mo.height >> 1).wrapping_sub(mo.z);
+                        if delta < 0 && dist < delta.wrapping_mul(3).wrapping_neg() {
+                            mo.z = mo.z.wrapping_sub(FLOATSPEED);
+                        } else if delta > 0 && dist < delta.wrapping_mul(3) {
+                            mo.z = mo.z.wrapping_add(FLOATSPEED);
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        if mo.z <= mo.floorz {
+            // gameversion is exe_ultimate here, so the lost soul bounce is corrected.
+            if mo.flags & MF_SKULLFLY != 0 {
+                mo.momz = mo.momz.wrapping_neg();
+            }
+            if mo.momz < 0 {
+                if mo.player >= 0 && mo.momz < -GRAVITY * 8 {
+                    self.player.deltaviewheight = mo.momz >> 3;
+                }
+                mo.momz = 0;
+            }
+            mo.z = mo.floorz;
+            if mo.flags & MF_MISSILE != 0 && mo.flags & MF_NOCLIP == 0 {
+                if self.unsupported.is_none() {
+                    self.unsupported = Some(Action::Explode);
+                }
+            }
+        } else if mo.flags & MF_NOGRAVITY == 0 {
+            if mo.momz == 0 {
+                mo.momz = -GRAVITY * 2;
+            } else {
+                mo.momz = mo.momz.wrapping_sub(GRAVITY);
+            }
+        }
+        if mo.z.wrapping_add(mo.height) > mo.ceilingz {
+            if mo.momz > 0 {
+                mo.momz = 0;
+            }
+            mo.z = mo.ceilingz.wrapping_sub(mo.height);
+            if mo.flags & MF_SKULLFLY != 0 {
+                mo.momz = mo.momz.wrapping_neg();
+            }
+            if mo.flags & MF_MISSILE != 0 && mo.flags & MF_NOCLIP == 0 {
+                if self.unsupported.is_none() {
+                    self.unsupported = Some(Action::Explode);
+                }
+            }
+        }
+        self.put_mobj(i, mo);
+    }
+
+    /// P_MobjThinker.
+    #[partial]
+    fn mobj_thinker(&mut self, i: usize, thinker: usize) {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        if mo.momx != 0 || mo.momy != 0 || mo.flags & MF_SKULLFLY != 0 {
+            self.xy_movement(i);
+            if self.world.thinkers.is_removed(thinker) {
+                return;
+            }
+        }
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        if mo.z != mo.floorz || mo.momz != 0 {
+            self.z_movement(i);
+            if self.world.thinkers.is_removed(thinker) {
+                return;
+            }
+        }
+        let mut mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        if mo.tics != -1 {
+            mo.tics = mo.tics.wrapping_sub(1);
+            self.put_mobj(i, mo);
+            if mo.tics == 0 {
+                self.set_mobj_state(i, state_next(mo.state));
+            }
+        } else if mo.flags & MF_COUNTKILL != 0 {
+            // respawnmonsters is off in this demo.
+        }
+    }
+
+    /// P_XYMovement: not ported yet.
+    #[total]
+    fn xy_movement(&mut self, i: usize) {
+        if self.unsupported.is_none() && i < self.world.mobjs.len() {
+            self.unsupported = Some(Action::Chase);
+        }
+    }
+
+    /// The light thinkers of p_lights.c.
+    #[total]
+    fn light_thinker(&mut self, kind: u32, tag: usize) {
+        if tag >= self.world.lights.len() {
+            return;
+        }
+        let mut g: Light = self.world.lights[tag];
+        if g.sector >= self.level.sectors.len() {
+            return;
+        }
+        let level = self.level.sectors[g.sector].lightlevel as i32;
+        let mut light = level;
+        if kind == K_FIREFLICKER {
+            g.count = g.count.wrapping_sub(1);
+            if g.count == 0 {
+                let amount = ((self.world.rng.p_random() as i32) & 3) * 16;
+                light = if level - amount < g.minlight { g.minlight } else { g.maxlight.wrapping_sub(amount) };
+                g.count = 4;
+            }
+        } else if kind == K_LIGHTFLASH {
+            g.count = g.count.wrapping_sub(1);
+            if g.count == 0 {
+                if level == g.maxlight {
+                    light = g.minlight;
+                    g.count = ((self.world.rng.p_random() as i32) & g.mintime) + 1;
+                } else {
+                    light = g.maxlight;
+                    g.count = ((self.world.rng.p_random() as i32) & g.maxtime) + 1;
+                }
+            }
+        } else if kind == K_STROBE {
+            g.count = g.count.wrapping_sub(1);
+            if g.count == 0 {
+                if level == g.minlight {
+                    light = g.maxlight;
+                    g.count = g.brighttime;
+                } else {
+                    light = g.minlight;
+                    g.count = g.darktime;
+                }
+            }
+        } else if kind == K_GLOW {
+            if g.direction == -1 {
+                light = level - 8;
+                if light <= g.minlight {
+                    light += 8;
+                    g.direction = 1;
+                }
+            } else if g.direction == 1 {
+                light = level + 8;
+                if light >= g.maxlight {
+                    light -= 8;
+                    g.direction = -1;
+                }
+            }
+        }
+        if light < -32768 || light > 32767 {
+            return;
+        }
+        self.level.sectors[g.sector].lightlevel = light as i16;
+        if tag < self.world.lights.len() {
+            self.world.lights[tag] = g;
+        }
+    }
+
+    /// T_VerticalDoor's waiting states (0 and 2); a moving door is not ported yet.
+    #[total]
+    fn door_thinker(&mut self, tag: usize) {
+        if tag >= self.world.doors.len() {
+            return;
+        }
+        let mut d: Door = self.world.doors[tag];
+        if d.direction == 0 {
+            d.topcountdown = d.topcountdown.wrapping_sub(1);
+            if d.topcountdown == 0 {
+                if d.dtype == 0 || d.dtype == 5 {
+                    d.direction = -1;
+                } else if d.dtype == 1 {
+                    d.direction = 1;
+                }
+            }
+        } else if d.direction == 2 {
+            d.topcountdown = d.topcountdown.wrapping_sub(1);
+            if d.topcountdown == 0 && d.dtype == 4 {
+                d.direction = 1;
+                d.dtype = 0;
+            }
+        } else if self.unsupported.is_none() {
+            self.unsupported = Some(Action::OpenShotgun2);
+        }
+        self.world.doors[tag] = d;
+    }
+
+    /// P_RunThinkers.
+    #[partial]
+    fn run_thinkers(&mut self) {
+        let mut cur = self.world.thinkers.advance(self.world.thinkers.first());
+        while cur != CAP {
+            let kind = self.world.thinkers.kind_of(cur);
+            let tag = self.world.thinkers.tag_of(cur) as usize;
+            if kind == K_MOBJ {
+                self.mobj_thinker(tag, cur);
+            } else if kind == K_DOOR {
+                self.door_thinker(tag);
+            } else {
+                self.light_thinker(kind, tag);
+            }
+            cur = self.world.thinkers.advance(self.world.thinkers.next_of(cur));
+        }
+    }
+
+    /// P_SetPsprite.
+    #[partial]
+    fn set_psprite(&mut self, position: usize, stnum: usize) {
+        if position > 1 {
+            return;
+        }
+        let mut stnum = stnum;
+        loop {
+            if stnum == 0 || stnum >= 967 {
+                self.player.psprites[position].state = 0;
+                return;
+            }
+            let st = STATES[stnum];
+            self.player.psprites[position].state = stnum;
+            self.player.psprites[position].tics = st.tics;
+            if st.misc1 != 0 {
+                self.player.psprites[position].sx = st.misc1.wrapping_mul(FRACUNIT);
+                self.player.psprites[position].sy = st.misc2.wrapping_mul(FRACUNIT);
+            }
+            if st.action != Action::Nothing {
+                self.psprite_action(position, st.action);
+                if self.player.psprites[position].state == 0 {
+                    return;
+                }
+            }
+            stnum = state_next(self.player.psprites[position].state);
+            if self.player.psprites[position].tics != 0 {
+                return;
+            }
+        }
+    }
+
+    #[partial]
+    fn psprite_action(&mut self, position: usize, action: Action) {
+        if action == Action::Raise {
+            self.a_raise(position);
+        } else if action == Action::WeaponReady {
+            self.a_weapon_ready(position);
+        } else if self.unsupported.is_none() {
+            self.unsupported = Some(action);
+        }
+    }
+
+    /// A_Raise.
+    #[partial]
+    fn a_raise(&mut self, position: usize) {
+        if position > 1 {
+            return;
+        }
+        self.player.psprites[position].sy = self.player.psprites[position].sy.wrapping_sub(RAISESPEED);
+        if self.player.psprites[position].sy > WEAPONTOP {
+            return;
+        }
+        self.player.psprites[position].sy = WEAPONTOP;
+        let ready = weapon(self.player.readyweapon, 3);
+        self.set_psprite(0, ready);
+    }
+
+    /// A_WeaponReady.
+    #[partial]
+    fn a_weapon_ready(&mut self, position: usize) {
+        if position > 1 {
+            return;
+        }
+        let pmo = self.player.mo;
+        match self.mobj(pmo) {
+            Some(m) => {
+                if m.state == S_PLAY_ATK1 || m.state == S_PLAY_ATK2 {
+                    self.set_mobj_state(pmo, S_PLAY);
+                }
+            }
+            None => {}
+        }
+        // The chainsaw's idle sound starts no random number.
+        if self.player.pendingweapon != WP_NOCHANGE || self.player.health == 0 {
+            let down = weapon(self.player.readyweapon, 2);
+            self.set_psprite(0, down);
+            return;
+        }
+        if self.player.cmd.buttons & BT_ATTACK != 0 {
+            if !self.player.attackdown || (self.player.readyweapon != 4 && self.player.readyweapon != 6) {
+                self.player.attackdown = true;
+                if self.unsupported.is_none() {
+                    self.unsupported = Some(Action::FirePistol);
+                }
+                return;
+            }
+        } else {
+            self.player.attackdown = false;
+        }
+        let angle = (128u32.wrapping_mul(unsigned(self.leveltime))) & FINEMASK;
+        self.player.psprites[position].sx = FRACUNIT.wrapping_add(fixed_mul(self.player.bob, finecosine(angle)));
+        let angle = angle & 4095;
+        self.player.psprites[position].sy = WEAPONTOP.wrapping_add(fixed_mul(self.player.bob, finesine(angle)));
+    }
+
+    /// P_SetupPsprites, then P_BringUpWeapon.
+    #[partial]
+    fn setup_psprites(&mut self) {
+        self.player.psprites[0].state = 0;
+        self.player.psprites[1].state = 0;
+        self.player.pendingweapon = self.player.readyweapon;
+        if self.player.pendingweapon == WP_NOCHANGE {
+            self.player.pendingweapon = self.player.readyweapon;
+        }
+        let up = weapon(self.player.pendingweapon, 1);
+        self.player.pendingweapon = WP_NOCHANGE;
+        self.player.psprites[0].sy = WEAPONBOTTOM;
+        self.set_psprite(0, up);
+    }
+
+    /// P_MovePsprites.
+    #[partial]
+    fn move_psprites(&mut self) {
+        for i in 0..2 {
+            let psp = self.player.psprites[i];
+            if psp.state != 0 && psp.tics != -1 {
+                self.player.psprites[i].tics = psp.tics.wrapping_sub(1);
+                if psp.tics.wrapping_sub(1) == 0 {
+                    self.set_psprite(i, state_next(psp.state));
+                }
+            }
+        }
+        self.player.psprites[1].sx = self.player.psprites[0].sx;
+        self.player.psprites[1].sy = self.player.psprites[0].sy;
+    }
+
+    /// P_Thrust.
+    #[total]
+    fn thrust(&mut self, angle: u32, mv: i32) {
+        let a = angle >> ANGLETOFINESHIFT;
+        let pmo = self.player.mo;
+        let mut mo = match self.mobj(pmo) {
+            Some(m) => m,
+            None => return,
+        };
+        mo.momx = mo.momx.wrapping_add(fixed_mul(mv, finecosine(a)));
+        mo.momy = mo.momy.wrapping_add(fixed_mul(mv, finesine(a)));
+        self.put_mobj(pmo, mo);
+    }
+
+    /// P_MovePlayer.
+    #[partial]
+    fn move_player(&mut self) {
+        let pmo = self.player.mo;
+        let cmd = self.player.cmd;
+        let mut mo = match self.mobj(pmo) {
+            Some(m) => m,
+            None => return,
+        };
+        mo.angle = mo.angle.wrapping_add(unsigned((cmd.angleturn as i32).wrapping_mul(FRACUNIT)));
+        self.put_mobj(pmo, mo);
+        self.onground = mo.z <= mo.floorz;
+        if cmd.forwardmove != 0 && self.onground {
+            self.thrust(mo.angle, (cmd.forwardmove as i32) * 2048);
+        }
+        if cmd.sidemove != 0 && self.onground {
+            self.thrust(mo.angle.wrapping_sub(ANG90), (cmd.sidemove as i32) * 2048);
+        }
+        if (cmd.forwardmove != 0 || cmd.sidemove != 0) && mo.state == S_PLAY {
+            self.set_mobj_state(pmo, S_PLAY_RUN1);
+        }
+    }
+
+    /// P_CalcHeight.
+    #[total]
+    fn calc_height(&mut self) {
+        let mo = match self.mobj(self.player.mo) {
+            Some(m) => m,
+            None => return,
+        };
+        let mut bob = fixed_mul(mo.momx, mo.momx).wrapping_add(fixed_mul(mo.momy, mo.momy));
+        bob = bob >> 2;
+        if bob > MAXBOB {
+            bob = MAXBOB;
+        }
+        self.player.bob = bob;
+        if self.player.cheats & 4 != 0 || !self.onground {
+            self.player.viewz = mo.z.wrapping_add(self.player.viewheight);
+            return;
+        }
+        let angle = (409u32.wrapping_mul(unsigned(self.leveltime))) & FINEMASK;
+        let bob = fixed_mul(self.player.bob / 2, finesine(angle));
+        if self.player.playerstate == 0 {
+            self.player.viewheight = self.player.viewheight.wrapping_add(self.player.deltaviewheight);
+            if self.player.viewheight > VIEWHEIGHT {
+                self.player.viewheight = VIEWHEIGHT;
+                self.player.deltaviewheight = 0;
+            }
+            if self.player.viewheight < VIEWHEIGHT / 2 {
+                self.player.viewheight = VIEWHEIGHT / 2;
+                if self.player.deltaviewheight <= 0 {
+                    self.player.deltaviewheight = 1;
+                }
+            }
+            if self.player.deltaviewheight != 0 {
+                self.player.deltaviewheight = self.player.deltaviewheight.wrapping_add(FRACUNIT / 4);
+                if self.player.deltaviewheight == 0 {
+                    self.player.deltaviewheight = 1;
+                }
+            }
+        }
+        self.player.viewz = mo.z.wrapping_add(self.player.viewheight).wrapping_add(bob);
+        if self.player.viewz > mo.ceilingz.wrapping_sub(4 * FRACUNIT) {
+            self.player.viewz = mo.ceilingz.wrapping_sub(4 * FRACUNIT);
+        }
+    }
+
+    /// P_PlayerThink for a live player.
+    #[partial]
+    fn player_think(&mut self) {
+        let pmo = self.player.mo;
+        let mut mo = match self.mobj(pmo) {
+            Some(m) => m,
+            None => return,
+        };
+        if self.player.cheats & 1 != 0 {
+            mo.flags = mo.flags | MF_NOCLIP;
+        } else {
+            mo.flags = mo.flags & !MF_NOCLIP;
+        }
+        if mo.flags & MF_JUSTATTACKED != 0 {
+            self.player.cmd.angleturn = 0;
+            self.player.cmd.forwardmove = 100;
+            self.player.cmd.sidemove = 0;
+            mo.flags = mo.flags & !MF_JUSTATTACKED;
+        }
+        self.put_mobj(pmo, mo);
+        if self.player.playerstate == 1 {
+            if self.unsupported.is_none() {
+                self.unsupported = Some(Action::PlayerScream);
+            }
+            return;
+        }
+        if mo.reactiontime != 0 {
+            mo.reactiontime = mo.reactiontime.wrapping_sub(1);
+            self.put_mobj(pmo, mo);
+        } else {
+            self.move_player();
+        }
+        self.calc_height();
+        let mo = match self.mobj(pmo) {
+            Some(m) => m,
+            None => return,
+        };
+        let sec = self.sector_of(&mo);
+        if sec >= 0 && (sec as usize) < self.level.sectors.len() && self.level.sectors[sec as usize].special != 0 {
+            if self.unsupported.is_none() {
+                self.unsupported = Some(Action::Pain);
+            }
+        }
+        if self.player.cmd.buttons & BT_SPECIAL != 0 {
+            self.player.cmd.buttons = 0;
+        }
+        if self.player.cmd.buttons & BT_CHANGE != 0 && self.unsupported.is_none() {
+            self.unsupported = Some(Action::Lower);
+        }
+        if self.player.cmd.buttons & BT_USE != 0 {
+            if !self.player.usedown {
+                if self.unsupported.is_none() {
+                    self.unsupported = Some(Action::OpenShotgun2);
+                }
+                self.player.usedown = true;
+            }
+        } else {
+            self.player.usedown = false;
+        }
+        self.move_psprites();
+        if self.player.powers[1] != 0 {
+            self.player.powers[1] = self.player.powers[1].wrapping_add(1);
+        }
+        if self.player.powers[0] != 0 {
+            self.player.powers[0] = self.player.powers[0].wrapping_sub(1);
+        }
+        if self.player.powers[2] != 0 {
+            self.player.powers[2] = self.player.powers[2].wrapping_sub(1);
+            if self.player.powers[2] == 0 {
+                match self.mobj(pmo) {
+                    Some(mut m) => {
+                        m.flags = m.flags & !MF_SHADOW;
+                        self.put_mobj(pmo, m);
+                    }
+                    None => {}
+                }
+            }
+        }
+        if self.player.powers[5] != 0 {
+            self.player.powers[5] = self.player.powers[5].wrapping_sub(1);
+        }
+        if self.player.powers[3] != 0 {
+            self.player.powers[3] = self.player.powers[3].wrapping_sub(1);
+        }
+        if self.player.damagecount != 0 {
+            self.player.damagecount = self.player.damagecount.wrapping_sub(1);
+        }
+        if self.player.bonuscount != 0 {
+            self.player.bonuscount = self.player.bonuscount.wrapping_sub(1);
+        }
+        let inv = self.player.powers[0];
+        let ir = self.player.powers[5];
+        self.player.fixedcolormap = if inv != 0 {
+            if inv > 128 || inv & 8 != 0 { 32 } else { 0 }
+        } else if ir != 0 {
+            if ir > 128 || ir & 8 != 0 { 1 } else { 0 }
+        } else {
+            0
+        };
+    }
+
+    /// G_ReadDemoTiccmd (short tics). The demo marker ends playback.
+    #[total]
+    fn read_demo_ticcmd(&mut self) {
+        let p = self.demo_p;
+        if p >= self.demo.len() || self.demo[p] == 128 || self.demo.len() - p < 4 {
+            self.demo_ended = true;
+            return;
+        }
+        self.player.cmd = Cmd {
+            forwardmove: i8::from_le_bytes([self.demo[p]]),
+            sidemove: i8::from_le_bytes([self.demo[p + 1]]),
+            angleturn: i16::from_le_bytes([0, self.demo[p + 2]]),
+            buttons: self.demo[p + 3],
+        };
+        self.demo_p = p + 4;
+    }
+
+    /// G_Ticker for a level in demo playback: the ticcmd, P_Ticker, then ST_Ticker's one M_Random.
+    #[partial]
+    pub fn tick(&mut self) {
+        self.read_demo_ticcmd();
+        if self.demo_ended {
+            return;
+        }
+        self.player_think();
+        self.run_thinkers();
+        self.leveltime = self.leveltime.wrapping_add(1);
+        self.world.rng.m_random();
+    }
+}
+
+/// G_InitNew and G_DoLoadLevel for a demo: its 13-byte header (version, skill, episode, map, deathmatch,
+/// respawn, fast, nomonsters, consoleplayer, playeringame[4]), then the level and the player.
+#[partial]
+pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
+    if demo.len() < 13 {
+        return None;
+    }
+    let skill = demo[1] as i32;
+    let episode = demo[2];
+    let map = demo[3];
+    if episode > 9 || map > 9 {
+        return None;
+    }
+    let name = [b'E', b'0' + episode, b'M', b'0' + map];
+    let marker = match wad::check_num_for_name(wad, &name) {
+        Some(i) => i,
+        None => return None,
+    };
+    let playeringame = [demo[9] != 0, demo[10] != 0, demo[11] != 0, demo[12] != 0];
+    let (level, world) = match world::setup(bytes, wad, marker, skill, playeringame) {
+        Some(lw) => lw,
+        None => return None,
+    };
+    let mo = world.player_mo[0];
+    if mo < 0 {
+        return None;
+    }
+    let nlines = level.lines.len();
+    let none = Psp { state: 0, tics: 0, sx: 0, sy: 0 };
+    let mut game = Game {
+        level,
+        world,
+        player: Player {
+            mo: mo as usize,
+            cmd: Cmd { forwardmove: 0, sidemove: 0, angleturn: 0, buttons: 0 },
+            playerstate: 0,
+            viewz: 1,
+            viewheight: VIEWHEIGHT,
+            deltaviewheight: 0,
+            bob: 0,
+            health: 100,
+            readyweapon: 1,
+            pendingweapon: 1,
+            weaponowned: [true, true, false, false, false, false, false, false, false],
+            ammo: [50, 0, 0, 0],
+            maxammo: [200, 50, 300, 50],
+            psprites: [none, none],
+            powers: [0; 6],
+            damagecount: 0,
+            bonuscount: 0,
+            cheats: 0,
+            usedown: true,
+            attackdown: true,
+            refire: 0,
+            fixedcolormap: 0,
+        },
+        leveltime: 0,
+        onground: false,
+        viewx: 0,
+        viewy: 0,
+        viewangle: 0,
+        validcount: 1,
+        line_validcount: Vec::new(),
+        sight: Sight { zstart: 0, topslope: 0, bottomslope: 0, x: 0, y: 0, dx: 0, dy: 0, t2x: 0, t2y: 0 },
+        demo,
+        demo_p: 13,
+        demo_ended: false,
+        gametic: 0,
+        unsupported: None,
+    };
+    for _ in 0..nlines {
+        game.line_validcount.push(0);
+    }
+    game.setup_psprites();
+    Some(game)
+}

@@ -75,6 +75,19 @@ pub struct Mobj {
     pub spawnpoint: MapThing,
     /// The player index for a player's mobj, else -1.
     pub player: i32,
+    pub momx: i32,
+    pub momy: i32,
+    pub momz: i32,
+    /// Mobj indices, or -1: the target, and the sector and block list neighbours of P_SetThingPosition.
+    pub target: i32,
+    pub threshold: i32,
+    pub movecount: i32,
+    pub snext: i32,
+    pub sprev: i32,
+    pub bnext: i32,
+    pub bprev: i32,
+    /// Its slot in the thinker list.
+    pub thinker: usize,
 }
 
 /// lightflash_t, strobe_t, glow_t and fireflicker_t in one record; `kind` says which fields are used.
@@ -118,6 +131,9 @@ pub struct World {
     pub playeringame: [bool; 4],
     /// players[i].mo as a mobj index, or -1.
     pub player_mo: [i32; 4],
+    /// blocklinks (head mobj per block, or -1) and each sector's thinglist head.
+    pub blocklinks: Vec<i32>,
+    pub thinglist: Vec<i32>,
     /// gameskill: sk_baby 0 … sk_nightmare 4.
     pub skill: i32,
 }
@@ -199,7 +215,124 @@ impl World {
             playerstartsingame: [false; 4],
             playeringame,
             player_mo: [-1; 4],
+            blocklinks: Vec::new(),
+            thinglist: Vec::new(),
             skill,
+        }
+    }
+
+    /// Empty block and sector lists for a level (P_LoadBlockMap's blocklinks, P_LoadSectors' thinglist).
+    #[total]
+    pub fn size_lists(&mut self, level: &Level) {
+        self.blocklinks = Vec::new();
+        if level.bmapwidth > 0 && level.bmapheight > 0 && level.bmapwidth <= 32767 && level.bmapheight <= 32767 {
+            let n = (level.bmapwidth as usize) * (level.bmapheight as usize);
+            for _ in 0..n {
+                self.blocklinks.push(-1);
+            }
+        }
+        self.thinglist = Vec::new();
+        for _ in 0..level.sectors.len() {
+            self.thinglist.push(-1);
+        }
+    }
+
+    /// The block of a point, if inside the blockmap.
+    #[total]
+    pub fn block_of(level: &Level, x: i32, y: i32) -> Option<usize> {
+        let bx = x.wrapping_sub(level.bmaporgx) >> 23;
+        let by = y.wrapping_sub(level.bmaporgy) >> 23;
+        if bx >= 0 && bx < level.bmapwidth && by >= 0 && by < level.bmapheight && level.bmapwidth <= 32767 {
+            Some((by as usize) * (level.bmapwidth as usize) + (bx as usize))
+        } else {
+            None
+        }
+    }
+
+    /// P_SetThingPosition: find the subsector, then put the mobj at the head of its sector's and block's lists.
+    #[total]
+    pub fn set_thing_position(&mut self, level: &Level, i: usize) -> bool {
+        if i >= self.mobjs.len() || i > 2147483647 {
+            return false;
+        }
+        let mut mo = self.mobjs[i];
+        let ss = match point_in_subsector(level, mo.x, mo.y) {
+            Some(ss) => ss,
+            None => return false,
+        };
+        mo.subsector = ss;
+        mo.sprev = -1;
+        mo.snext = -1;
+        mo.bprev = -1;
+        mo.bnext = -1;
+        if mo.flags & 8 == 0 {
+            let sec = if ss < level.subsectors.len() { level.subsectors[ss].sector } else { -1 };
+            if sec >= 0 && (sec as usize) < self.thinglist.len() {
+                let head = self.thinglist[sec as usize];
+                mo.snext = head;
+                if head >= 0 && (head as usize) < self.mobjs.len() {
+                    self.mobjs[head as usize].sprev = i as i32;
+                }
+                self.thinglist[sec as usize] = i as i32;
+            }
+        }
+        if mo.flags & 16 == 0 {
+            match World::block_of(level, mo.x, mo.y) {
+                Some(b) => {
+                    if b < self.blocklinks.len() {
+                        let head = self.blocklinks[b];
+                        mo.bnext = head;
+                        if head >= 0 && (head as usize) < self.mobjs.len() {
+                            self.mobjs[head as usize].bprev = i as i32;
+                        }
+                        self.blocklinks[b] = i as i32;
+                    }
+                }
+                None => {}
+            }
+        }
+        if i < self.mobjs.len() {
+            self.mobjs[i] = mo;
+        }
+        true
+    }
+
+    /// P_UnsetThingPosition: take the mobj out of its sector's and block's lists.
+    #[total]
+    pub fn unset_thing_position(&mut self, level: &Level, i: usize) {
+        if i >= self.mobjs.len() {
+            return;
+        }
+        let mo = self.mobjs[i];
+        if mo.flags & 8 == 0 {
+            if mo.snext >= 0 && (mo.snext as usize) < self.mobjs.len() {
+                self.mobjs[mo.snext as usize].sprev = mo.sprev;
+            }
+            if mo.sprev >= 0 && (mo.sprev as usize) < self.mobjs.len() {
+                self.mobjs[mo.sprev as usize].snext = mo.snext;
+            } else {
+                let sec = if mo.subsector < level.subsectors.len() { level.subsectors[mo.subsector].sector } else { -1 };
+                if sec >= 0 && (sec as usize) < self.thinglist.len() {
+                    self.thinglist[sec as usize] = mo.snext;
+                }
+            }
+        }
+        if mo.flags & 16 == 0 {
+            if mo.bnext >= 0 && (mo.bnext as usize) < self.mobjs.len() {
+                self.mobjs[mo.bnext as usize].bprev = mo.bprev;
+            }
+            if mo.bprev >= 0 && (mo.bprev as usize) < self.mobjs.len() {
+                self.mobjs[mo.bprev as usize].bnext = mo.bnext;
+            } else {
+                match World::block_of(level, mo.x, mo.y) {
+                    Some(b) => {
+                        if b < self.blocklinks.len() {
+                            self.blocklinks[b] = mo.bnext;
+                        }
+                    }
+                    None => {}
+                }
+            }
         }
     }
 
@@ -260,8 +393,23 @@ impl World {
             movedir: 0,
             spawnpoint: MapThing { x: 0, y: 0, angle: 0, kind: 0, options: 0 },
             player: -1,
+            momx: 0,
+            momy: 0,
+            momz: 0,
+            target: -1,
+            threshold: 0,
+            movecount: 0,
+            snext: -1,
+            sprev: -1,
+            bnext: -1,
+            bprev: -1,
+            thinker: 0,
         });
-        self.thinkers.add(K_MOBJ, index as u32);
+        self.set_thing_position(level, index);
+        let id = self.thinkers.add(K_MOBJ, index as u32);
+        if index < self.mobjs.len() {
+            self.mobjs[index].thinker = id;
+        }
         Some(index)
     }
 
@@ -555,6 +703,7 @@ pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame:
         None => return None,
     };
     let mut world = World::new(skill, playeringame);
+    world.size_lists(&level);
     if !world.load_things(&level, &things) {
         return None;
     }

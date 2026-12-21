@@ -1,0 +1,196 @@
+// RL-T015 driver (unproved test harness, no claims). stdin: u32 LE length, the WAD bytes, u32 LE length, the demo,
+// u32 LE number of tics. stdout per tic: the fields of oracle/trace.jsonl's tic record, then those of
+// oracle/tics.jsonl, then `unsupported` (the first action not ported yet, or none).
+#![targets("x86_64-linux")]
+
+use level::Level;
+use play::Game;
+use world::{World, K_DOOR, K_FIREFLICKER, K_GLOW, K_LIGHTFLASH, K_MOBJ, K_STROBE};
+
+fn number(out: &mut Vec<u8>, value: i64) {
+    if value < 0 {
+        out.push(b'-');
+    }
+    let mut v: u64 = if value < 0 { (0 - (value + 1)) as u64 + 1 } else { value as u64 };
+    let mut digits = [0u8; 20];
+    let mut n = 0;
+    loop {
+        digits[n] = b'0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    while n > 0 {
+        n -= 1;
+        out.push(digits[n]);
+    }
+}
+
+const BASIS: u64 = 0xcbf29ce484222325;
+
+fn h(acc: u64, v: i32) -> u64 {
+    let u = v as u32;
+    let mut a = acc;
+    let mut k = 0;
+    while k < 4 {
+        a = (a ^ (((u >> (8 * k)) & 255) as u64)).wrapping_mul(0x100000001b3);
+        k += 1;
+    }
+    a
+}
+
+fn hex(out: &mut Vec<u8>, v: u64) {
+    let digits = b"0123456789abcdef";
+    let mut k = 16;
+    while k > 0 {
+        k -= 1;
+        out.push(digits[((v >> (4 * k)) & 15) as usize]);
+    }
+}
+
+fn text(out: &mut Vec<u8>, s: &[u8]) {
+    for b in s { out.push(*b); }
+}
+
+fn field(out: &mut Vec<u8>, key: &[u8], v: i64) {
+    text(out, b",\"");
+    text(out, key);
+    text(out, b"\":");
+    number(out, v);
+}
+
+fn hashes(l: &Level, w: &World) -> (i64, i64, u64, u64) {
+    let mut m = BASIS;
+    let mut a = BASIS;
+    let mut n = 0;
+    let mut nm = 0;
+    let mut cur = w.thinkers.first();
+    while cur != thinkers::CAP {
+        n += 1;
+        let kind = w.thinkers.kind_of(cur);
+        let tag = w.thinkers.tag_of(cur) as usize;
+        if kind == K_MOBJ {
+            nm += 1;
+            let o = w.mobjs[tag];
+            m = h(m, o.x); m = h(m, o.y); m = h(m, o.z); m = h(m, o.angle as i32); m = h(m, o.state as i32); m = h(m, o.flags);
+            a = h(a, 0); a = h(a, o.mtype as i32); a = h(a, o.tics); a = h(a, o.health); a = h(a, o.floorz); a = h(a, o.ceilingz);
+            a = h(a, o.radius); a = h(a, o.height); a = h(a, l.subsectors[o.subsector].sector); a = h(a, o.subsector as i32);
+            a = h(a, o.movedir); a = h(a, o.reactiontime);
+            let p = o.spawnpoint;
+            a = h(a, p.x as i32); a = h(a, p.y as i32); a = h(a, p.angle as i32); a = h(a, p.kind as i32); a = h(a, p.options as i32);
+        } else if kind == K_DOOR {
+            let d = w.doors[tag];
+            a = h(a, 5); a = h(a, d.sector as i32); a = h(a, d.dtype); a = h(a, d.topheight); a = h(a, d.speed); a = h(a, d.direction);
+            a = h(a, d.topwait); a = h(a, d.topcountdown);
+        } else {
+            let g = w.lights[tag];
+            if kind == K_LIGHTFLASH {
+                a = h(a, 1); a = h(a, g.sector as i32); a = h(a, g.count); a = h(a, g.maxlight); a = h(a, g.minlight); a = h(a, g.maxtime); a = h(a, g.mintime);
+            } else if kind == K_STROBE {
+                a = h(a, 2); a = h(a, g.sector as i32); a = h(a, g.count); a = h(a, g.minlight); a = h(a, g.maxlight); a = h(a, g.darktime); a = h(a, g.brighttime);
+            } else if kind == K_GLOW {
+                a = h(a, 3); a = h(a, g.sector as i32); a = h(a, g.minlight); a = h(a, g.maxlight); a = h(a, g.direction);
+            } else if kind == K_FIREFLICKER {
+                a = h(a, 4); a = h(a, g.sector as i32); a = h(a, g.count); a = h(a, g.maxlight); a = h(a, g.minlight);
+            } else {
+                a = h(a, 99);
+            }
+        }
+        cur = w.thinkers.next_of(cur);
+    }
+    (n, nm, m, a)
+}
+
+fn word(input: &Vec<u8>, at: usize) -> usize {
+    u32::from_le_bytes([input[at], input[at + 1], input[at + 2], input[at + 3]]) as usize
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    let mut chunk = [0u8; 65536];
+    loop {
+        match std::io::read(0, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut k = 0;
+                while k < n {
+                    input.push(chunk[k]);
+                    k += 1;
+                }
+            }
+            Err(_) => return 1,
+        }
+    }
+    let wlen = word(&input, 0);
+    let bytes = &input[4..4 + wlen];
+    let dlen = word(&input, 4 + wlen);
+    let mut demo = Vec::new();
+    let mut k = 0;
+    while k < dlen {
+        demo.push(input[8 + wlen + k]);
+        k += 1;
+    }
+    let tics = word(&input, 8 + wlen + dlen);
+    let wad = match wad::parse(bytes) {
+        Some(w) => w,
+        None => return 2,
+    };
+    let mut g: Game = match play::start(bytes, &wad, demo) {
+        Some(g) => g,
+        None => return 3,
+    };
+    let mut out = Vec::new();
+    let mut t = 0;
+    while t < tics {
+        g.tick();
+        if g.demo_ended {
+            break;
+        }
+        let (n, _nm, m, a) = hashes(&g.level, &g.world);
+        let p = g.world.mobjs[g.player.mo];
+        text(&mut out, b"{\"k\":\"tic\"");
+        field(&mut out, b"gametic", t as i64);
+        field(&mut out, b"prndindex", g.world.rng.prndindex as i64);
+        field(&mut out, b"rndindex", g.world.rng.rndindex as i64);
+        text(&mut out, b",\"player\":{\"x\":");
+        number(&mut out, p.x as i64);
+        field(&mut out, b"y", p.y as i64);
+        field(&mut out, b"z", p.z as i64);
+        field(&mut out, b"angle", p.angle as i64);
+        field(&mut out, b"momx", p.momx as i64);
+        field(&mut out, b"momy", p.momy as i64);
+        field(&mut out, b"health", p.health as i64);
+        text(&mut out, b"}");
+        field(&mut out, b"thinkers", n);
+        text(&mut out, b",\"mobj_fnv\":\"");
+        hex(&mut out, m);
+        text(&mut out, b"\",\"view\":{\"x\":");
+        number(&mut out, g.viewx as i64);
+        field(&mut out, b"y", g.viewy as i64);
+        field(&mut out, b"angle", g.viewangle as i64);
+        text(&mut out, b"},\"t\":{\"leveltime\":");
+        number(&mut out, g.leveltime as i64);
+        text(&mut out, b",\"thinker_fnv\":\"");
+        hex(&mut out, a);
+        text(&mut out, b"\"");
+        field(&mut out, b"viewz", g.player.viewz as i64);
+        field(&mut out, b"viewheight", g.player.viewheight as i64);
+        field(&mut out, b"deltaviewheight", g.player.deltaviewheight as i64);
+        field(&mut out, b"bob", g.player.bob as i64);
+        field(&mut out, b"momz", p.momz as i64);
+        field(&mut out, b"readyweapon", g.player.readyweapon as i64);
+        field(&mut out, b"psp0", if g.player.psprites[0].state == 0 { -1 } else { g.player.psprites[0].state as i64 });
+        field(&mut out, b"psp0sx", g.player.psprites[0].sx as i64);
+        field(&mut out, b"psp0sy", g.player.psprites[0].sy as i64);
+        text(&mut out, b"},\"unsupported\":");
+        text(&mut out, match g.unsupported { Some(_) => b"true", None => b"false" });
+        text(&mut out, b"}\n");
+        t += 1;
+    }
+    match std::io::write(1, &out) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
