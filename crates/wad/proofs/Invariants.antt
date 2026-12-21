@@ -1,11 +1,20 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.wad.crate.given use check_num_for_name-given
-from RattleGenerated.Prelude use length, ◌≤◌
+from Rattle.wad.crate.given use check_num_for_name-given, parse-given
+from Rattle.wad.specs use EntryAt
+from Rattle.wad.types use Lump
+from RattleGenerated.Prelude use Some, length, ℕ, ◌≡◌, ◌≤◌
+from native.List use get_elem?
 
 abbrev pub check_num_for_name {𝓁} : check_num_for_name-given {𝓁, _}
 check_num_for_name = record {
   loop-i = λ now. now.i ≤ length now.wad.now.lumps;
   loop-i-measure = λ now. now.i;
+}
+
+abbrev pub parse {𝓁} : parse-given {𝓁, _}
+parse = record {
+  loop-i = λ now. (length now.lumps ≡ now.i)
+    × ((j : ℕ) → (l : Lump) → get_elem? now.lumps j ≡ Some l → EntryAt now.bytes.now now.table j l);
 }

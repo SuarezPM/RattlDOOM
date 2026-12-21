@@ -1,0 +1,28 @@
+-- RL-T031: the WAD directory at the byte level (w_wad.c, filelump_t): every field of every directory entry is a
+-- little-endian word at a fixed offset of the file.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, Some, ℕ, ℤ, [], ◌∷◌, ◌+◌, ◌*◌, ◌≡◌
+from native.List use get_or
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Numbers.Int use signed
+from Rattle.wad.types use Lump
+
+-- The bytes at, at+1, at+2, at+3 (0 past the end: a parser checks the length before it reads).
+abbrev pub bytes4 : List ℕ → ℕ → List ℕ
+bytes4 b at = [ get_or b at 0, get_or b (at + 1) 0, get_or b (at + 2) 0, get_or b (at + 3) 0 ]
+
+-- An unsigned 32-bit little-endian word, and LONG(): the same word as a C int.
+abbrev pub le32 : List ℕ → ℕ → ℕ
+le32 b at = of_little_endian (bytes4 b at)
+
+abbrev pub sle32 : List ℕ → ℕ → ℤ
+sle32 b at = signed 32 (le32 b at)
+
+abbrev pub name8 : List ℕ → ℕ → List ℕ
+name8 b at = [ get_or b at 0, get_or b (at + 1) 0, get_or b (at + 2) 0, get_or b (at + 3) 0,
+  get_or b (at + 4) 0, get_or b (at + 5) 0, get_or b (at + 6) 0, get_or b (at + 7) 0 ]
+
+-- Directory entry i of the table at `table`: filepos, size, name.
+abbrev pub EntryAt : List ℕ → ℕ → ℕ → Lump → Type 0
+EntryAt b table i l = (l.position ≡ sle32 b (table + 16 * i)) × (l.size ≡ sle32 b (table + 16 * i + 4))
+  × (l.name ≡ name8 b (table + 16 * i + 8))

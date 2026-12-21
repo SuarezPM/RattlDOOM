@@ -2,5 +2,68 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.wad.specs use EntryAt
+from Rattle.wad.crate.needs use entry_at-returns-goal, parse-loop-i-preserved-goal, int_at-returns-clause-word-goal, word_at-returns-clause-word-goal
+from RattleGenerated.Prelude use List, Some, ℕ, [], ◌∷◌, ◌+◌, ◌++◌, ◌-◌, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from std.Path use sym, subst, ◌∙◌
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_or, lengths
 
 pub ruleset default_tactic = (auto)
+
+-- A byte the code read is the spec's `get_or` of the same index.
+pub read_is_get_or : (b : List ℕ) (n v : ℕ) → get_elem? b n ≡ Some v → get_or b n 0 ≡ v
+read_is_get_or b n v found = cc (found, get_elem?-eq-get_or b 0 (at_bound b n found))
+
+pub word_at-returns-clause-word {𝓁} : word_at-returns-clause-word-goal {𝓁}
+word_at-returns-clause-word known = λ w same.
+  cc (same, known.from_le_bytes.ensures.value.0,
+      read_is_get_or known.args.bytes.now known.args.at known.element-bytes.value known.element-bytes.is,
+      read_is_get_or known.args.bytes.now (known.args.at + 1) known.element-bytes-2.value known.element-bytes-2.is,
+      read_is_get_or known.args.bytes.now (known.args.at + 2) known.element-bytes-3.value known.element-bytes-3.is,
+      read_is_get_or known.args.bytes.now (known.args.at + 3) known.element-bytes-4.value known.element-bytes-4.is)
+
+pub int_at-returns-clause-word {𝓁} : int_at-returns-clause-word-goal {𝓁}
+int_at-returns-clause-word known = λ w same.
+  cc (same, known.from_le_bytes.ensures.value,
+      read_is_get_or known.args.bytes.now known.args.at known.element-bytes.value known.element-bytes.is,
+      read_is_get_or known.args.bytes.now (known.args.at + 1) known.element-bytes-2.value known.element-bytes-2.is,
+      read_is_get_or known.args.bytes.now (known.args.at + 2) known.element-bytes-3.value known.element-bytes-3.is,
+      read_is_get_or known.args.bytes.now (known.args.at + 3) known.element-bytes-4.value known.element-bytes-4.is)
+
+-- Entry i: both words through int_at's `word` clause at at = table + 16 * i, the name byte by byte.
+pub entry_at-returns {𝓁} : entry_at-returns-goal {𝓁}
+entry_at-returns known = λ l same.
+  let ix : known.args.table + 16 * known.args.i ≡ known.at.result = omega (known.at.is) in
+  let pos = known.int_at.ensures.word known.in-Some.field-0 known.in-Some.is in
+  let size = known.int_at-2.ensures.word known.in-Some-int_at.field-0 known.in-Some-int_at.is in
+  let r0 = read_is_get_or known.args.bytes.now known.n.result known.element-bytes.value known.element-bytes.is in
+  let r1 = read_is_get_or known.args.bytes.now (known.n.result + 1) known.element-bytes-2.value known.element-bytes-2.is in
+  let r2 = read_is_get_or known.args.bytes.now (known.n.result + 2) known.element-bytes-3.value known.element-bytes-3.is in
+  let r3 = read_is_get_or known.args.bytes.now (known.n.result + 3) known.element-bytes-4.value known.element-bytes-4.is in
+  let r4 = read_is_get_or known.args.bytes.now (known.n.result + 4) known.element-bytes-5.value known.element-bytes-5.is in
+  let r5 = read_is_get_or known.args.bytes.now (known.n.result + 5) known.element-bytes-6.value known.element-bytes-6.is in
+  let r6 = read_is_get_or known.args.bytes.now (known.n.result + 6) known.element-bytes-7.value known.element-bytes-7.is in
+  let r7 = read_is_get_or known.args.bytes.now (known.n.result + 7) known.element-bytes-8.value known.element-bytes-8.is in
+  ( cc (same, pos, ix)
+  , cc (same, size, ix)
+  , cc (same, ix, known.n.is, r0, r1, r2, r3, r4, r5, r6, r7) )
+
+-- The pushed entry is entry i; the earlier ones keep their places.
+pub parse-loop-i-preserved {𝓁} : parse-loop-i-preserved-goal {𝓁}
+parse-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let push = known.push.ensures.value in
+  let v = known.in-Some-entry_at.field-0 in
+  ( grind (lengths, push, inv.0, known.numlumps.range, known.loop-i-test.is, known.wide_words.address_space)
+  , λ j l found.
+      let cases : (j < known.loop-i.i) ⊎ (known.loop-i.i ≤ j) = omega in
+      elim cases [
+        inl lt ↦ inv.1 j l (sym (at_front known.loop-i.lumps [ v ] j (omega (inv.0, lt))) ∙ rw push at found)
+      | inr ge ↦
+          let back : get_elem? [ v ] (j - known.loop-i.i) ≡ Some l
+            = sym (at_back known.loop-i.lumps [ v ] j (j - known.loop-i.i) (omega (inv.0, ge))) ∙ rw push at found in
+          let same : (j ≡ known.loop-i.i) × (v ≡ l) = grind (elements, back, ge) in
+          subst (λ k. EntryAt known.args.bytes.now known.table.result k l) (sym same.0)
+            (known.entry_at.ensures.value l (cc (known.in-Some-entry_at.is, same.1)))
+      ] )

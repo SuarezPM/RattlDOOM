@@ -2,6 +2,8 @@
 // The parser is total: input that C would reject with I_Error, or read past the end of, gives None (tier 3).
 #![targets("x86_64-linux")]
 
+ghost { from native.List use get_elem? };
+
 /// One directory entry. `position` and `size` are C `int`s read with LONG(), so they stay signed.
 #[derive(Clone, Copy, Drop)]
 pub struct Lump {
@@ -19,6 +21,7 @@ pub struct Wad {
 #[total]
 fn word_at(bytes: &[u8], at: usize) -> Option<u32>
     ensures { (w : ℕ) → result ≡ Some w → at + 4 ≤ length bytes.now }
+    ensures word { (w : ℕ) → result ≡ Some w → w ≡ specs.le32 bytes.now at }
 {
     if at > bytes.len() || bytes.len() - at < 4 {
         return None;
@@ -30,6 +33,7 @@ fn word_at(bytes: &[u8], at: usize) -> Option<u32>
 #[total]
 fn int_at(bytes: &[u8], at: usize) -> Option<i32>
     ensures { (w : ℤ) → result ≡ Some w → at + 4 ≤ length bytes.now }
+    ensures word { (w : ℤ) → result ≡ Some w → w ≡ specs.sle32 bytes.now at }
 {
     if at > bytes.len() || bytes.len() - at < 4 {
         return None;
@@ -39,7 +43,9 @@ fn int_at(bytes: &[u8], at: usize) -> Option<i32>
 
 /// The 16-byte directory entry `i` of a table at `table`: filepos, size, name[8].
 #[total]
-fn entry_at(bytes: &[u8], table: usize, i: usize) -> Option<Lump> {
+fn entry_at(bytes: &[u8], table: usize, i: usize) -> Option<Lump>
+    ensures { (l : types.Lump) → result ≡ Some l → specs.EntryAt bytes.now table i l }
+{
     if i > (usize::MAX - table) / 16 {
         return None;
     }
@@ -62,7 +68,13 @@ fn entry_at(bytes: &[u8], table: usize, i: usize) -> Option<Lump> {
 
 /// W_AddFile for a WAD: "IWAD" or "PWAD", numlumps and infotableofs, then the directory.
 #[total]
-pub fn parse(bytes: &[u8]) -> Option<Wad> {
+pub fn parse(bytes: &[u8]) -> Option<Wad>
+    ensures count { (w : types.Wad) → result ≡ Some w → length w.lumps ≡ specs.le32 bytes.now 4 }
+    ensures entries {
+        (w : types.Wad) → result ≡ Some w → (i : ℕ) → (l : types.Lump) → get_elem? w.lumps i ≡ Some l
+          → specs.EntryAt bytes.now (specs.le32 bytes.now 8) i l
+    }
+{
     if bytes.len() < 12 || !(bytes[0] == b'I' || bytes[0] == b'P') || bytes[1] != b'W' || bytes[2] != b'A' || bytes[3] != b'D' {
         return None;
     }
