@@ -4,6 +4,8 @@
 // Sector and line links of P_SetThingPosition come with the play code that reads them (RL-T015).
 #![targets("x86_64-linux")]
 
+ghost { from native.List use get_elem? };
+
 use fixed::fixed_mul;
 use info::{MOBJINFO, STATES};
 use level::{Level, Node, NONE};
@@ -169,6 +171,19 @@ pub fn point_on_side(x: i32, y: i32, node: &Node) -> usize
         return 0;
     }
     1
+}
+
+/// R_RenderBSPNode's visiting order at one node (RL-T032): (front, back, side), where side is R_PointOnSide of the
+/// viewpoint, front is the child on the viewer's side and back the other one.
+#[total]
+pub fn front_back(x: i32, y: i32, node: &Node) -> (usize, usize, usize)
+    ensures order {
+        (result.2 < 2) × (get_elem? node.now.children result.2 ≡ Some result.0)
+          × (get_elem? node.now.children (1 - result.2) ≡ Some result.1)
+    }
+{
+    let side = point_on_side(x, y, node);
+    (node.children[side] as usize, node.children[1 - side] as usize, side)
 }
 
 /// R_PointInSubsector. A tree that does not reach a subsector in one step per node gives None.

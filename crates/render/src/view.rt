@@ -1047,7 +1047,9 @@ impl View {
         }
     }
 
-    /// R_RenderBSPNode.
+    /// R_RenderBSPNode, front to back (world::front_back). It descends into a child node only if that node comes
+    /// before its parent, as in every nodebuilder's output (RL-T026's NodeOk, true of all 36 freedoom1 maps), so the
+    /// walk ends on any input; C would loop forever on a cyclic tree.
     #[never_panics]
     fn render_bsp_node(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, bspnum: usize) {
         if bspnum & 32768 != 0 {
@@ -1058,12 +1060,14 @@ impl View {
             return;
         }
         let bsp = level.nodes[bspnum];
-        let side = world::point_on_side(self.viewx, self.viewy, &bsp);
-        self.render_bsp_node(bytes, wad, level, data, bsp.children[side] as usize);
+        let (front, back, side) = world::front_back(self.viewx, self.viewy, &bsp);
+        if front & 32768 != 0 || front < bspnum {
+            self.render_bsp_node(bytes, wad, level, data, front);
+        }
         let o = 1 - side;
         let b = [bsp.bbox[4 * o], bsp.bbox[4 * o + 1], bsp.bbox[4 * o + 2], bsp.bbox[4 * o + 3]];
-        if self.check_bbox(b) {
-            self.render_bsp_node(bytes, wad, level, data, bsp.children[o] as usize);
+        if self.check_bbox(b) && (back & 32768 != 0 || back < bspnum) {
+            self.render_bsp_node(bytes, wad, level, data, back);
         }
     }
 
