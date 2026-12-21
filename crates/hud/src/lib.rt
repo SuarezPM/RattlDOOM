@@ -1,0 +1,321 @@
+// The status bar (st_stuff.c, st_lib.c and V_DrawPatch of v_video.c, Chocolate Doom 3.1.1, GPL-2.0-or-later) for
+// a single-player game with screenblocks 10. C redraws only the widgets that changed, erasing each from a
+// background copy first; drawing the background and every widget each frame gives the same pixels.
+#![targets("x86_64-linux")]
+
+use render::lump_range;
+use wad::{Wad, check_num_for_name};
+
+const ST_Y: i32 = 168;
+
+/// What the bar shows of the player.
+#[derive(Clone, Copy, Drop)]
+pub struct Shown {
+    pub health: i32,
+    pub armor: i32,
+    pub ammo: [i32; 4],
+    pub maxammo: [i32; 4],
+    /// The ready weapon's ammo type, or 5 for none (the 1994 "largeammo" that is never drawn).
+    pub ready_ammo: usize,
+    pub weaponowned: [bool; 9],
+    pub cards: [bool; 6],
+    pub attackdown: bool,
+    pub damagecount: i32,
+    pub bonuscount: i32,
+    pub godmode: bool,
+}
+
+/// The face's state across tics (ST_updateFaceWidget's statics and st_* globals).
+#[derive(Clone, Copy, Drop)]
+pub struct Face {
+    pub index: i32,
+    pub count: i32,
+    pub priority: i32,
+    pub lastattackdown: i32,
+    pub painoldhealth: i32,
+    pub lastcalc: i32,
+    pub oldweaponsowned: [bool; 9],
+    /// A face this port does not compute (attacker turns, evil grin) was needed.
+    pub unsupported: bool,
+}
+
+#[total]
+pub fn new_face(weaponowned: [bool; 9]) -> Face {
+    Face { index: 0, count: 0, priority: 0, lastattackdown: -1, painoldhealth: -1, lastcalc: 0, oldweaponsowned: weaponowned, unsupported: false }
+}
+
+impl Face {
+    /// ST_calcPainOffset.
+    #[total]
+    fn pain_offset(&mut self, health: i32) -> i32 {
+        let h = if health > 100 { 100 } else if health < 0 { 0 } else { health };
+        if h != self.painoldhealth {
+            self.lastcalc = 8 * (((100 - h) * 5) / 101);
+            self.painoldhealth = h;
+        }
+        self.lastcalc
+    }
+
+    /// ST_updateFaceWidget, for one tic of ST_Ticker.
+    #[total]
+    pub fn update(&mut self, p: &Shown, randomnumber: i32) {
+        if self.priority < 10 && p.health == 0 {
+            self.priority = 9;
+            self.index = 41;
+            self.count = 1;
+        }
+        if self.priority < 9 && p.bonuscount != 0 {
+            let mut grin = false;
+            for i in 0..9 {
+                if self.oldweaponsowned[i] != p.weaponowned[i] {
+                    grin = true;
+                    self.oldweaponsowned[i] = p.weaponowned[i];
+                }
+            }
+            if grin {
+                self.priority = 8;
+                self.count = 70;
+                self.index = self.pain_offset(p.health) + 6;
+            }
+        }
+        if self.priority < 8 && p.damagecount != 0 {
+            // Damage faces need the attacker; no demo this port plays reaches them yet.
+            self.unsupported = true;
+        }
+        if self.priority < 6 {
+            if p.attackdown {
+                if self.lastattackdown == -1 {
+                    self.lastattackdown = 70;
+                } else {
+                    self.lastattackdown = self.lastattackdown.wrapping_sub(1);
+                    if self.lastattackdown == 0 {
+                        self.priority = 5;
+                        self.index = self.pain_offset(p.health) + 7;
+                        self.count = 1;
+                        self.lastattackdown = 1;
+                    }
+                }
+            } else {
+                self.lastattackdown = -1;
+            }
+        }
+        if self.priority < 5 && p.godmode {
+            self.priority = 4;
+            self.index = 40;
+            self.count = 1;
+        }
+        if self.count == 0 {
+            let r = if randomnumber >= 0 { randomnumber % 3 } else { 0 };
+            self.index = self.pain_offset(p.health) + r;
+            self.count = 17;
+            self.priority = 0;
+        }
+        self.count = self.count.wrapping_sub(1);
+    }
+}
+
+/// V_DrawPatch of the patch lump named `name` at (x, y), offsets applied, into a 320×200 screen.
+#[partial]
+fn draw_patch(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], x: i32, y: i32) {
+    let lump = match check_num_for_name(wad, name) {
+        Some(l) => l,
+        None => return,
+    };
+    let (pl, plen) = match lump_range(bytes, wad, lump) {
+        Some(r) => r,
+        None => return,
+    };
+    let w = render::view::rd16_pub(bytes, pl);
+    let x = x.wrapping_sub(render::view::rd16_pub(bytes, pl.wrapping_add(4)));
+    let y = y.wrapping_sub(render::view::rd16_pub(bytes, pl.wrapping_add(6)));
+    let mut col = 0;
+    while col < w {
+        let ofs = render::view::rd32_pub(bytes, pl.wrapping_add(8).wrapping_add((col as usize).wrapping_mul(4)));
+        if ofs < 0 {
+            return;
+        }
+        let mut post = pl.wrapping_add(ofs as usize);
+        let end = pl.wrapping_add(plen);
+        loop {
+            if post >= end || post >= bytes.len() {
+                break;
+            }
+            let topdelta = bytes[post] as i32;
+            if topdelta == 255 {
+                break;
+            }
+            let length = if post.wrapping_add(1) < bytes.len() { bytes[post.wrapping_add(1)] as i32 } else { 0 };
+            let mut k = 0;
+            while k < length {
+                let src = post.wrapping_add(3).wrapping_add(k as usize);
+                let dx = x.wrapping_add(col);
+                let dy = y.wrapping_add(topdelta).wrapping_add(k);
+                if src < bytes.len() && dx >= 0 && dx < 320 && dy >= 0 && dy < 200 {
+                    let d = (dy as usize).wrapping_mul(320).wrapping_add(dx as usize);
+                    if d < screen.len() {
+                        screen[d] = bytes[src];
+                    }
+                }
+                k = k.wrapping_add(1);
+            }
+            post = post.wrapping_add(length as usize).wrapping_add(4);
+        }
+        col = col.wrapping_add(1);
+    }
+}
+
+/// The width of the patch lump `name`.
+#[partial]
+fn patch_width(bytes: &[u8], wad: &Wad, name: &[u8]) -> i32 {
+    match check_num_for_name(wad, name) {
+        Some(l) => match lump_range(bytes, wad, l) {
+            Some((pl, _)) => render::view::rd16_pub(bytes, pl),
+            None => 0,
+        },
+        None => 0,
+    }
+}
+
+/// STlib_drawNum: right-aligned digits from `prefix`0..9 at (x, y) (the erase is the background, already drawn).
+#[partial]
+fn draw_num(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, prefix: &[u8], x: i32, y: i32, width: i32, num: i32) {
+    let mut name = [0u8; 8];
+    for k in 0..prefix.len() {
+        if k < 7 {
+            name[k] = prefix[k];
+        }
+    }
+    let at = if prefix.len() < 8 { prefix.len() } else { 7 };
+    name[at] = b'0';
+    let w = patch_width(bytes, wad, &name);
+    let mut numdigits = width;
+    let mut num = num;
+    let neg = num < 0;
+    if neg {
+        if numdigits == 2 && num < -9 {
+            num = -9;
+        } else if numdigits == 3 && num < -99 {
+            num = -99;
+        }
+        num = num.wrapping_neg();
+    }
+    if num == 1994 {
+        return;
+    }
+    let mut x = x;
+    if num == 0 {
+        draw_patch(screen, bytes, wad, &name, x.wrapping_sub(w), y);
+    }
+    while num != 0 && numdigits > 0 {
+        numdigits -= 1;
+        x = x.wrapping_sub(w);
+        name[at] = b'0' + (num % 10) as u8;
+        draw_patch(screen, bytes, wad, &name, x, y);
+        num /= 10;
+    }
+    if neg {
+        draw_patch(screen, bytes, wad, b"STTMINUS", x.wrapping_sub(8), y);
+    }
+}
+
+#[total]
+fn put(n: &mut [u8; 8], s: &[u8]) {
+    for k in 0..s.len() {
+        if k < 8 {
+            n[k] = s[k];
+        }
+    }
+}
+
+/// The face patch names in faces[] order (ST_loadGraphics).
+#[partial]
+fn face_name(index: i32) -> [u8; 8] {
+    let mut n = [0u8; 8];
+    if index == 40 {
+        put(&mut n, b"STFGOD0");
+        return n;
+    }
+    if index >= 41 {
+        put(&mut n, b"STFDEAD0");
+        return n;
+    }
+    let i = if index >= 0 { index / 8 } else { 0 };
+    let j = if index >= 0 { index % 8 } else { 0 };
+    let pain = b'0' + (i as u8);
+    if j < 3 {
+        put(&mut n, b"STFST");
+        n[5] = pain;
+        n[6] = b'0' + (j as u8);
+    } else if j == 3 {
+        put(&mut n, b"STFTR");
+        n[5] = pain;
+        n[6] = b'0';
+    } else if j == 4 {
+        put(&mut n, b"STFTL");
+        n[5] = pain;
+        n[6] = b'0';
+    } else if j == 5 {
+        put(&mut n, b"STFOUCH");
+        n[7] = pain;
+    } else if j == 6 {
+        put(&mut n, b"STFEVL");
+        n[6] = pain;
+    } else {
+        put(&mut n, b"STFKILL");
+        n[7] = pain;
+    }
+    n
+}
+
+/// ST_Drawer for the full bar: background (STBAR, or STMBARR at the arms if there is no STBAR), then the widgets
+/// in ST_drawWidgets' order.
+#[partial]
+pub fn draw(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, p: &Shown, face: &Face) {
+    if check_num_for_name(wad, b"STBAR").is_some() {
+        draw_patch(screen, bytes, wad, b"STBAR", 0, ST_Y);
+    }
+    draw_num(screen, bytes, wad, b"STTNUM", 44, 171, 3, if p.ready_ammo < 4 { p.ammo[p.ready_ammo] } else { 1994 });
+    let ammo_y = [173, 179, 191, 185];
+    for i in 0..4 {
+        draw_num(screen, bytes, wad, b"STYSNUM", 288, ammo_y[i], 3, p.ammo[i]);
+        draw_num(screen, bytes, wad, b"STYSNUM", 314, ammo_y[i], 3, p.maxammo[i]);
+    }
+    draw_patch(screen, bytes, wad, b"STTPRCNT", 90, 171);
+    draw_num(screen, bytes, wad, b"STTNUM", 90, 171, 3, p.health);
+    draw_patch(screen, bytes, wad, b"STTPRCNT", 221, 171);
+    draw_num(screen, bytes, wad, b"STTNUM", 221, 171, 3, p.armor);
+    draw_patch(screen, bytes, wad, b"STARMS", 104, 168);
+    for i in 0..6 {
+        let x = 111 + ((i % 3) as i32) * 12;
+        let y = 172 + ((i / 3) as i32) * 10;
+        let mut name = [0u8; 8];
+        if p.weaponowned[i + 1] {
+            let s = b"STYSNUM";
+            for k in 0..7 {
+                name[k] = s[k];
+            }
+            name[7] = b'2' + (i as u8);
+        } else {
+            let s = b"STGNUM";
+            for k in 0..6 {
+                name[k] = s[k];
+            }
+            name[6] = b'2' + (i as u8);
+        }
+        draw_patch(screen, bytes, wad, &name, x, y);
+    }
+    draw_patch(screen, bytes, wad, &face_name(face.index), 143, 168);
+    let key_y = [171, 181, 191];
+    for i in 0..3 {
+        let mut k: i32 = if p.cards[i] { i as i32 } else { -1 };
+        if p.cards[i + 3] {
+            k = (i + 3) as i32;
+        }
+        if k >= 0 {
+            let mut name = *b"STKEYS00";
+            name[6] = b'0' + (k as u8);
+            name[7] = 0;
+            draw_patch(screen, bytes, wad, &name, 239, key_y[i]);
+        }
+    }
+}

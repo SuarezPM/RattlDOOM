@@ -159,6 +159,7 @@ pub struct Game {
     pub intercepts: Vec<Intercept>,
     pub skyflatnum: i32,
     pub extralight: i32,
+    pub st_randomnumber: i32,
     /// P_SlideMove's slidemo, bestslidefrac and bestslideline.
     pub slide_mo: usize,
     pub slide_best: i32,
@@ -3209,7 +3210,8 @@ impl Game {
         self.player_think();
         self.run_thinkers();
         self.leveltime = self.leveltime.wrapping_add(1);
-        self.world.rng.m_random();
+        // ST_Ticker: st_randomnumber = M_Random(); the face (crates/hud) reads it.
+        self.st_randomnumber = self.world.rng.m_random() as i32;
     }
 }
 
@@ -3298,6 +3300,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         intercepts: Vec::new(),
         skyflatnum: skyflatnum,
         extralight: 0,
+        st_randomnumber: 0,
         slide_mo: 0,
         slide_best: 0,
         slide_line: 0,

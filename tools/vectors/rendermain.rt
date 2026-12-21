@@ -31,6 +31,25 @@ fn text(out: &mut Vec<u8>, s: &[u8]) {
     for b in s { out.push(*b); }
 }
 
+fn shown(g: &play::Game) -> hud::Shown {
+    let p = &g.player;
+    let w = p.readyweapon;
+    let ready = if w == 0 || w == 7 { 5 } else if w == 2 || w == 8 { 1 } else if w == 4 { 3 } else if w == 5 || w == 6 { 2 } else { 0 };
+    hud::Shown {
+        health: p.health,
+        armor: 0,
+        ammo: p.ammo,
+        maxammo: p.maxammo,
+        ready_ammo: ready,
+        weaponowned: p.weaponowned,
+        cards: [false; 6],
+        attackdown: p.attackdown,
+        damagecount: p.damagecount,
+        bonuscount: p.bonuscount,
+        godmode: p.cheats & 2 != 0,
+    }
+}
+
 fn word(input: &Vec<u8>, at: usize) -> usize {
     u32::from_le_bytes([input[at], input[at + 1], input[at + 2], input[at + 3]]) as usize
 }
@@ -92,6 +111,7 @@ fn main() -> u8 {
         None => return 3,
     };
     let mut view = render::view::new(&data, d.game.skyflatnum, sky);
+    let mut face = hud::new_face(d.game.player.weaponowned);
     let mut out = Vec::new();
     loop {
         match d.step() {
@@ -106,10 +126,12 @@ fn main() -> u8 {
                 let sec = g.level.subsectors[p.subsector].sector;
                 let light = if sec >= 0 { g.level.sectors[sec as usize].lightlevel as i32 } else { 0 };
                 view.render(bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
+                let shown = shown(&d.game);
+                hud::draw(&mut view.screen, bytes, &wad, &shown, &face);
                 let base = ((i - 1) as usize) * 64000;
                 let mut diff = 0;
                 let mut q = 0;
-                while q < 320 * 168 {
+                while q < 320 * 200 {
                     if base + q < vbuf.len() && view.screen[q] != vbuf[base + q] {
                         diff += 1;
                     }
@@ -133,7 +155,10 @@ fn main() -> u8 {
                 }
             }
             Step::Ended(_) => break,
-            Step::Tic(_) => {}
+            Step::Tic(_) => {
+                let shown = shown(&d.game);
+                face.update(&shown, d.game.st_randomnumber);
+            }
         }
     }
     let _ = std::io::write(1, &out);
