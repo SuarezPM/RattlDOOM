@@ -1,0 +1,171 @@
+// RL-T013 driver (unproved test harness, no claims). stdin: u32 LE length, the WAD bytes, then the map name.
+// stdout: the map-array part of oracle/setup.json, same keys and fingerprints (FNV-1a 64 over little-endian int32s).
+#![targets("x86_64-linux")]
+
+use level::Level;
+
+fn number(out: &mut Vec<u8>, value: i64) {
+    if value < 0 {
+        out.push(b'-');
+    }
+    let mut v: u64 = if value < 0 { (0 - (value + 1)) as u64 + 1 } else { value as u64 };
+    let mut digits = [0u8; 20];
+    let mut n = 0;
+    loop {
+        digits[n] = b'0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    while n > 0 {
+        n -= 1;
+        out.push(digits[n]);
+    }
+}
+
+const BASIS: u64 = 0xcbf29ce484222325;
+
+fn h(acc: u64, v: i32) -> u64 {
+    let u = v as u32;
+    let mut a = acc;
+    let mut k = 0;
+    while k < 4 {
+        a = (a ^ (((u >> (8 * k)) & 255) as u64)).wrapping_mul(0x100000001b3);
+        k += 1;
+    }
+    a
+}
+
+fn hex(out: &mut Vec<u8>, v: u64) {
+    let digits = b"0123456789abcdef";
+    let mut k = 16;
+    while k > 0 {
+        k -= 1;
+        out.push(digits[((v >> (4 * k)) & 15) as usize]);
+    }
+}
+
+fn text(out: &mut Vec<u8>, s: &[u8]) {
+    for b in s { out.push(*b); }
+}
+
+fn pair(out: &mut Vec<u8>, key: &[u8], n: usize, acc: u64) {
+    text(out, b",\"");
+    text(out, key);
+    text(out, b"\":[");
+    number(out, n as i64);
+    text(out, b",\"");
+    hex(out, acc);
+    text(out, b"\"]");
+}
+
+fn report(l: &Level, out: &mut Vec<u8>) {
+    text(out, b"{\"k\":\"setup\",\"totallines\":");
+    number(out, l.totallines as i64);
+    let mut a = BASIS;
+    for v in &l.vertexes { a = h(a, v.x); a = h(a, v.y); }
+    pair(out, b"vertexes", l.vertexes.len(), a);
+    a = BASIS;
+    for s in &l.sectors {
+        a = h(a, s.floorheight); a = h(a, s.ceilingheight); a = h(a, s.floorpic as i32); a = h(a, s.ceilingpic as i32);
+        a = h(a, s.lightlevel as i32); a = h(a, s.special as i32); a = h(a, s.tag as i32); a = h(a, s.linecount);
+        a = h(a, s.soundorg_x); a = h(a, s.soundorg_y);
+        let mut j = 0;
+        while j < 4 { a = h(a, s.blockbox[j]); j += 1; }
+        let mut j = 0;
+        while j < s.linecount as usize { a = h(a, l.sector_lines[s.first_line + j] as i32); j += 1; }
+    }
+    pair(out, b"sectors", l.sectors.len(), a);
+    a = BASIS;
+    for s in &l.sides {
+        a = h(a, s.textureoffset); a = h(a, s.rowoffset); a = h(a, s.toptexture as i32); a = h(a, s.bottomtexture as i32);
+        a = h(a, s.midtexture as i32); a = h(a, s.sector);
+    }
+    pair(out, b"sides", l.sides.len(), a);
+    a = BASIS;
+    for li in &l.lines {
+        a = h(a, li.v1 as i32); a = h(a, li.v2 as i32); a = h(a, li.dx); a = h(a, li.dy); a = h(a, li.flags as i32);
+        a = h(a, li.special as i32); a = h(a, li.tag as i32); a = h(a, li.sidenum[0] as i32); a = h(a, li.sidenum[1] as i32);
+        let mut j = 0;
+        while j < 4 { a = h(a, li.bbox[j]); j += 1; }
+        a = h(a, li.slopetype); a = h(a, li.frontsector); a = h(a, li.backsector);
+    }
+    pair(out, b"lines", l.lines.len(), a);
+    a = BASIS;
+    for s in &l.subsectors { a = h(a, s.numlines as i32); a = h(a, s.firstline as i32); a = h(a, s.sector); }
+    pair(out, b"subsectors", l.subsectors.len(), a);
+    a = BASIS;
+    for n in &l.nodes {
+        a = h(a, n.x); a = h(a, n.y); a = h(a, n.dx); a = h(a, n.dy); a = h(a, n.children[0] as i32); a = h(a, n.children[1] as i32);
+        let mut j = 0;
+        while j < 8 { a = h(a, n.bbox[j]); j += 1; }
+    }
+    pair(out, b"nodes", l.nodes.len(), a);
+    a = BASIS;
+    for s in &l.segs {
+        a = h(a, s.v1 as i32); a = h(a, s.v2 as i32); a = h(a, s.angle); a = h(a, s.offset); a = h(a, s.sidedef as i32);
+        a = h(a, s.linedef as i32); a = h(a, s.frontsector); a = h(a, s.backsector);
+    }
+    pair(out, b"segs", l.segs.len(), a);
+    a = BASIS;
+    for v in &l.blockmaplump { a = h(a, *v as i32); }
+    pair(out, b"blockmap", l.blockmaplump.len(), a);
+    out.pop();
+    for v in [l.bmaporgx, l.bmaporgy, l.bmapwidth, l.bmapheight] { out.push(b','); number(out, v as i64); }
+    out.push(b']');
+    let minlength = (l.sectors.len() * l.sectors.len() + 7) / 8;
+    a = BASIS;
+    let mut j = 0;
+    while j < minlength {
+        a = (a ^ (l.rejectmatrix[j] as u64)).wrapping_mul(0x100000001b3);
+        j += 1;
+    }
+    pair(out, b"reject", minlength, a);
+    text(out, b"}\n");
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    let mut chunk = [0u8; 65536];
+    loop {
+        match std::io::read(0, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut k = 0;
+                while k < n {
+                    input.push(chunk[k]);
+                    k += 1;
+                }
+            }
+            Err(_) => return 1,
+        }
+    }
+    let len = u32::from_le_bytes([input[0], input[1], input[2], input[3]]) as usize;
+    let bytes = &input[4..4 + len];
+    let wad = match wad::parse(bytes) {
+        Some(w) => w,
+        None => return 2,
+    };
+    let mut name = Vec::new();
+    let mut k = 4 + len;
+    while k < input.len() && input[k] != b'\n' {
+        name.push(input[k]);
+        k += 1;
+    }
+    let map = match wad::check_num_for_name(&wad, &name) {
+        Some(i) => i,
+        None => return 3,
+    };
+    let l = match level::load(bytes, &wad, map) {
+        Some(l) => l,
+        None => return 4,
+    };
+    let mut out = Vec::new();
+    report(&l, &mut out);
+    match std::io::write(1, &out) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

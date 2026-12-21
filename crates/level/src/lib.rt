@@ -1,0 +1,794 @@
+// P_SetupLevel's map loading (p_setup.c, r_data.c and m_bbox.c of Chocolate Doom 3.1.1, GPL-2.0-or-later).
+// Pointers become indices (RL-D4): a sector reference is its index, NONE for NULL, NULL_ADDRESS for the sector
+// that P_LoadSegs reads at address 0. Input that C would reject with I_Error, or read out of bounds, gives None.
+// Fixed-point sums that C could overflow wrap, as on x86 (RL-UB-0007).
+#![targets("x86_64-linux")]
+
+use fixed::fixed_div;
+use wad::{Wad, check_num_for_name, same_name};
+
+pub const NONE: i32 = -1;
+pub const NULL_ADDRESS: i32 = -2;
+
+pub const BOXTOP: usize = 0;
+pub const BOXBOTTOM: usize = 1;
+pub const BOXLEFT: usize = 2;
+pub const BOXRIGHT: usize = 3;
+
+/// MAXRADIUS and MAPBLOCKSHIFT of p_local.h.
+const MAXRADIUS: i32 = 2097152;
+const MAPBLOCKSHIFT: u32 = 23;
+
+// The lumps after the map marker (doomdata.h).
+pub const ML_THINGS: usize = 1;
+pub const ML_LINEDEFS: usize = 2;
+pub const ML_SIDEDEFS: usize = 3;
+pub const ML_VERTEXES: usize = 4;
+pub const ML_SEGS: usize = 5;
+pub const ML_SSECTORS: usize = 6;
+pub const ML_NODES: usize = 7;
+pub const ML_SECTORS: usize = 8;
+pub const ML_REJECT: usize = 9;
+pub const ML_BLOCKMAP: usize = 10;
+
+#[derive(Clone, Copy, Drop)]
+pub struct Vertex {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Sector {
+    pub floorheight: i32,
+    pub ceilingheight: i32,
+    pub floorpic: i16,
+    pub ceilingpic: i16,
+    pub lightlevel: i16,
+    pub special: i16,
+    pub tag: i16,
+    /// Its lines are `sector_lines[first_line .. first_line + linecount]`, as C's `lines` into one linebuffer.
+    pub linecount: i32,
+    pub first_line: usize,
+    pub soundorg_x: i32,
+    pub soundorg_y: i32,
+    pub blockbox: [i32; 4],
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Side {
+    pub textureoffset: i32,
+    pub rowoffset: i32,
+    pub toptexture: i16,
+    pub bottomtexture: i16,
+    pub midtexture: i16,
+    pub sector: i32,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Line {
+    pub v1: usize,
+    pub v2: usize,
+    pub dx: i32,
+    pub dy: i32,
+    pub flags: i16,
+    pub special: i16,
+    pub tag: i16,
+    pub sidenum: [i16; 2],
+    pub bbox: [i32; 4],
+    /// slopetype_t: ST_HORIZONTAL 0, ST_VERTICAL 1, ST_POSITIVE 2, ST_NEGATIVE 3.
+    pub slopetype: i32,
+    pub frontsector: i32,
+    pub backsector: i32,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Subsector {
+    pub numlines: i16,
+    pub firstline: i16,
+    pub sector: i32,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Node {
+    pub x: i32,
+    pub y: i32,
+    pub dx: i32,
+    pub dy: i32,
+    pub bbox: [i32; 8],
+    pub children: [u16; 2],
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Seg {
+    pub v1: usize,
+    pub v2: usize,
+    pub angle: i32,
+    pub offset: i32,
+    pub sidedef: usize,
+    pub linedef: usize,
+    pub frontsector: i32,
+    pub backsector: i32,
+}
+
+#[derive(Drop)]
+pub struct Level {
+    pub vertexes: Vec<Vertex>,
+    pub sectors: Vec<Sector>,
+    pub sides: Vec<Side>,
+    pub lines: Vec<Line>,
+    pub subsectors: Vec<Subsector>,
+    pub nodes: Vec<Node>,
+    pub segs: Vec<Seg>,
+    pub sector_lines: Vec<usize>,
+    pub totallines: i32,
+    /// blockmaplump, header included: blockmap = blockmaplump + 4.
+    pub blockmaplump: Vec<i16>,
+    pub bmaporgx: i32,
+    pub bmaporgy: i32,
+    pub bmapwidth: i32,
+    pub bmapheight: i32,
+    pub rejectmatrix: Vec<u8>,
+}
+
+/// The bytes of lump `i`, if its position and size lie inside the file.
+#[total]
+pub fn lump_bytes(bytes: &[u8], wad: &Wad, i: usize) -> Option<Vec<u8>> {
+    if i >= wad.lumps.len() {
+        return None;
+    }
+    let lump = wad.lumps[i];
+    if lump.position < 0 || lump.size < 0 {
+        return None;
+    }
+    let at = lump.position as usize;
+    let size = lump.size as usize;
+    if at > bytes.len() || bytes.len() - at < size {
+        return None;
+    }
+    let mut out = Vec::new();
+    for k in 0..size {
+        out.push(bytes[at + k]);
+    }
+    Some(out)
+}
+
+/// SHORT() of the two bytes at `at`; 0 past the end, which the loaders never read.
+#[total]
+fn short(d: &Vec<u8>, at: usize) -> i16 {
+    if at < d.len() && d.len() - at >= 2 { i16::from_le_bytes([d[at], d[at + 1]]) } else { 0 }
+}
+
+/// The two bytes at `at` as an unsigned short; 0 past the end.
+#[total]
+fn ushort(d: &Vec<u8>, at: usize) -> u16 {
+    if at < d.len() && d.len() - at >= 2 { u16::from_le_bytes([d[at], d[at + 1]]) } else { 0 }
+}
+
+/// `SHORT(x) << FRACBITS`, which C computes on an int: the same value as x * 65536 (RL-UB-0005).
+#[total]
+fn frac(x: i16) -> i32 {
+    (x as i32) * 65536
+}
+
+/// The 8 name bytes at `at`, NUL past the end.
+#[total]
+fn name_at(d: &Vec<u8>, at: usize) -> [u8; 8] {
+    let mut name = [0u8; 8];
+    for k in 0..8 {
+        if at < d.len() && k < d.len() - at {
+            name[k] = d[at + k];
+        }
+    }
+    name
+}
+
+/// R_FlatNumForName: W_CheckNumForName(name) - firstflat.
+#[total]
+fn flat_num(wad: &Wad, firstflat: usize, name: &[u8; 8]) -> Option<i16> {
+    match check_num_for_name(wad, name) {
+        Some(i) => {
+            if i >= firstflat {
+                let n = i - firstflat;
+                if n > 32767 { None } else { Some(n as i16) }
+            } else {
+                let n = firstflat - i;
+                if n > 32768 { None } else { Some((0 - (n as i32)) as i16) }
+            }
+        }
+        None => None,
+    }
+}
+
+/// R_InitTextures' names, TEXTURE1 then TEXTURE2: `maptex[0]` is the count, `maptex[1 + i]` the offset of texture i,
+/// whose first 8 bytes are its name.
+#[total]
+pub fn texture_names(bytes: &[u8], wad: &Wad) -> Option<Vec<[u8; 8]>> {
+    let mut names = Vec::new();
+    for which in 0..2 {
+        let lump = if which == 0 { check_num_for_name(wad, b"TEXTURE1") } else { check_num_for_name(wad, b"TEXTURE2") };
+        let i = match lump {
+            Some(i) => i,
+            None => {
+                if which == 0 {
+                    return None;
+                }
+                continue;
+            }
+        };
+        let d = match lump_bytes(bytes, wad, i) {
+            Some(d) => d,
+            None => return None,
+        };
+        if d.len() < 4 {
+            return None;
+        }
+        let count = u32::from_le_bytes([d[0], d[1], d[2], d[3]]) as usize;
+        if count > (d.len() - 4) / 4 {
+            return None;
+        }
+        for t in 0..count {
+            let at = 4 + 4 * t;
+            let off = u32::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]) as usize;
+            if off > d.len() || d.len() - off < 8 {
+                return None;
+            }
+            names.push(name_at(&d, off));
+        }
+    }
+    Some(names)
+}
+
+/// R_TextureNumForName: "-" is 0, otherwise the first texture of that name (strncasecmp over 8 bytes).
+#[total]
+fn texture_num(names: &Vec<[u8; 8]>, name: &[u8; 8]) -> Option<i16> {
+    if name[0] == b'-' {
+        return Some(0);
+    }
+    for i in 0..names.len() {
+        if i > 32767 {
+            return None;
+        }
+        if same_name(&names[i], name) {
+            return Some(i as i16);
+        }
+    }
+    None
+}
+
+#[total]
+fn load_vertexes(d: &Vec<u8>) -> Vec<Vertex> {
+    let mut out = Vec::new();
+    let n = d.len() / 4;
+    for i in 0..n {
+        out.push(Vertex { x: frac(short(d, 4 * i)), y: frac(short(d, 4 * i + 2)) });
+    }
+    out
+}
+
+#[total]
+fn load_sectors(d: &Vec<u8>, wad: &Wad, firstflat: usize) -> Option<Vec<Sector>> {
+    let mut out = Vec::new();
+    let n = d.len() / 26;
+    for i in 0..n {
+        let at = 26 * i;
+        let floorpic = match flat_num(wad, firstflat, &name_at(d, at + 4)) {
+            Some(f) => f,
+            None => return None,
+        };
+        let ceilingpic = match flat_num(wad, firstflat, &name_at(d, at + 12)) {
+            Some(f) => f,
+            None => return None,
+        };
+        out.push(Sector {
+            floorheight: frac(short(d, at)),
+            ceilingheight: frac(short(d, at + 2)),
+            floorpic,
+            ceilingpic,
+            lightlevel: short(d, at + 20),
+            special: short(d, at + 22),
+            tag: short(d, at + 24),
+            linecount: 0,
+            first_line: 0,
+            soundorg_x: 0,
+            soundorg_y: 0,
+            blockbox: [0; 4],
+        });
+    }
+    Some(out)
+}
+
+#[total]
+fn load_sides(d: &Vec<u8>, names: &Vec<[u8; 8]>, numsectors: usize) -> Option<Vec<Side>> {
+    let mut out = Vec::new();
+    let n = d.len() / 30;
+    for i in 0..n {
+        let at = 30 * i;
+        let toptexture = match texture_num(names, &name_at(d, at + 4)) {
+            Some(t) => t,
+            None => return None,
+        };
+        let bottomtexture = match texture_num(names, &name_at(d, at + 12)) {
+            Some(t) => t,
+            None => return None,
+        };
+        let midtexture = match texture_num(names, &name_at(d, at + 20)) {
+            Some(t) => t,
+            None => return None,
+        };
+        let sector = short(d, at + 28);
+        if sector < 0 || sector as usize >= numsectors {
+            return None;
+        }
+        out.push(Side {
+            textureoffset: frac(short(d, at)),
+            rowoffset: frac(short(d, at + 2)),
+            toptexture,
+            bottomtexture,
+            midtexture,
+            sector: sector as i32,
+        });
+    }
+    Some(out)
+}
+
+/// The sector of side `s`, for `sides[s].sector`: C reads past the array for a bad index, so None.
+#[total]
+fn side_sector(sides: &Vec<Side>, s: i16) -> Option<i32> {
+    if s < 0 || s as usize >= sides.len() { None } else { Some(sides[s as usize].sector) }
+}
+
+#[total]
+fn load_lines(d: &Vec<u8>, vertexes: &Vec<Vertex>, sides: &Vec<Side>) -> Option<Vec<Line>> {
+    let mut out = Vec::new();
+    let n = d.len() / 14;
+    for i in 0..n {
+        let at = 14 * i;
+        let i1 = short(d, at);
+        let i2 = short(d, at + 2);
+        if i1 < 0 || i1 as usize >= vertexes.len() || i2 < 0 || i2 as usize >= vertexes.len() {
+            return None;
+        }
+        let v1 = vertexes[i1 as usize];
+        let v2 = vertexes[i2 as usize];
+        let dx = v2.x.wrapping_sub(v1.x);
+        let dy = v2.y.wrapping_sub(v1.y);
+        let slopetype = if dx == 0 {
+            1
+        } else if dy == 0 {
+            0
+        } else if fixed_div(dy, dx) > 0 {
+            2
+        } else {
+            3
+        };
+        let mut bbox = [0i32; 4];
+        if v1.x < v2.x {
+            bbox[BOXLEFT] = v1.x;
+            bbox[BOXRIGHT] = v2.x;
+        } else {
+            bbox[BOXLEFT] = v2.x;
+            bbox[BOXRIGHT] = v1.x;
+        }
+        if v1.y < v2.y {
+            bbox[BOXBOTTOM] = v1.y;
+            bbox[BOXTOP] = v2.y;
+        } else {
+            bbox[BOXBOTTOM] = v2.y;
+            bbox[BOXTOP] = v1.y;
+        }
+        let s0 = short(d, at + 10);
+        let s1 = short(d, at + 12);
+        let frontsector = if s0 != -1 {
+            match side_sector(sides, s0) {
+                Some(s) => s,
+                None => return None,
+            }
+        } else {
+            NONE
+        };
+        let backsector = if s1 != -1 {
+            match side_sector(sides, s1) {
+                Some(s) => s,
+                None => return None,
+            }
+        } else {
+            NONE
+        };
+        out.push(Line {
+            v1: i1 as usize,
+            v2: i2 as usize,
+            dx,
+            dy,
+            flags: short(d, at + 4),
+            special: short(d, at + 6),
+            tag: short(d, at + 8),
+            sidenum: [s0, s1],
+            bbox,
+            slopetype,
+            frontsector,
+            backsector,
+        });
+    }
+    Some(out)
+}
+
+#[total]
+fn load_subsectors(d: &Vec<u8>) -> Vec<Subsector> {
+    let mut out = Vec::new();
+    let n = d.len() / 4;
+    for i in 0..n {
+        out.push(Subsector { numlines: short(d, 4 * i), firstline: short(d, 4 * i + 2), sector: NONE });
+    }
+    out
+}
+
+#[total]
+fn load_nodes(d: &Vec<u8>) -> Vec<Node> {
+    let mut out = Vec::new();
+    let n = d.len() / 28;
+    for i in 0..n {
+        let at = 28 * i;
+        let mut bbox = [0i32; 8];
+        for k in 0..8 {
+            bbox[k] = frac(short(d, at + 8 + 2 * k));
+        }
+        out.push(Node {
+            x: frac(short(d, at)),
+            y: frac(short(d, at + 2)),
+            dx: frac(short(d, at + 4)),
+            dy: frac(short(d, at + 6)),
+            bbox,
+            children: [ushort(d, at + 24), ushort(d, at + 26)],
+        });
+    }
+    out
+}
+
+/// ML_TWOSIDED of doomdata.h.
+const ML_TWOSIDED: i16 = 4;
+
+#[total]
+fn load_segs(d: &Vec<u8>, vertexes: &Vec<Vertex>, lines: &Vec<Line>, sides: &Vec<Side>) -> Option<Vec<Seg>> {
+    let mut out = Vec::new();
+    let n = d.len() / 12;
+    for i in 0..n {
+        let at = 12 * i;
+        let i1 = short(d, at);
+        let i2 = short(d, at + 2);
+        if i1 < 0 || i1 as usize >= vertexes.len() || i2 < 0 || i2 as usize >= vertexes.len() {
+            return None;
+        }
+        let linedef = short(d, at + 6);
+        if linedef < 0 || linedef as usize >= lines.len() {
+            return None;
+        }
+        let ldef = lines[linedef as usize];
+        let side = short(d, at + 8);
+        if side < 0 || side > 1 {
+            return None;
+        }
+        let own = ldef.sidenum[side as usize];
+        // C tests `(unsigned) sidenum >= (unsigned) numsides` and stops with I_Error.
+        if own < 0 || own as usize >= sides.len() {
+            return None;
+        }
+        let frontsector = sides[own as usize].sector;
+        let backsector = if ldef.flags & ML_TWOSIDED != 0 {
+            let other = ldef.sidenum[(1 - side) as usize];
+            if other < 0 || other as usize >= sides.len() { NULL_ADDRESS } else { sides[other as usize].sector }
+        } else {
+            NONE
+        };
+        out.push(Seg {
+            v1: i1 as usize,
+            v2: i2 as usize,
+            angle: frac(short(d, at + 4)),
+            offset: frac(short(d, at + 10)),
+            sidedef: own as usize,
+            linedef: linedef as usize,
+            frontsector,
+            backsector,
+        });
+    }
+    Some(out)
+}
+
+/// M_AddToBox, with vanilla's `else if`: a coordinate that lowers the left side never raises the right.
+#[total]
+fn add_to_box(bbox: &mut [i32; 4], x: i32, y: i32) {
+    if x < bbox[BOXLEFT] {
+        bbox[BOXLEFT] = x;
+    } else if x > bbox[BOXRIGHT] {
+        bbox[BOXRIGHT] = x;
+    }
+    if y < bbox[BOXBOTTOM] {
+        bbox[BOXBOTTOM] = y;
+    } else if y > bbox[BOXTOP] {
+        bbox[BOXTOP] = y;
+    }
+}
+
+/// `a + b` of two fixed values halved as C does: the sum wraps (RL-UB-0007) and `/ 2` truncates toward zero.
+#[total]
+fn mid(a: i32, b: i32) -> i32 {
+    a.wrapping_add(b) / 2
+}
+
+#[total]
+fn vertex(v: &Vec<Vertex>, i: usize) -> Option<Vertex> {
+    if i < v.len() { Some(v[i]) } else { None }
+}
+
+#[total]
+fn line(v: &Vec<Line>, i: usize) -> Option<Line> {
+    if i < v.len() { Some(v[i]) } else { None }
+}
+
+#[total]
+fn index(v: &Vec<usize>, i: usize) -> Option<usize> {
+    if i < v.len() { Some(v[i]) } else { None }
+}
+
+/// P_GroupLines' first loop: a subsector's sector is the one of its first seg's side.
+#[total]
+fn subsector_sectors(subsectors: &Vec<Subsector>, segs: &Vec<Seg>, sides: &Vec<Side>) -> Option<Vec<Subsector>> {
+    let mut out = Vec::new();
+    for i in 0..subsectors.len() {
+        let ss = subsectors[i];
+        let first = ss.firstline;
+        if first < 0 || first as usize >= segs.len() {
+            return None;
+        }
+        let side = segs[first as usize].sidedef;
+        if side >= sides.len() {
+            return None;
+        }
+        out.push(Subsector { numlines: ss.numlines, firstline: ss.firstline, sector: sides[side].sector });
+    }
+    Some(out)
+}
+
+/// A sector's lines, in line order: those it fronts, and those it backs unless it also fronts them. This is the
+/// order in which P_GroupLines fills each sector's part of the line buffer.
+#[total]
+fn lines_of(lines: &Vec<Line>, s: i32, out: &mut Vec<usize>)
+    ensures { length out.old ≤ length out.new }
+{
+    for i in 0..lines.len() {
+        let l = lines[i];
+        if l.frontsector == s || (l.backsector == s && l.backsector != l.frontsector) {
+            out.push(i);
+        }
+    }
+}
+
+/// The rest of P_GroupLines: line lists, sound origins and block boxes.
+#[total]
+fn group_sectors(level: &Level) -> Option<(Vec<Sector>, Vec<usize>)> {
+    if level.sectors.len() > 32767 {
+        return None;
+    }
+    // C counts `li->frontsector->linecount++` before anything else, so a line without a front side stops it.
+    for i in 0..level.lines.len() {
+        let l = level.lines[i];
+        if l.frontsector < 0 {
+            return None;
+        }
+    }
+    let mut sectors = Vec::new();
+    let mut all = Vec::new();
+    for s in 0..level.sectors.len() {
+        let mut sector = level.sectors[s];
+        let first = all.len();
+        lines_of(&level.lines, s as i32, &mut all);
+        let count = all.len() - first;
+        if count > 2147483647 {
+            return None;
+        }
+        sector.first_line = first;
+        sector.linecount = count as i32;
+        let mut bbox = [i32::MIN, i32::MAX, i32::MAX, i32::MIN];
+        for j in first..all.len() {
+            let li = match index(&all, j) {
+                Some(li) => li,
+                None => return None,
+            };
+            let l = match line(&level.lines, li) {
+                Some(l) => l,
+                None => return None,
+            };
+            let v1 = match vertex(&level.vertexes, l.v1) {
+                Some(v) => v,
+                None => return None,
+            };
+            let v2 = match vertex(&level.vertexes, l.v2) {
+                Some(v) => v,
+                None => return None,
+            };
+            add_to_box(&mut bbox, v1.x, v1.y);
+            add_to_box(&mut bbox, v2.x, v2.y);
+        }
+        sector.soundorg_x = mid(bbox[BOXRIGHT], bbox[BOXLEFT]);
+        sector.soundorg_y = mid(bbox[BOXTOP], bbox[BOXBOTTOM]);
+        let w = level.bmapwidth;
+        let h = level.bmapheight;
+        let top = bbox[BOXTOP].wrapping_sub(level.bmaporgy).wrapping_add(MAXRADIUS) >> MAPBLOCKSHIFT;
+        let bottom = bbox[BOXBOTTOM].wrapping_sub(level.bmaporgy).wrapping_sub(MAXRADIUS) >> MAPBLOCKSHIFT;
+        let right = bbox[BOXRIGHT].wrapping_sub(level.bmaporgx).wrapping_add(MAXRADIUS) >> MAPBLOCKSHIFT;
+        let left = bbox[BOXLEFT].wrapping_sub(level.bmaporgx).wrapping_sub(MAXRADIUS) >> MAPBLOCKSHIFT;
+        sector.blockbox = [
+            if top >= h { h.wrapping_sub(1) } else { top },
+            if bottom < 0 { 0 } else { bottom },
+            if left < 0 { 0 } else { left },
+            if right >= w { w.wrapping_sub(1) } else { right },
+        ];
+        sectors.push(sector);
+    }
+    Some((sectors, all))
+}
+
+/// P_GroupLines.
+#[total]
+fn group_lines(level: &mut Level) -> bool {
+    let subsectors = match subsector_sectors(&level.subsectors, &level.segs, &level.sides) {
+        Some(s) => s,
+        None => return false,
+    };
+    let (sectors, all) = match group_sectors(level) {
+        Some(g) => g,
+        None => return false,
+    };
+    if all.len() > 2147483647 {
+        return false;
+    }
+    level.totallines = all.len() as i32;
+    level.subsectors = subsectors;
+    level.sectors = sectors;
+    level.sector_lines = all;
+    true
+}
+
+/// P_LoadBlockMap: the lump as shorts; the header gives the origin and size.
+#[total]
+fn load_blockmap(d: &Vec<u8>, level: &mut Level) -> bool {
+    let count = d.len() / 2;
+    let mut lump = Vec::new();
+    for i in 0..count {
+        lump.push(short(d, 2 * i));
+    }
+    if lump.len() < 4 {
+        return false;
+    }
+    level.bmaporgx = frac(lump[0]);
+    level.bmaporgy = frac(lump[1]);
+    level.bmapwidth = lump[2] as i32;
+    level.bmapheight = lump[3] as i32;
+    level.blockmaplump = lump;
+    true
+}
+
+/// P_LoadReject with PadRejectArray: a short lump is padded with the bytes that vanilla read past it (the size of
+/// the line buffer's zone block, its header, PU_LEVEL and the zone id), then zeros.
+#[total]
+fn load_reject(d: &Vec<u8>, numsectors: usize, totallines: i32) -> Option<Vec<u8>> {
+    let square = match numsectors.checked_mul(numsectors) {
+        Some(q) => q,
+        None => return None,
+    };
+    if square > usize::MAX - 7 || totallines < 0 {
+        return None;
+    }
+    let minlength = (square + 7) / 8;
+    let mut out = Vec::new();
+    for i in 0..d.len() {
+        out.push(d[i]);
+    }
+    if d.len() < minlength {
+        let size = ((totallines as u32).wrapping_mul(4).wrapping_add(3) & !3u32).wrapping_add(24);
+        let pad = [size, 0u32, 50u32, 0x1d4a11u32];
+        for i in 0..(minlength - d.len()) {
+            let b = if i < 16 { (pad[i / 4] >> (((i % 4) * 8) as u32)) & 255 } else { 0 };
+            out.push(b as u8);
+        }
+    }
+    Some(out)
+}
+
+/// The loads of P_SetupLevel, in its order, for the map whose marker is lump `map`.
+#[total]
+pub fn load(bytes: &[u8], wad: &Wad, map: usize) -> Option<Level> {
+    if map > usize::MAX - 11 {
+        return None;
+    }
+    let firstflat = match check_num_for_name(wad, b"F_START") {
+        Some(i) => i + 1,
+        None => return None,
+    };
+    let names = match texture_names(bytes, wad) {
+        Some(n) => n,
+        None => return None,
+    };
+    let mut level = Level {
+        vertexes: Vec::new(),
+        sectors: Vec::new(),
+        sides: Vec::new(),
+        lines: Vec::new(),
+        subsectors: Vec::new(),
+        nodes: Vec::new(),
+        segs: Vec::new(),
+        sector_lines: Vec::new(),
+        totallines: 0,
+        blockmaplump: Vec::new(),
+        bmaporgx: 0,
+        bmaporgy: 0,
+        bmapwidth: 0,
+        bmapheight: 0,
+        rejectmatrix: Vec::new(),
+    };
+    let d = match lump_bytes(bytes, wad, map + ML_BLOCKMAP) {
+        Some(d) => d,
+        None => return None,
+    };
+    if !load_blockmap(&d, &mut level) {
+        return None;
+    }
+    let d = match lump_bytes(bytes, wad, map + ML_VERTEXES) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.vertexes = load_vertexes(&d);
+    let d = match lump_bytes(bytes, wad, map + ML_SECTORS) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.sectors = match load_sectors(&d, wad, firstflat) {
+        Some(s) => s,
+        None => return None,
+    };
+    let d = match lump_bytes(bytes, wad, map + ML_SIDEDEFS) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.sides = match load_sides(&d, &names, level.sectors.len()) {
+        Some(s) => s,
+        None => return None,
+    };
+    let d = match lump_bytes(bytes, wad, map + ML_LINEDEFS) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.lines = match load_lines(&d, &level.vertexes, &level.sides) {
+        Some(l) => l,
+        None => return None,
+    };
+    let d = match lump_bytes(bytes, wad, map + ML_SSECTORS) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.subsectors = load_subsectors(&d);
+    let d = match lump_bytes(bytes, wad, map + ML_NODES) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.nodes = load_nodes(&d);
+    let d = match lump_bytes(bytes, wad, map + ML_SEGS) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.segs = match load_segs(&d, &level.vertexes, &level.lines, &level.sides) {
+        Some(s) => s,
+        None => return None,
+    };
+    if !group_lines(&mut level) {
+        return None;
+    }
+    let d = match lump_bytes(bytes, wad, map + ML_REJECT) {
+        Some(d) => d,
+        None => return None,
+    };
+    level.rejectmatrix = match load_reject(&d, level.sectors.len(), level.totallines) {
+        Some(r) => r,
+        None => return None,
+    };
+    Some(level)
+}
