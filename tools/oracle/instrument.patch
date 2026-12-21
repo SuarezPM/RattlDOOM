@@ -56,8 +56,8 @@ diff -ruN a/src/doom/p_setup.c b/src/doom/p_setup.c
      //	UNUSED P_ConnectSubsectors ();
 diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 --- a/src/doom/rl_trace.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/doom/rl_trace.c	2026-12-20 22:21:59.431243656 -0300
-@@ -0,0 +1,243 @@
++++ b/src/doom/rl_trace.c	2026-12-20 22:33:36.878510307 -0300
+@@ -0,0 +1,277 @@
 +// Rattloom oracle instrumentation (logging only). Active only when the environment variable RL_TRACE names a file.
 +// Writes one JSON object per line: tic records (end of G_Ticker) and frame records (end of D_Display), and once,
 +// a table dump to "$RL_TRACE.tables.json". Never changes game state.
@@ -155,6 +155,7 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +    static int dumped;
 +    if (!RL_On()) return;
 +    if (!dumped) { RL_DumpTables(); dumped = 1; }
++    { void RL_TraceTic2(void); RL_TraceTic2(); }
 +    mobj_t *pm = players[consoleplayer].mo;
 +    uint64_t h = 0xcbf29ce484222325ULL;
 +    int n = 0;
@@ -200,6 +201,42 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +static uint64_t rl_h;
 +static void H(int32_t v) { rl_h = fnv_le32(rl_h, (uint32_t) v); }
 +static int SecIx(sector_t *s) { return s ? (s >= sectors && s < sectors + numsectors ? (int) (s - sectors) : -2) : -1; }
++
++
++// The thinker list: the mobj hash of the tic records into *mobjh, a fuller hash of every thinker into rl_h.
++static void RL_HashThinkers(uint64_t *mobjh, int *count, int *mobjs)
++{
++    uint64_t h = 0xcbf29ce484222325ULL;
++    int n = 0, nm = 0;
++    rl_h = 0xcbf29ce484222325ULL;
++    for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next)
++    {
++        n++;
++        if (t->function.acp1 == (actionf_p1) P_MobjThinker)
++        {
++            mobj_t *m = (mobj_t *) t;
++            nm++;
++            h = fnv_le32(h, (uint32_t) m->x); h = fnv_le32(h, (uint32_t) m->y); h = fnv_le32(h, (uint32_t) m->z);
++            h = fnv_le32(h, (uint32_t) m->angle); h = fnv_le32(h, (uint32_t) (m->state - states)); h = fnv_le32(h, (uint32_t) m->flags);
++            H(0); H(m->type); H(m->tics); H(m->health); H(m->floorz); H(m->ceilingz); H(m->radius); H(m->height);
++            H(SecIx(m->subsector->sector)); H((int) (m->subsector - subsectors)); H(m->movedir); H(m->reactiontime);
++            H(m->spawnpoint.x); H(m->spawnpoint.y); H(m->spawnpoint.angle); H(m->spawnpoint.type); H(m->spawnpoint.options);
++        }
++        else
++        {
++            int kind = t->function.acp1 == (actionf_p1) T_LightFlash ? 1 : t->function.acp1 == (actionf_p1) T_StrobeFlash ? 2
++                     : t->function.acp1 == (actionf_p1) T_Glow ? 3 : t->function.acp1 == (actionf_p1) T_FireFlicker ? 4
++                     : t->function.acp1 == (actionf_p1) T_VerticalDoor ? 5 : 99;
++            H(kind);
++            if (kind == 1) { lightflash_t *l = (lightflash_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); H(l->maxtime); H(l->mintime); }
++            if (kind == 2) { strobe_t *l = (strobe_t *) t; H(SecIx(l->sector)); H(l->count); H(l->minlight); H(l->maxlight); H(l->darktime); H(l->brighttime); }
++            if (kind == 3) { glow_t *l = (glow_t *) t; H(SecIx(l->sector)); H(l->minlight); H(l->maxlight); H(l->direction); }
++            if (kind == 4) { fireflicker_t *l = (fireflicker_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); }
++            if (kind == 5) { vldoor_t *d = (vldoor_t *) t; H(SecIx(d->sector)); H(d->type); H(d->topheight); H(d->speed); H(d->direction); H(d->topwait); H(d->topcountdown); }
++        }
++    }
++    *mobjh = h; *count = n; *mobjs = nm;
++}
 +
 +void RL_TraceSetup(int lumpnum, int totallines)
 +{
@@ -266,38 +303,35 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +    fprintf(f, ",\"blockmap\":[%d,\"%016llx\",%d,%d,%d,%d]", count, (unsigned long long) rl_h, bmaporgx, bmaporgy, bmapwidth, bmapheight);
 +    int minlength = (numsectors * numsectors + 7) / 8;
 +    fprintf(f, ",\"reject\":[%d,\"%016llx\"]", minlength, (unsigned long long) fnv(0xcbf29ce484222325ULL, rejectmatrix, minlength));
-+    // Thinkers: the mobj hash of the tic records, a fuller one, and the other thinkers by kind and sector.
-+    uint64_t h = 0xcbf29ce484222325ULL;
-+    int n = 0, nm = 0;
-+    rl_h = 0xcbf29ce484222325ULL;
-+    for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next)
-+    {
-+        n++;
-+        if (t->function.acp1 == (actionf_p1) P_MobjThinker)
-+        {
-+            mobj_t *m = (mobj_t *) t;
-+            nm++;
-+            h = fnv_le32(h, (uint32_t) m->x); h = fnv_le32(h, (uint32_t) m->y); h = fnv_le32(h, (uint32_t) m->z);
-+            h = fnv_le32(h, (uint32_t) m->angle); h = fnv_le32(h, (uint32_t) (m->state - states)); h = fnv_le32(h, (uint32_t) m->flags);
-+            H(0); H(m->type); H(m->tics); H(m->health); H(m->floorz); H(m->ceilingz); H(m->radius); H(m->height);
-+            H(SecIx(m->subsector->sector)); H((int) (m->subsector - subsectors)); H(m->movedir); H(m->reactiontime);
-+            H(m->spawnpoint.x); H(m->spawnpoint.y); H(m->spawnpoint.angle); H(m->spawnpoint.type); H(m->spawnpoint.options);
-+        }
-+        else
-+        {
-+            int kind = t->function.acp1 == (actionf_p1) T_LightFlash ? 1 : t->function.acp1 == (actionf_p1) T_StrobeFlash ? 2
-+                     : t->function.acp1 == (actionf_p1) T_Glow ? 3 : t->function.acp1 == (actionf_p1) T_FireFlicker ? 4
-+                     : t->function.acp1 == (actionf_p1) T_VerticalDoor ? 5 : 99;
-+            H(kind);
-+            if (kind == 1) { lightflash_t *l = (lightflash_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); H(l->maxtime); H(l->mintime); }
-+            if (kind == 2) { strobe_t *l = (strobe_t *) t; H(SecIx(l->sector)); H(l->count); H(l->minlight); H(l->maxlight); H(l->darktime); H(l->brighttime); }
-+            if (kind == 3) { glow_t *l = (glow_t *) t; H(SecIx(l->sector)); H(l->minlight); H(l->maxlight); H(l->direction); }
-+            if (kind == 4) { fireflicker_t *l = (fireflicker_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); }
-+            if (kind == 5) { vldoor_t *d = (vldoor_t *) t; H(SecIx(d->sector)); H(d->type); H(d->topheight); H(d->speed); H(d->direction); H(d->topwait); H(d->topcountdown); }
-+        }
-+    }
++    uint64_t h;
++    int n, nm;
++    RL_HashThinkers(&h, &n, &nm);
 +    fprintf(f, ",\"thinkers\":%d,\"mobjs\":%d,\"mobj_fnv\":\"%016llx\",\"thinker_fnv\":\"%016llx\"", n, nm, (unsigned long long) h, (unsigned long long) rl_h);
 +    fprintf(f, ",\"prndindex\":%d,\"rndindex\":%d,\"totalkills\":%d,\"totalitems\":%d,\"totalsecret\":%d}\n",
 +            prndindex, rndindex, totalkills, totalitems, totalsecret);
 +    fclose(f);
++}
++
++// Per tic, beside trace.jsonl: the full thinker hash and more of the player, in "$RL_TRACE.tics.jsonl".
++void RL_TraceTic2(void)
++{
++    static FILE *f;
++    const char *p = getenv("RL_TRACE");
++    if (!p || !*p) return;
++    if (!f)
++    {
++        char name[4096];
++        snprintf(name, sizeof name, "%s.tics.jsonl", p);
++        f = fopen(name, "w");
++        if (!f) return;
++    }
++    uint64_t h;
++    int n, nm;
++    RL_HashThinkers(&h, &n, &nm);
++    player_t *pl = &players[consoleplayer];
++    fprintf(f, "{\"gametic\":%d,\"leveltime\":%d,\"thinker_fnv\":\"%016llx\",\"viewz\":%d,\"viewheight\":%d,\"deltaviewheight\":%d,\"bob\":%d,\"momz\":%d,\"readyweapon\":%d,\"psp0\":%d,\"psp0sx\":%d,\"psp0sy\":%d}\n",
++            gametic, leveltime, (unsigned long long) rl_h, pl->viewz, pl->viewheight, pl->deltaviewheight, pl->bob,
++            pl->mo ? pl->mo->momz : 0, pl->readyweapon, pl->psprites[0].state ? (int) (pl->psprites[0].state - states) : -1,
++            pl->psprites[0].sx, pl->psprites[0].sy);
++    fflush(f);
 +}
