@@ -355,27 +355,31 @@ fn install(temp: &mut Vec<SpriteFrame>, maxframe: &mut i32, lump: i32, frame: i3
         *maxframe = frame;
     }
     let f = frame as usize;
+    if f >= temp.len() {
+        return false;
+    }
+    let mut sf = temp[f];
     if rotation == 0 {
-        if temp[f].rotate != -1 {
+        if sf.rotate != -1 {
             return false;
         }
-        temp[f].rotate = 0;
-        for r in 0..8 {
-            temp[f].lump[r] = lump;
-            temp[f].flip[r] = flipped;
-        }
+        sf.rotate = 0;
+        sf.lump = [lump; 8];
+        sf.flip = [flipped; 8];
+        temp[f] = sf;
         return true;
     }
-    if temp[f].rotate == 0 {
+    if sf.rotate == 0 {
         return false;
     }
-    temp[f].rotate = 1;
+    sf.rotate = 1;
     let r = (rotation - 1) as usize;
-    if temp[f].lump[r] != -1 {
+    if sf.lump[r] != -1 {
         return false;
     }
-    temp[f].lump[r] = lump;
-    temp[f].flip[r] = flipped;
+    sf.lump[r] = lump;
+    sf.flip[r] = flipped;
+    temp[f] = sf;
     true
 }
 
@@ -383,7 +387,7 @@ fn install(temp: &mut Vec<SpriteFrame>, maxframe: &mut i32, lump: i32, frame: i3
 #[partial]
 pub fn init_sprite_defs(wad: &Wad, data: &mut RData) -> bool {
     let first = data.firstspritelump;
-    let end = first + data.numspritelumps;
+    let end = first.wrapping_add(data.numspritelumps);
     for i in 0..138 {
         let name = info::SPRNAMES[i].as_bytes();
         let mut temp: Vec<SpriteFrame> = Vec::new();
@@ -402,7 +406,7 @@ pub fn init_sprite_defs(wad: &Wad, data: &mut RData) -> bool {
                     same = false;
                 }
             }
-            if same {
+            if same && l >= first && l - first <= 2147483647 {
                 let lump = (l - first) as i32;
                 if !install(&mut temp, &mut maxframe, lump, n[4] as i32 - 65, n[5] as i32 - 48, false) {
                     return false;
@@ -411,16 +415,16 @@ pub fn init_sprite_defs(wad: &Wad, data: &mut RData) -> bool {
                     return false;
                 }
             }
-            l += 1;
+            l = l.wrapping_add(1);
         }
         data.sprite_first.push(data.frames.len());
-        if maxframe == -1 {
+        if maxframe < 0 || maxframe >= 29 {
             data.sprite_frames.push(0);
             continue;
         }
         let count = (maxframe + 1) as usize;
         for f in 0..count {
-            if temp[f].rotate == -1 {
+            if f >= temp.len() || temp[f].rotate == -1 {
                 return false;
             }
             data.frames.push(temp[f]);

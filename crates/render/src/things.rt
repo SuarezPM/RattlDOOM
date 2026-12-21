@@ -41,6 +41,37 @@ const FUZZOFFSET: [i32; 50] = [
 ];
 
 #[total]
+fn ad(a: i32, b: i32) -> i32 {
+    a.wrapping_add(b)
+}
+
+#[total]
+fn sb(a: i32, b: i32) -> i32 {
+    a.wrapping_sub(b)
+}
+
+/// An i32 index as usize; negatives become an index nothing has.
+#[total]
+fn ix(i: i32) -> usize {
+    if i >= 0 { i as usize } else { usize::MAX }
+}
+
+/// sprite_first[sprite] + frame, if both exist.
+#[total]
+fn frame_at(data: &RData, sprite: usize, frame: usize) -> Option<crate::SpriteFrame> {
+    if sprite >= data.sprite_frames.len() || sprite >= data.sprite_first.len() || frame >= data.sprite_frames[sprite] {
+        return None;
+    }
+    let k = data.sprite_first[sprite].wrapping_add(frame);
+    if k < data.frames.len() { Some(data.frames[k]) } else { None }
+}
+
+#[total]
+fn gv(v: &Vec<i32>, i: usize) -> i32 {
+    if i < v.len() { v[i] } else { 0 }
+}
+
+#[total]
 fn gi(v: &Vec<i32>, i: i64) -> i32 {
     if i >= 0 && (i as usize) < v.len() { v[i as usize] } else { 0 }
 }
@@ -57,7 +88,7 @@ impl View {
         }
         self.sector_validcount[sec as usize] = self.validcount;
         let light = if (sec as usize) < level.sectors.len() { level.sectors[sec as usize].lightlevel as i32 } else { 0 };
-        let lightnum = (light >> 4) + self.extralight;
+        let lightnum = ad(light >> 4, self.extralight);
         self.spritelights = if lightnum < 0 { 0 } else if lightnum >= 16 { 15 } else { lightnum };
         let mut cur = if (sec as usize) < world.thinglist.len() { world.thinglist[sec as usize] } else { -1 };
         while cur >= 0 && (cur as usize) < world.mobjs.len() {
@@ -87,10 +118,10 @@ impl View {
         if tx.wrapping_abs() > tz.wrapping_mul(4) {
             return;
         }
-        if sprite >= data.sprite_frames.len() || (frame & FF_FRAMEMASK) as usize >= data.sprite_frames[sprite] {
-            return;
-        }
-        let f = data.frames[data.sprite_first[sprite] + (frame & FF_FRAMEMASK) as usize];
+        let f = match frame_at(data, sprite, (frame & FF_FRAMEMASK) as usize) {
+            Some(f) => f,
+            None => return,
+        };
         let (lump, flip) = if f.rotate == 1 {
             let ang = crate::view::point_to_angle(self.viewx, self.viewy, x, y);
             let rot = (ang.wrapping_sub(angle).wrapping_add((ANG45 / 2).wrapping_mul(9)) >> 29) as usize;
@@ -98,10 +129,10 @@ impl View {
         } else {
             (f.lump[0], f.flip[0])
         };
-        if lump < 0 || lump as usize >= data.spritewidth.len() {
+        let l = ix(lump);
+        if l >= data.spritewidth.len() || l >= data.spriteoffset.len() || l >= data.spritetopoffset.len() {
             return;
         }
-        let l = lump as usize;
         tx = tx.wrapping_sub(data.spriteoffset[l]);
         let x1 = (160 * FRACUNIT).wrapping_add(fixed_mul(tx, xscale)) >> 16;
         if x1 > VIEWWIDTH {
@@ -130,11 +161,11 @@ impl View {
             mobjflags: flags,
         };
         if flip {
-            vis.startfrac = data.spritewidth[l] - 1;
+            vis.startfrac = sb(data.spritewidth[l], 1);
             vis.xiscale = iscale.wrapping_neg();
         }
         if vis.x1 > x1 {
-            vis.startfrac = vis.startfrac.wrapping_add(vis.xiscale.wrapping_mul(vis.x1 - x1));
+            vis.startfrac = vis.startfrac.wrapping_add(vis.xiscale.wrapping_mul(sb(vis.x1, x1)));
         }
         vis.colormap = if flags & MF_SHADOW != 0 {
             -1
@@ -173,10 +204,10 @@ impl View {
             let mut yl = topscreen.wrapping_add(FRACUNIT - 1) >> 16;
             let mut yh = bottomscreen.wrapping_sub(1) >> 16;
             if yh >= fclip {
-                yh = fclip - 1;
+                yh = sb(fclip, 1);
             }
             if yl <= cclip {
-                yl = cclip + 1;
+                yl = ad(cclip, 1);
             }
             if yl <= yh {
                 let mid = texturemid.wrapping_sub((topdelta as i32) << 16);
@@ -186,7 +217,7 @@ impl View {
                     self.draw_column(bytes, data, x, yl, yh, Source::File(post + 3), map, iscale, mid);
                 }
             }
-            post = post + (length as usize) + 4;
+            post = post.wrapping_add(length as usize).wrapping_add(4);
         }
     }
 
@@ -196,9 +227,9 @@ impl View {
         let mut post = at;
         loop {
             let topdelta = self.composite_byte(t, post);
-            let length = self.composite_byte(t, post + 1);
+            let length = self.composite_byte(t, post.wrapping_add(1));
             if topdelta < 0 || length < 0 {
-                self.stray_reads += 1;
+                self.stray_reads = self.stray_reads.wrapping_add(1);
                 return;
             }
             if topdelta == 255 {
@@ -209,21 +240,22 @@ impl View {
             let mut yl = topscreen.wrapping_add(FRACUNIT - 1) >> 16;
             let mut yh = bottomscreen.wrapping_sub(1) >> 16;
             if yh >= fclip {
-                yh = fclip - 1;
+                yh = sb(fclip, 1);
             }
             if yl <= cclip {
-                yl = cclip + 1;
+                yl = ad(cclip, 1);
             }
             if yl <= yh {
                 let mid = texturemid.wrapping_sub(topdelta << 16);
-                let src = Source::Composite(t, if post + 3 >= 0 { (post + 3) as usize } else { usize::MAX });
+                let p3 = post.wrapping_add(3);
+                let src = Source::Composite(t, if p3 >= 0 { p3 as usize } else { usize::MAX });
                 if map < 0 {
                     self.draw_fuzz_column(data, x, yl, yh);
                 } else {
                     self.draw_column_pub(data, x, yl, yh, src, map, iscale, mid);
                 }
             }
-            post = post + (length as i64) + 4;
+            post = post.wrapping_add(length as i64).wrapping_add(4);
         }
     }
 
@@ -244,21 +276,18 @@ impl View {
         let mut y = yl;
         while y <= yh {
             let k = if self.fuzzpos < 50 { self.fuzzpos } else { 0 };
-            let src = self.peek(x, y + FUZZOFFSET[k]);
+            let src = self.peek(x, ad(y, FUZZOFFSET[k]));
             let c = View::shade_pub(data, 6, src);
             self.poke(x, y, c);
-            self.fuzzpos += 1;
-            if self.fuzzpos == 50 {
-                self.fuzzpos = 0;
-            }
-            y += 1;
+            self.fuzzpos = if self.fuzzpos >= 49 { 0 } else { self.fuzzpos + 1 };
+            y = ad(y, 1);
         }
     }
 
     /// R_DrawVisSprite with the given clip arrays (bottom, top) over x1..=x2.
     #[partial]
     fn draw_vis_sprite(&mut self, bytes: &[u8], wad: &wad::Wad, data: &RData, vis: Vissprite, clipbot: &Vec<i32>, cliptop: &Vec<i32>) {
-        let lump = data.firstspritelump + (vis.patch as usize);
+        let lump = data.firstspritelump.wrapping_add(ix(vis.patch));
         let (pl, _) = match crate::lump_range(bytes, wad, lump) {
             Some(r) => r,
             None => return,
@@ -272,17 +301,17 @@ impl View {
         while x <= vis.x2 {
             let texturecolumn = frac >> 16;
             if texturecolumn >= 0 && texturecolumn < width {
-                let ofs = crate::view::rd32_pub(bytes, pl + 8 + 4 * (texturecolumn as usize));
-                let col = (pl as i64) + (ofs as i64);
-                let k = (x - vis.x1) as usize;
+                let ofs = crate::view::rd32_pub(bytes, pl.wrapping_add(8).wrapping_add((texturecolumn as usize).wrapping_mul(4)));
+                let k = ix(sb(x, vis.x1));
                 let fclip = if k < clipbot.len() { clipbot[k] } else { VIEWHEIGHT };
                 let cclip = if k < cliptop.len() { cliptop[k] } else { -1 };
-                if col >= 0 {
-                    self.draw_masked_column(bytes, data, x, col as usize, vis.colormap, iscale, vis.texturemid, sprtopscreen, spryscale, fclip, cclip);
+                if ofs >= 0 {
+                    let col = pl.wrapping_add(ofs as usize);
+                    self.draw_masked_column(bytes, data, x, col, vis.colormap, iscale, vis.texturemid, sprtopscreen, spryscale, fclip, cclip);
                 }
             }
             frac = frac.wrapping_add(vis.xiscale);
-            x += 1;
+            x = ad(x, 1);
         }
     }
 
@@ -294,7 +323,7 @@ impl View {
         } else if base == NEGONECLIP {
             -1
         } else {
-            gi(&self.openings, base + (x as i64))
+            gi(&self.openings, base.wrapping_add(x as i64))
         }
     }
 
@@ -331,29 +360,34 @@ impl View {
     /// R_RenderMaskedSegRange.
     #[partial]
     fn render_masked_seg_range(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, di: usize, x1: i32, x2: i32) {
+        if di >= self.drawsegs.len() || self.drawsegs[di].seg >= level.segs.len() {
+            return;
+        }
         let ds: Drawseg = self.drawsegs[di];
         let seg = level.segs[ds.seg];
+        if seg.sidedef >= level.sides.len() || seg.linedef >= level.lines.len() || seg.v1 >= level.vertexes.len() || seg.v2 >= level.vertexes.len() {
+            return;
+        }
         let side = level.sides[seg.sidedef];
         let line = level.lines[seg.linedef];
-        let front = match level.sectors.get(seg.frontsector as usize) {
-            Some(s) => *s,
-            None => return,
-        };
-        let back = match level.sectors.get(seg.backsector as usize) {
-            Some(s) => *s,
-            None => return,
-        };
-        let texnum = side.midtexture as usize;
+        let fs = ix(seg.frontsector);
+        let bs = ix(seg.backsector);
+        if fs >= level.sectors.len() || bs >= level.sectors.len() {
+            return;
+        }
+        let front = level.sectors[fs];
+        let back = level.sectors[bs];
+        let texnum = if side.midtexture >= 0 { side.midtexture as usize } else { usize::MAX };
         let v1 = level.vertexes[seg.v1];
         let v2 = level.vertexes[seg.v2];
-        let mut lightnum = (front.lightlevel as i32 >> 4) + self.extralight;
+        let mut lightnum = ad(front.lightlevel as i32 >> 4, self.extralight);
         if v1.y == v2.y {
-            lightnum -= 1;
+            lightnum = sb(lightnum, 1);
         } else if v1.x == v2.x {
-            lightnum += 1;
+            lightnum = ad(lightnum, 1);
         }
         let walllights = if lightnum < 0 { 0 } else if lightnum >= 16 { 15 } else { lightnum };
-        let mut spryscale = ds.scale1.wrapping_add((x1 - ds.x1).wrapping_mul(ds.scalestep));
+        let mut spryscale = ds.scale1.wrapping_add(sb(x1, ds.x1).wrapping_mul(ds.scalestep));
         let theight = if texnum < data.textures.len() { data.textures[texnum].height_fixed } else { 0 };
         let mut texturemid = if line.flags & 16 != 0 {
             let f = if front.floorheight > back.floorheight { front.floorheight } else { back.floorheight };
@@ -365,7 +399,7 @@ impl View {
         texturemid = texturemid.wrapping_add(side.rowoffset);
         let mut x = x1;
         while x <= x2 {
-            let mk = ds.maskedtexturecol + (x as i64);
+            let mk = ds.maskedtexturecol.wrapping_add(x as i64);
             let col = gi(&self.openings, mk);
             if col != SHRT_MAX {
                 let map = if self.fixedcolormap != 0 {
@@ -392,10 +426,11 @@ impl View {
                     }
                     Source::Composite(t, ofs) => {
                         // C reads the composite's bytes from ofs - 3 as if they were posts.
-                        self.draw_masked_composite(data, x, t, ofs as i64 - 3, map, iscale, texturemid, sprtopscreen, spryscale, fclip, cclip);
+                        let at = if ofs <= 4611686018427387904 { (ofs as i64).wrapping_sub(3) } else { -1 };
+                        self.draw_masked_composite(data, x, t, at, map, iscale, texturemid, sprtopscreen, spryscale, fclip, cclip);
                     }
                     Source::Nothing => {
-                        self.stray_reads += 1;
+                        self.stray_reads = self.stray_reads.wrapping_add(1);
                     }
                 }
                 if mk >= 0 && (mk as usize) < self.openings.len() {
@@ -403,14 +438,15 @@ impl View {
                 }
             }
             spryscale = spryscale.wrapping_add(ds.scalestep);
-            x += 1;
+            x = ad(x, 1);
         }
     }
 
     /// R_DrawSprite: clip against the drawsegs in front, drawing masked walls behind first.
     #[partial]
     fn draw_sprite(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, spr: Vissprite) {
-        let n = (spr.x2 - spr.x1 + 1).max(0) as usize;
+        let width = ad(sb(spr.x2, spr.x1), 1);
+        let n = if width > 0 { width as usize } else { 0 };
         let mut clipbot: Vec<i32> = Vec::new();
         let mut cliptop: Vec<i32> = Vec::new();
         for _ in 0..n {
@@ -420,6 +456,9 @@ impl View {
         let mut di = self.drawsegs.len();
         while di > 0 {
             di -= 1;
+            if di >= self.drawsegs.len() {
+                continue;
+            }
             let ds = self.drawsegs[di];
             if ds.x1 > spr.x2 || ds.x2 < spr.x1 || (ds.silhouette == 0 && ds.maskedtexturecol == NULLCLIP) {
                 continue;
@@ -442,8 +481,8 @@ impl View {
             }
             let mut x = r1;
             while x <= r2 {
-                let k = (x - spr.x1) as usize;
-                if k < n {
+                let k = ix(sb(x, spr.x1));
+                if k < n && k < clipbot.len() && k < cliptop.len() {
                     if (silhouette == 1 || silhouette == 3) && clipbot[k] == -2 {
                         clipbot[k] = self.clip_at(ds.sprbottomclip, x);
                     }
@@ -451,14 +490,14 @@ impl View {
                         cliptop[k] = self.clip_at(ds.sprtopclip, x);
                     }
                 }
-                x += 1;
+                x = ad(x, 1);
             }
         }
         for k in 0..n {
-            if clipbot[k] == -2 {
+            if k < clipbot.len() && clipbot[k] == -2 {
                 clipbot[k] = VIEWHEIGHT;
             }
-            if cliptop[k] == -2 {
+            if k < cliptop.len() && cliptop[k] == -2 {
                 cliptop[k] = -1;
             }
         }
@@ -478,33 +517,37 @@ impl View {
             let mut best = usize::MAX;
             let mut bestscale = i32::MAX;
             for k in 0..self.vissprites.len() {
-                if !used[k] && (best == usize::MAX || self.vissprites[k].scale < bestscale) {
-                    if self.vissprites[k].scale < bestscale || best == usize::MAX {
-                        best = k;
-                        bestscale = self.vissprites[k].scale;
-                    }
+                let free = k < used.len() && !used[k];
+                if free && (best == usize::MAX || self.vissprites[k].scale < bestscale) {
+                    best = k;
+                    bestscale = self.vissprites[k].scale;
                 }
             }
-            if best == usize::MAX {
+            if best >= used.len() {
                 break;
             }
             used[best] = true;
             order.push(best);
         }
         for k in 0..order.len() {
-            let spr = self.vissprites[order[k]];
-            self.draw_sprite(bytes, wad, level, data, spr);
+            if order[k] < self.vissprites.len() {
+                let spr = self.vissprites[order[k]];
+                self.draw_sprite(bytes, wad, level, data, spr);
+            }
         }
         let mut di = self.drawsegs.len();
         while di > 0 {
             di -= 1;
+            if di >= self.drawsegs.len() {
+                continue;
+            }
             let ds = self.drawsegs[di];
             if ds.maskedtexturecol != NULLCLIP {
                 self.render_masked_seg_range(bytes, wad, level, data, di, ds.x1, ds.x2);
             }
         }
         // R_DrawPlayerSprites.
-        let lightnum = (player_light >> 4) + self.extralight;
+        let lightnum = ad(player_light >> 4, self.extralight);
         self.spritelights = if lightnum < 0 { 0 } else if lightnum >= 16 { 15 } else { lightnum };
         for i in 0..2 {
             let (state, sx, sy) = psprites[i];
@@ -521,17 +564,16 @@ impl View {
             return;
         }
         let st = STATES[state];
-        let sprite = st.sprite as usize;
-        if sprite >= data.sprite_frames.len() || (st.frame & FF_FRAMEMASK) as usize >= data.sprite_frames[sprite] {
-            return;
-        }
-        let f = data.frames[data.sprite_first[sprite] + (st.frame & FF_FRAMEMASK) as usize];
+        let f = match frame_at(data, st.sprite as usize, (st.frame & FF_FRAMEMASK) as usize) {
+            Some(f) => f,
+            None => return,
+        };
         let lump = f.lump[0];
         let flip = f.flip[0];
-        if lump < 0 || lump as usize >= data.spritewidth.len() {
+        let l = ix(lump);
+        if l >= data.spritewidth.len() || l >= data.spriteoffset.len() || l >= data.spritetopoffset.len() {
             return;
         }
-        let l = lump as usize;
         let mut tx = sx.wrapping_sub(160 * FRACUNIT);
         tx = tx.wrapping_sub(data.spriteoffset[l]);
         let x1 = (160 * FRACUNIT).wrapping_add(fixed_mul(tx, FRACUNIT)) >> 16;
@@ -560,10 +602,10 @@ impl View {
         };
         if flip {
             vis.xiscale = -FRACUNIT;
-            vis.startfrac = data.spritewidth[l] - 1;
+            vis.startfrac = sb(data.spritewidth[l], 1);
         }
         if vis.x1 > x1 {
-            vis.startfrac = vis.startfrac.wrapping_add(vis.xiscale.wrapping_mul(vis.x1 - x1));
+            vis.startfrac = vis.startfrac.wrapping_add(vis.xiscale.wrapping_mul(sb(vis.x1, x1)));
         }
         vis.colormap = if invisibility > 128 || invisibility & 8 != 0 {
             -1
@@ -574,7 +616,8 @@ impl View {
         } else {
             self.light_map(self.spritelights, 47)
         };
-        let n = (vis.x2 - vis.x1 + 1).max(0) as usize;
+        let width = ad(sb(vis.x2, vis.x1), 1);
+        let n = if width > 0 { width as usize } else { 0 };
         let mut clipbot: Vec<i32> = Vec::new();
         let mut cliptop: Vec<i32> = Vec::new();
         for _ in 0..n {
