@@ -174,7 +174,32 @@ fn report_world(l: &Level, w: &World, out: &mut Vec<u8>) {
     text(out, b",\"totalkills\":"); number(out, w.totalkills as i64);
     text(out, b",\"totalitems\":"); number(out, w.totalitems as i64);
     text(out, b",\"totalsecret\":"); number(out, w.totalsecret as i64);
-    text(out, b"}\n");
+}
+
+fn report_rdata(d: &render::RData, out: &mut Vec<u8>) {
+    let mut a = BASIS;
+    for t in &d.textures {
+        a = h(a, t.width); a = h(a, t.height); a = h(a, t.widthmask); a = h(a, t.height_fixed); a = h(a, t.compositesize); a = h(a, t.patchcount);
+        let mut x = 0;
+        while x < t.width as usize {
+            a = h(a, d.collump[t.first_col + x] as i32);
+            a = h(a, d.colofs[t.first_col + x] as i32);
+            x += 1;
+        }
+    }
+    text(out, b",\"textures\":["); number(out, d.textures.len() as i64); text(out, b",\""); hex(out, a); text(out, b"\"]");
+    a = BASIS;
+    let mut i = 0;
+    while i < d.numflats { a = h(a, i as i32); i += 1; }
+    text(out, b",\"flats\":["); number(out, d.firstflat as i64); out.push(b','); number(out, d.numflats as i64); text(out, b",\""); hex(out, a); text(out, b"\"]");
+    a = BASIS;
+    let mut i = 0;
+    while i < 34 * 256 { a = h(a, d.colormaps[i] as i32); i += 1; }
+    text(out, b",\"colormaps\":\""); hex(out, a); text(out, b"\"");
+    a = BASIS;
+    let mut i = 0;
+    while i < d.numspritelumps { a = h(a, d.spritewidth[i]); a = h(a, d.spriteoffset[i]); a = h(a, d.spritetopoffset[i]); i += 1; }
+    text(out, b",\"sprites\":["); number(out, d.firstspritelump as i64); out.push(b','); number(out, d.numspritelumps as i64); text(out, b",\""); hex(out, a); text(out, b"\"]}\n");
 }
 
 fn main() -> u8 {
@@ -219,6 +244,11 @@ fn main() -> u8 {
     let mut out = Vec::new();
     report(&l, &mut out);
     report_world(&l, &w, &mut out);
+    let rd = match render::init(bytes, &wad) {
+        Some(d) => d,
+        None => return 5,
+    };
+    report_rdata(&rd, &mut out);
     match std::io::write(1, &out) {
         Ok(_) => 0,
         Err(_) => 1,

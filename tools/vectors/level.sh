@@ -10,7 +10,8 @@ for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlie
   "fixed=$rl/crates/fixed/src/lib.rt$earlier" "wad=$rl/crates/wad/src/lib.rt$earlier" "level=$rl/crates/level/src/lib.rt$earlier,fixed,wad" \
   "tables=$rl/crates/tables/src/lib.rt$earlier" "random=$rl/crates/random/src/lib.rt$earlier,tables" "info=$rl/crates/info/src/lib.rt$earlier" \
   "thinkers=$rl/crates/thinkers/src/lib.rt$earlier" "world=$rl/crates/world/src/lib.rt$earlier,fixed,info,level,random,thinkers,wad" \
-  "levelmain=$here/levelmain.rt$earlier,level,wad,world,thinkers"
+  "render=$rl/crates/render/src/lib.rt$earlier,fixed,level,wad" \
+  "levelmain=$here/levelmain.rt$earlier,level,wad,world,thinkers,render"
 wadfile=$proj/rattle/x86-model/x86-examples/doom/work/root/usr/share/games/doom/freedoom1.wad
 python3 -I -c 'import struct,sys; w=open(sys.argv[1],"rb").read(); sys.stdout.buffer.write(struct.pack("<I",len(w))+w+b"E1M6\n\x02")' "$wadfile" | ./levelmain > level.got
 python3 -I -c '
