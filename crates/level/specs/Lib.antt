@@ -1,0 +1,29 @@
+-- RL-T026: what a validated level promises (tier 2). Every index the playsim and the renderer follow is in range,
+-- and the BSP is a tree whose children come before their parent, so walking it from the last node terminates.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, cond, false, length, pos, true, ℕ, ℤ, ◌+◌, ◌+ℤ◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≤ℤ◌, ◌<ℤ◌
+from native.List use get_elem?
+from Rattle.level.types use Node, Seg, Subsector
+
+abbrev pub SegOk : ℕ → ℕ → Seg → Type 0
+SegOk nv nl s = (s.v1 < nv) × (s.v2 < nv) × (s.linedef < nl)
+
+abbrev pub SubsectorOk : ℕ → Subsector → Type 0
+SubsectorOk nsegs ss = (pos 0 ≤ℤ ss.firstline) × (pos 0 <ℤ ss.numlines) × (ss.firstline +ℤ ss.numlines ≤ℤ pos nsegs)
+
+-- A child with bit 15 set is a subsector; otherwise it is a node with a smaller index than its parent (at).
+abbrev pub ChildOk : ℕ → ℕ → ℕ → Type 0
+ChildOk nsub at c = (32768 ≤ c → c - 32768 < nsub) × (c < 32768 → c < at)
+
+abbrev pub NodeOk : ℕ → ℕ → Node → Type 0
+NodeOk nsub at n = (k : ℕ) → (c : ℕ) → get_elem? n.children k ≡ Some c → ChildOk nsub at c
+
+abbrev pub AllSegs : ℕ → ℕ → List Seg → Type 0
+AllSegs nv nl segs = (i : ℕ) → (s : Seg) → get_elem? segs i ≡ Some s → SegOk nv nl s
+
+abbrev pub AllSubsectors : ℕ → List Subsector → Type 0
+AllSubsectors nsegs subs = (i : ℕ) → (ss : Subsector) → get_elem? subs i ≡ Some ss → SubsectorOk nsegs ss
+
+abbrev pub AllNodes : ℕ → List Node → Type 0
+AllNodes nsub nodes = (i : ℕ) → (n : Node) → get_elem? nodes i ≡ Some n → NodeOk nsub i n

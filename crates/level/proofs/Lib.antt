@@ -2,5 +2,21 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.level.crate.needs use nodes_ok-returns-goal, segs_ok-returns-goal, subsectors_ok-returns-goal
+from RattleGenerated.Prelude use ◌<◌, ◌≤◌
 
 pub ruleset default_tactic = (auto)
+
+-- After the loop i is the length, so an element found at j has j < i and the invariant covers it.
+pub segs_ok-returns {𝓁} : segs_ok-returns-goal {𝓁}
+segs_ok-returns known = λ _ j s at.
+  known.loop-i.invariant.1 j s (omega (at_bound _ j at, known.loop-i-test.is, known.len.ensures.value)) at
+
+pub subsectors_ok-returns {𝓁} : subsectors_ok-returns-goal {𝓁}
+subsectors_ok-returns known = λ _ j ss at.
+  known.loop-i.invariant.1 j ss (omega (at_bound _ j at, known.loop-i-test.is, known.len.ensures.value)) at
+
+pub nodes_ok-returns {𝓁} : nodes_ok-returns-goal {𝓁}
+nodes_ok-returns known = λ _ j n at.
+  known.loop-i.invariant.1 j n (omega (at_bound _ j at, known.loop-i-test.is, known.len.ensures.value)) at

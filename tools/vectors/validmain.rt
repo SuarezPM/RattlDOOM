@@ -1,0 +1,64 @@
+// RL-T026 driver (unproved test harness, no claims). stdin: u32 LE length + WAD, then a map name and '\n'.
+// Prints "ok" if level::load_checked accepts the map, else the MapError's name.
+#![targets("x86_64-linux")]
+
+use level::MapError;
+
+fn name_of(e: MapError) -> &'static [u8] {
+    match e {
+        MapError::SegIndex => b"SegIndex",
+        MapError::SubsectorRange => b"SubsectorRange",
+        MapError::NodeChild => b"NodeChild",
+        MapError::Empty => b"Empty",
+        MapError::MissingLump => b"MissingLump",
+        MapError::Textures => b"Textures",
+        MapError::Blockmap => b"Blockmap",
+        MapError::Sectors => b"Sectors",
+        MapError::Sides => b"Sides",
+        MapError::Lines => b"Lines",
+        MapError::Segs => b"Segs",
+        MapError::GroupLines => b"GroupLines",
+        MapError::Reject => b"Reject",
+    }
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    let mut chunk = [0u8; 65536];
+    loop {
+        match std::io::read(0, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut k = 0;
+                while k < n {
+                    input.push(chunk[k]);
+                    k += 1;
+                }
+            }
+            Err(_) => return 1,
+        }
+    }
+    let len = u32::from_le_bytes([input[0], input[1], input[2], input[3]]) as usize;
+    let bytes = &input[4..4 + len];
+    let wad = match wad::parse(bytes) {
+        Some(w) => w,
+        None => return 2,
+    };
+    let mut name = Vec::new();
+    let mut k = 4 + len;
+    while k < input.len() && input[k] != b'\n' {
+        name.push(input[k]);
+        k += 1;
+    }
+    let map = match wad::check_num_for_name(&wad, &name) {
+        Some(i) => i,
+        None => return 3,
+    };
+    let out: &[u8] = match level::load_checked(bytes, &wad, map) {
+        Ok(_) => b"ok",
+        Err(e) => name_of(e),
+    };
+    let _ = std::io::write(1, out);
+    let _ = std::io::write(1, b"\n");
+    0
+}

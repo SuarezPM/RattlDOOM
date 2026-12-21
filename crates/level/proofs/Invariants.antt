@@ -1,10 +1,44 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.level.crate.given use lines_of-given
-from RattleGenerated.Prelude use length, ◌≤◌
+from Rattle.level.crate.given use lines_of-given, nodes_ok-given, segs_ok-given, subsectors_ok-given
+from Rattle.level.specs use ChildOk, NodeOk, SegOk, SubsectorOk
+from Rattle.level.types use Node, Seg, Subsector
+from RattleGenerated.Prelude use Some, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
 
 abbrev pub lines_of {𝓁} : lines_of-given {𝓁, _}
 lines_of = record {
   loop-i = λ now. length now.args.out.old ≤ length now.out.old;
+}
+
+abbrev pub segs_ok {𝓁} : segs_ok-given {𝓁, _}
+segs_ok = record {
+  loop-i = λ now. (now.i ≤ length now.level.now.segs)
+    × ((j : ℕ) → (s : Seg) → j < now.i → get_elem? now.level.now.segs j ≡ Some s
+       → SegOk (length now.level.now.vertexes) (length now.level.now.lines) s);
+  loop-i-measure = λ now. length now.level.segs - now.i;
+}
+
+abbrev pub subsectors_ok {𝓁} : subsectors_ok-given {𝓁, _}
+subsectors_ok = record {
+  loop-i = λ now. (now.i ≤ length now.level.now.subsectors)
+    × ((j : ℕ) → (ss : Subsector) → j < now.i → get_elem? now.level.now.subsectors j ≡ Some ss
+       → SubsectorOk (length now.level.now.segs) ss);
+  loop-i-measure = λ now. length now.level.subsectors - now.i;
+}
+
+abbrev pub nodes_ok {𝓁} : nodes_ok-given {𝓁, _}
+nodes_ok = record {
+  loop-i = λ now. (now.i ≤ length now.level.now.nodes)
+    × ((j : ℕ) → (n : Node) → j < now.i → get_elem? now.level.now.nodes j ≡ Some n
+       → NodeOk (length now.level.now.subsectors) j n);
+  loop-i-measure = λ now. length now.level.nodes - now.i;
+  loop-k = λ now. (now.k ≤ 2) × (now.i < length now.level.now.nodes)
+    × (get_elem? now.level.now.nodes now.i ≡ Some now.n) × (length now.n.children ≡ 2)
+    × ((j : ℕ) → (n : Node) → j < now.i → get_elem? now.level.now.nodes j ≡ Some n
+       → NodeOk (length now.level.now.subsectors) j n)
+    × ((k : ℕ) → (c : ℕ) → k < now.k → get_elem? now.n.children k ≡ Some c
+       → ChildOk (length now.level.now.subsectors) now.i c);
+  loop-k-measure = λ now. 2 - now.k;
 }

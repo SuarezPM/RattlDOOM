@@ -694,19 +694,40 @@ fn load_reject(d: &Vec<u8>, numsectors: usize, totallines: i32) -> Option<Vec<u8
     Some(out)
 }
 
-/// The loads of P_SetupLevel, in its order, for the map whose marker is lump `map`.
+/// The loader the demo uses: as C, it does not run `validate` (C would crash where `load_checked` refuses).
 #[total]
 pub fn load(bytes: &[u8], wad: &Wad, map: usize) -> Option<Level> {
+    match load_unvalidated(bytes, wad, map) {
+        Ok(l) => Some(l),
+        Err(_) => None,
+    }
+}
+
+/// RL-T026: load a map and validate it; every refusal names its reason.
+#[total]
+pub fn load_checked(bytes: &[u8], wad: &Wad, map: usize) -> Result<Level, MapError> {
+    match load_unvalidated(bytes, wad, map) {
+        Ok(level) => match validate(&level) {
+            Ok(()) => Ok(level),
+            Err(e) => Err(e),
+        },
+        Err(e) => Err(e),
+    }
+}
+
+/// The loads of P_SetupLevel, in its order, for the map whose marker is lump `map`.
+#[total]
+fn load_unvalidated(bytes: &[u8], wad: &Wad, map: usize) -> Result<Level, MapError> {
     if map > usize::MAX - 11 {
-        return None;
+        return Err(MapError::MissingLump);
     }
     let firstflat = match check_num_for_name(wad, b"F_START") {
         Some(i) => i + 1,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     let names = match texture_names(bytes, wad) {
         Some(n) => n,
-        None => return None,
+        None => return Err(MapError::Textures),
     };
     let mut level = Level {
         vertexes: Vec::new(),
@@ -727,68 +748,177 @@ pub fn load(bytes: &[u8], wad: &Wad, map: usize) -> Option<Level> {
     };
     let d = match lump_bytes(bytes, wad, map + ML_BLOCKMAP) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     if !load_blockmap(&d, &mut level) {
-        return None;
+        return Err(MapError::Blockmap);
     }
     let d = match lump_bytes(bytes, wad, map + ML_VERTEXES) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.vertexes = load_vertexes(&d);
     let d = match lump_bytes(bytes, wad, map + ML_SECTORS) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.sectors = match load_sectors(&d, wad, firstflat) {
         Some(s) => s,
-        None => return None,
+        None => return Err(MapError::Sectors),
     };
     let d = match lump_bytes(bytes, wad, map + ML_SIDEDEFS) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.sides = match load_sides(&d, &names, level.sectors.len()) {
         Some(s) => s,
-        None => return None,
+        None => return Err(MapError::Sides),
     };
     let d = match lump_bytes(bytes, wad, map + ML_LINEDEFS) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.lines = match load_lines(&d, &level.vertexes, &level.sides) {
         Some(l) => l,
-        None => return None,
+        None => return Err(MapError::Lines),
     };
     let d = match lump_bytes(bytes, wad, map + ML_SSECTORS) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.subsectors = load_subsectors(&d);
     let d = match lump_bytes(bytes, wad, map + ML_NODES) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.nodes = load_nodes(&d);
     let d = match lump_bytes(bytes, wad, map + ML_SEGS) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.segs = match load_segs(&d, &level.vertexes, &level.lines, &level.sides) {
         Some(s) => s,
-        None => return None,
+        None => return Err(MapError::Segs),
     };
     if !group_lines(&mut level) {
-        return None;
+        return Err(MapError::GroupLines);
     }
     let d = match lump_bytes(bytes, wad, map + ML_REJECT) {
         Some(d) => d,
-        None => return None,
+        None => return Err(MapError::MissingLump),
     };
     level.rejectmatrix = match load_reject(&d, level.sectors.len(), level.totallines) {
         Some(r) => r,
-        None => return None,
+        None => return Err(MapError::Reject),
     };
-    Some(level)
+    Ok(level)
+}
+
+/// Why `validate` refused a level (RL-T026).
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum MapError {
+    /// A seg names a vertex or a linedef that does not exist.
+    SegIndex,
+    /// A subsector's segs are empty or run past the SEGS lump.
+    SubsectorRange,
+    /// A node's child names a missing subsector, or a node that does not come before it.
+    NodeChild,
+    /// No subsector at all: R_RenderBSPNode would have nothing to draw.
+    Empty,
+    /// A lump of the map (or F_START) is missing, or a lump size is wrong.
+    MissingLump,
+    /// TEXTURE1/TEXTURE2 or PNAMES cannot be read.
+    Textures,
+    /// The BLOCKMAP is too short for its own header.
+    Blockmap,
+    /// A sector names a flat that does not exist.
+    Sectors,
+    /// A sidedef names a sector or a texture that does not exist.
+    Sides,
+    /// A linedef names a vertex or a sidedef that does not exist.
+    Lines,
+    /// A seg names a vertex, a linedef or a side that does not exist.
+    Segs,
+    /// P_GroupLines met a subsector whose first seg, or a seg whose side or sector, is out of range.
+    GroupLines,
+    /// The REJECT matrix cannot be built (C pads a short lump, so only an impossible size is refused).
+    Reject,
+}
+
+#[total]
+pub fn segs_ok(level: &Level) -> bool
+    ensures { result ≡ true → specs.AllSegs (length level.now.vertexes) (length level.now.lines) level.now.segs }
+{
+    let mut i = 0;
+    while i < level.segs.len() {
+        let s = level.segs[i];
+        if s.v1 >= level.vertexes.len() || s.v2 >= level.vertexes.len() || s.linedef >= level.lines.len() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+pub fn subsectors_ok(level: &Level) -> bool
+    ensures { result ≡ true → specs.AllSubsectors (length level.now.segs) level.now.subsectors }
+{
+    let mut i = 0;
+    while i < level.subsectors.len() {
+        let ss = level.subsectors[i];
+        let first = ss.firstline as i64;
+        let count = ss.numlines as i64;
+        if first < 0 || count <= 0 || first + count > level.segs.len() as i64 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+pub fn nodes_ok(level: &Level) -> bool
+    ensures { result ≡ true → specs.AllNodes (length level.now.subsectors) level.now.nodes }
+{
+    let mut i = 0;
+    while i < level.nodes.len() {
+        let n = level.nodes[i];
+        let mut k = 0;
+        while k < 2 {
+            let c = n.children[k] as usize;
+            if c >= 32768 {
+                if c - 32768 >= level.subsectors.len() {
+                    return false;
+                }
+            } else if c >= i {
+                return false;
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// RL-T026: the checks a level must pass before the tic and render entry points may promise not to panic.
+#[total]
+pub fn validate(level: &Level) -> Result<(), MapError>
+    ensures segs { result ≡ Ok tt → specs.AllSegs (length level.now.vertexes) (length level.now.lines) level.now.segs }
+    ensures subsectors { result ≡ Ok tt → specs.AllSubsectors (length level.now.segs) level.now.subsectors }
+    ensures nodes { result ≡ Ok tt → specs.AllNodes (length level.now.subsectors) level.now.nodes }
+{
+    if level.subsectors.len() == 0 {
+        return Err(MapError::Empty);
+    }
+    if !segs_ok(level) {
+        return Err(MapError::SegIndex);
+    }
+    if !subsectors_ok(level) {
+        return Err(MapError::SubsectorRange);
+    }
+    if !nodes_ok(level) {
+        return Err(MapError::NodeChild);
+    }
+    Ok(())
 }
