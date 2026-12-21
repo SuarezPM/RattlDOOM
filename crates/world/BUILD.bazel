@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "world",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/fixed",
+        "//crates/info",
+        "//crates/level",
+        "//crates/random",
+        "//crates/thinkers",
+        "//crates/wad",
+        "@rattle//library/std",
+    ],
+)

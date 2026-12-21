@@ -1,0 +1,565 @@
+// The world after P_SetupLevel: mobjs and sector thinkers spawned by P_LoadThings and P_SpawnSpecials
+// (p_mobj.c, p_setup.c, p_spec.c, p_lights.c, p_doors.c and r_main.c of Chocolate Doom 3.1.1, GPL-2.0-or-later).
+// Thinkers are index-linked (crates/thinkers); a thinker's kind says which table its tag indexes (RL-D4/D5).
+// Sector and line links of P_SetThingPosition come with the play code that reads them (RL-T015).
+#![targets("x86_64-linux")]
+
+use fixed::fixed_mul;
+use info::{MOBJINFO, STATES};
+use level::{Level, Node, NONE};
+use random::Rng;
+use thinkers::Thinkers;
+
+// Thinker kinds: the function of the C thinker.
+pub const K_MOBJ: u32 = 1;
+pub const K_LIGHTFLASH: u32 = 2;
+pub const K_STROBE: u32 = 3;
+pub const K_GLOW: u32 = 4;
+pub const K_FIREFLICKER: u32 = 5;
+pub const K_DOOR: u32 = 6;
+
+/// ONFLOORZ and ONCEILINGZ of p_local.h.
+pub const ONFLOORZ: i32 = -2147483648;
+pub const ONCEILINGZ: i32 = 2147483647;
+
+// mobjinfo_t fields (info.h order) and mobj flags.
+const MI_DOOMEDNUM: usize = 0;
+const MI_SPAWNSTATE: usize = 1;
+const MI_SPAWNHEALTH: usize = 2;
+const MI_REACTIONTIME: usize = 5;
+const MI_RADIUS: usize = 16;
+const MI_HEIGHT: usize = 17;
+const MI_FLAGS: usize = 21;
+const MF_AMBUSH: i32 = 32;
+const MF_SPAWNCEILING: i32 = 256;
+const MF_COUNTKILL: i32 = 4194304;
+const MF_COUNTITEM: i32 = 8388608;
+const MF_TRANSSHIFT: u32 = 26;
+const MTF_AMBUSH: i16 = 8;
+const MT_PLAYER: usize = 0;
+const ANG45: u32 = 536870912;
+const NF_SUBSECTOR: u16 = 32768;
+const ML_TWOSIDED: i16 = 4;
+const FRACUNIT: i32 = 65536;
+
+#[derive(Clone, Copy, Drop)]
+pub struct MapThing {
+    pub x: i16,
+    pub y: i16,
+    pub angle: i16,
+    pub kind: i16,
+    pub options: i16,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Mobj {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub angle: u32,
+    pub mtype: usize,
+    pub tics: i32,
+    pub state: usize,
+    pub sprite: u16,
+    pub frame: u32,
+    pub flags: i32,
+    pub health: i32,
+    pub radius: i32,
+    pub height: i32,
+    pub floorz: i32,
+    pub ceilingz: i32,
+    pub subsector: usize,
+    pub reactiontime: i32,
+    pub lastlook: i32,
+    pub movedir: i32,
+    pub spawnpoint: MapThing,
+    /// The player index for a player's mobj, else -1.
+    pub player: i32,
+}
+
+/// lightflash_t, strobe_t, glow_t and fireflicker_t in one record; `kind` says which fields are used.
+#[derive(Clone, Copy, Drop)]
+pub struct Light {
+    pub sector: usize,
+    pub count: i32,
+    pub minlight: i32,
+    pub maxlight: i32,
+    pub maxtime: i32,
+    pub mintime: i32,
+    pub darktime: i32,
+    pub brighttime: i32,
+    pub direction: i32,
+}
+
+/// vldoor_t. `dtype` is vldoor_e: vld_normal 0, vld_raiseIn5Mins 4.
+#[derive(Clone, Copy, Drop)]
+pub struct Door {
+    pub sector: usize,
+    pub dtype: i32,
+    pub topheight: i32,
+    pub speed: i32,
+    pub direction: i32,
+    pub topwait: i32,
+    pub topcountdown: i32,
+}
+
+#[derive(Drop)]
+pub struct World {
+    pub thinkers: Thinkers,
+    pub mobjs: Vec<Mobj>,
+    pub lights: Vec<Light>,
+    pub doors: Vec<Door>,
+    pub rng: Rng,
+    pub totalkills: i32,
+    pub totalitems: i32,
+    pub totalsecret: i32,
+    pub playerstarts: [MapThing; 4],
+    pub playerstartsingame: [bool; 4],
+    pub playeringame: [bool; 4],
+    /// players[i].mo as a mobj index, or -1.
+    pub player_mo: [i32; 4],
+    /// gameskill: sk_baby 0 … sk_nightmare 4.
+    pub skill: i32,
+}
+
+/// R_PointOnSide: 0 for the front, 1 for the back. Differences wrap as on x86 (RL-UB-0007).
+#[total]
+pub fn point_on_side(x: i32, y: i32, node: &Node) -> usize
+    ensures { result < 2 }
+{
+    if node.dx == 0 {
+        if x <= node.x {
+            return if node.dy > 0 { 1 } else { 0 };
+        }
+        return if node.dy < 0 { 1 } else { 0 };
+    }
+    if node.dy == 0 {
+        if y <= node.y {
+            return if node.dx < 0 { 1 } else { 0 };
+        }
+        return if node.dx > 0 { 1 } else { 0 };
+    }
+    let dx = x.wrapping_sub(node.x);
+    let dy = y.wrapping_sub(node.y);
+    if (node.dy ^ node.dx ^ dx ^ dy) < 0 {
+        if (node.dy ^ dx) < 0 {
+            return 1;
+        }
+        return 0;
+    }
+    let left = fixed_mul(node.dy >> 16, dx);
+    let right = fixed_mul(dy, node.dx >> 16);
+    if right < left {
+        return 0;
+    }
+    1
+}
+
+/// R_PointInSubsector. A tree that does not reach a subsector in one step per node gives None.
+#[total]
+pub fn point_in_subsector(level: &Level, x: i32, y: i32) -> Option<usize> {
+    if level.nodes.len() == 0 {
+        return if level.subsectors.len() > 0 { Some(0) } else { None };
+    }
+    let mut nodenum = level.nodes.len() - 1;
+    for _ in 0..level.nodes.len() + 1 {
+        if nodenum >= level.nodes.len() {
+            return None;
+        }
+        let node = level.nodes[nodenum];
+        let child = node.children[point_on_side(x, y, &node)];
+        if child & NF_SUBSECTOR != 0 {
+            let s = (child & !NF_SUBSECTOR) as usize;
+            return if s < level.subsectors.len() { Some(s) } else { None };
+        }
+        nodenum = child as usize;
+    }
+    None
+}
+
+#[total]
+fn info(mtype: usize, field: usize) -> i32 {
+    if mtype < 137 && field < 23 { MOBJINFO[mtype][field] } else { 0 }
+}
+
+impl World {
+    #[total]
+    pub fn new(skill: i32, playeringame: [bool; 4]) -> World {
+        let none = MapThing { x: 0, y: 0, angle: 0, kind: 0, options: 0 };
+        World {
+            thinkers: Thinkers::new(),
+            mobjs: Vec::new(),
+            lights: Vec::new(),
+            doors: Vec::new(),
+            rng: Rng::new(),
+            totalkills: 0,
+            totalitems: 0,
+            totalsecret: 0,
+            playerstarts: [none; 4],
+            playerstartsingame: [false; 4],
+            playeringame,
+            player_mo: [-1; 4],
+            skill,
+        }
+    }
+
+    /// P_SpawnMobj. The mobj goes at the end of the thinker list; the result is its index in `mobjs`.
+    #[total]
+    pub fn spawn_mobj(&mut self, level: &Level, x: i32, y: i32, z: i32, mtype: usize) -> Option<usize> {
+        if mtype >= 137 || self.mobjs.len() >= 4294967295 {
+            return None;
+        }
+        let st = info(mtype, MI_SPAWNSTATE);
+        if st < 0 || st as usize >= 967 {
+            return None;
+        }
+        let state = STATES[st as usize];
+        let reactiontime = if self.skill != 4 { info(mtype, MI_REACTIONTIME) } else { 0 };
+        let lastlook = (self.rng.p_random() % 4) as i32;
+        let subsector = match point_in_subsector(level, x, y) {
+            Some(s) => s,
+            None => return None,
+        };
+        if subsector >= level.subsectors.len() {
+            return None;
+        }
+        let sector = level.subsectors[subsector].sector;
+        if sector < 0 || sector as usize >= level.sectors.len() {
+            return None;
+        }
+        let floorz = level.sectors[sector as usize].floorheight;
+        let ceilingz = level.sectors[sector as usize].ceilingheight;
+        let height = info(mtype, MI_HEIGHT);
+        let z = if z == ONFLOORZ {
+            floorz
+        } else if z == ONCEILINGZ {
+            ceilingz.wrapping_sub(height)
+        } else {
+            z
+        };
+        let index = self.mobjs.len();
+        self.mobjs.push(Mobj {
+            x,
+            y,
+            z,
+            angle: 0,
+            mtype,
+            tics: state.tics,
+            state: st as usize,
+            sprite: state.sprite,
+            frame: state.frame,
+            flags: info(mtype, MI_FLAGS),
+            health: info(mtype, MI_SPAWNHEALTH),
+            radius: info(mtype, MI_RADIUS),
+            height,
+            floorz,
+            ceilingz,
+            subsector,
+            reactiontime,
+            lastlook,
+            movedir: 0,
+            spawnpoint: MapThing { x: 0, y: 0, angle: 0, kind: 0, options: 0 },
+            player: -1,
+        });
+        self.thinkers.add(K_MOBJ, index as u32);
+        Some(index)
+    }
+
+    /// P_SpawnPlayer for a single-player or cooperative start (deathmatch starts are not spawned here).
+    #[total]
+    fn spawn_player(&mut self, level: &Level, mthing: MapThing) -> bool {
+        if mthing.kind <= 0 || mthing.kind > 4 {
+            return true;
+        }
+        let p = (mthing.kind - 1) as usize;
+        if !self.playeringame[p] {
+            return true;
+        }
+        let i = match self.spawn_mobj(level, (mthing.x as i32) * FRACUNIT, (mthing.y as i32) * FRACUNIT, ONFLOORZ, MT_PLAYER) {
+            Some(i) => i,
+            None => return false,
+        };
+        if i >= self.mobjs.len() || i > 2147483647 {
+            return false;
+        }
+        let mut mo = self.mobjs[i];
+        if mthing.kind > 1 {
+            mo.flags = mo.flags | (((mthing.kind - 1) as i32) << MF_TRANSSHIFT);
+        }
+        mo.angle = ANG45.wrapping_mul(unsigned((mthing.angle as i32) / 45));
+        mo.player = p as i32;
+        // G_PlayerReborn gives a new player MAXHEALTH, which P_SpawnPlayer copies to the mobj.
+        mo.health = 100;
+        self.mobjs[i] = mo;
+        self.player_mo[p] = i as i32;
+        true
+    }
+
+    /// P_SpawnMapThing.
+    #[total]
+    fn spawn_map_thing(&mut self, level: &Level, mthing: MapThing) -> bool {
+        if mthing.kind == 11 || mthing.kind <= 0 {
+            return true;
+        }
+        if mthing.kind <= 4 {
+            let p = (mthing.kind - 1) as usize;
+            self.playerstarts[p] = mthing;
+            self.playerstartsingame[p] = true;
+            return self.spawn_player(level, mthing);
+        }
+        if mthing.options & 16 != 0 {
+            return true;
+        }
+        let bit: i16 = if self.skill == 0 {
+            1
+        } else if self.skill == 4 {
+            4
+        } else if self.skill == 3 {
+            4
+        } else if self.skill == 2 {
+            2
+        } else {
+            1
+        };
+        if mthing.options & bit == 0 {
+            return true;
+        }
+        let mut mtype = 137;
+        for i in 0..137 {
+            if mtype == 137 && MOBJINFO[i][MI_DOOMEDNUM] == mthing.kind as i32 {
+                mtype = i;
+            }
+        }
+        if mtype == 137 {
+            return false;
+        }
+        let z = if info(mtype, MI_FLAGS) & MF_SPAWNCEILING != 0 { ONCEILINGZ } else { ONFLOORZ };
+        let i = match self.spawn_mobj(level, (mthing.x as i32) * FRACUNIT, (mthing.y as i32) * FRACUNIT, z, mtype) {
+            Some(i) => i,
+            None => return false,
+        };
+        if i >= self.mobjs.len() {
+            return false;
+        }
+        let mut mo = self.mobjs[i];
+        mo.spawnpoint = mthing;
+        if mo.tics > 0 {
+            mo.tics = 1 + (self.rng.p_random() as i32) % mo.tics;
+        }
+        if mo.flags & MF_COUNTKILL != 0 {
+            self.totalkills = self.totalkills.wrapping_add(1);
+        }
+        if mo.flags & MF_COUNTITEM != 0 {
+            self.totalitems = self.totalitems.wrapping_add(1);
+        }
+        mo.angle = ANG45.wrapping_mul(unsigned((mthing.angle as i32) / 45));
+        if mthing.options & MTF_AMBUSH != 0 {
+            mo.flags = mo.flags | MF_AMBUSH;
+        }
+        self.mobjs[i] = mo;
+        true
+    }
+
+    /// P_LoadThings for a non-commercial IWAD: the first Doom II monster ends the loop, as in vanilla.
+    #[total]
+    pub fn load_things(&mut self, level: &Level, d: &Vec<u8>) -> bool {
+        let n = d.len() / 10;
+        for i in 0..n {
+            let at = 10 * i;
+            let mthing = MapThing {
+                x: short(d, at),
+                y: short(d, at + 2),
+                angle: short(d, at + 4),
+                kind: short(d, at + 6),
+                options: short(d, at + 8),
+            };
+            let k = mthing.kind;
+            if k == 68 || k == 64 || k == 88 || k == 89 || k == 69 || k == 67 || k == 71 || k == 65 || k == 66 || k == 84 {
+                break;
+            }
+            if !self.spawn_map_thing(level, mthing) {
+                return false;
+            }
+        }
+        // "Player 1 start missing (vanilla crashes here)".
+        for p in 0..4 {
+            if self.playeringame[p] && !self.playerstartsingame[p] {
+                return false;
+            }
+            self.playerstartsingame[p] = false;
+        }
+        true
+    }
+
+    /// P_SpawnSpecials' sector loop (the line loop only lists scrollers, which the play code reads from the lines).
+    #[total]
+    pub fn spawn_specials(&mut self, level: &mut Level) -> bool {
+        let n = level.sectors.len();
+        for s in 0..n {
+            let sector = match sector_copy(level, s) {
+                Some(sector) => sector,
+                None => return false,
+            };
+            let special = sector.special;
+            let max = sector.lightlevel as i32;
+            if special == 1 {
+                let min = min_surrounding_light(level, s, max);
+                let count = ((self.rng.p_random() as i32) & 64) + 1;
+                set_special(level, s, 0);
+                self.add_light(K_LIGHTFLASH, Light { sector: s, count, minlight: min, maxlight: max, maxtime: 64, mintime: 7, darktime: 0, brighttime: 0, direction: 0 });
+            } else if special == 2 || special == 3 || special == 4 || special == 12 || special == 13 {
+                let dark = if special == 3 || special == 12 { 35 } else { 15 };
+                let found = min_surrounding_light(level, s, max);
+                let min = if found == max { 0 } else { found };
+                set_special(level, s, if special == 4 { 4 } else { 0 });
+                let count = if special == 12 || special == 13 { 1 } else { ((self.rng.p_random() as i32) & 7) + 1 };
+                self.add_light(K_STROBE, Light { sector: s, count, minlight: min, maxlight: max, maxtime: 0, mintime: 0, darktime: dark, brighttime: 5, direction: 0 });
+            } else if special == 8 {
+                let min = min_surrounding_light(level, s, max);
+                set_special(level, s, 0);
+                self.add_light(K_GLOW, Light { sector: s, count: 0, minlight: min, maxlight: max, maxtime: 0, mintime: 0, darktime: 0, brighttime: 0, direction: -1 });
+            } else if special == 9 {
+                self.totalsecret = self.totalsecret.wrapping_add(1);
+            } else if special == 10 {
+                set_special(level, s, 0);
+                self.add_door(Door { sector: s, dtype: 0, topheight: 0, speed: 2 * FRACUNIT, direction: 0, topwait: 0, topcountdown: 30 * 35 });
+            } else if special == 14 {
+                let top = lowest_ceiling_surrounding(level, s).wrapping_sub(4 * FRACUNIT);
+                set_special(level, s, 0);
+                self.add_door(Door { sector: s, dtype: 4, topheight: top, speed: 2 * FRACUNIT, direction: 2, topwait: 150, topcountdown: 5 * 60 * 35 });
+            } else if special == 17 {
+                let min = min_surrounding_light(level, s, max).wrapping_add(16);
+                set_special(level, s, 0);
+                self.add_light(K_FIREFLICKER, Light { sector: s, count: 4, minlight: min, maxlight: max, maxtime: 0, mintime: 0, darktime: 0, brighttime: 0, direction: 0 });
+            }
+        }
+        true
+    }
+
+    #[total]
+    fn add_light(&mut self, kind: u32, light: Light) {
+        if self.lights.len() < 4294967295 {
+            let index = self.lights.len() as u32;
+            self.lights.push(light);
+            self.thinkers.add(kind, index);
+        }
+    }
+
+    #[total]
+    fn add_door(&mut self, door: Door) {
+        if self.doors.len() < 4294967295 {
+            let index = self.doors.len() as u32;
+            self.doors.push(door);
+            self.thinkers.add(K_DOOR, index);
+        }
+    }
+}
+
+/// C's conversion of an int to unsigned: modulo 2^32.
+#[total]
+fn unsigned(q: i32) -> u32 {
+    if q < 0 { ((q as i64) + 4294967296) as u32 } else { q as u32 }
+}
+
+#[total]
+fn sector_copy(level: &Level, s: usize) -> Option<level::Sector> {
+    if s < level.sectors.len() { Some(level.sectors[s]) } else { None }
+}
+
+#[total]
+fn set_special(level: &mut Level, s: usize, special: i16) {
+    if s < level.sectors.len() {
+        level.sectors[s].special = special;
+    }
+}
+
+#[total]
+fn short(d: &Vec<u8>, at: usize) -> i16 {
+    if at < d.len() && d.len() - at >= 2 { i16::from_le_bytes([d[at], d[at + 1]]) } else { 0 }
+}
+
+/// getNextSector: the sector across a two-sided line, or NONE.
+#[total]
+fn next_sector(level: &Level, line: usize, s: usize) -> i32 {
+    if line >= level.lines.len() || s > 2147483647 {
+        return NONE;
+    }
+    let l = level.lines[line];
+    if l.flags & ML_TWOSIDED == 0 {
+        return NONE;
+    }
+    if l.frontsector == s as i32 { l.backsector } else { l.frontsector }
+}
+
+/// The index of the `j`-th line of sector `s`, or past the end of `lines` if there is none.
+#[total]
+fn sector_line(level: &Level, s: usize, j: usize) -> usize {
+    if s >= level.sectors.len() {
+        return usize::MAX;
+    }
+    let first = level.sectors[s].first_line;
+    if first <= usize::MAX - j && first + j < level.sector_lines.len() { level.sector_lines[first + j] } else { usize::MAX }
+}
+
+/// P_FindMinSurroundingLight.
+#[total]
+fn min_surrounding_light(level: &Level, s: usize, max: i32) -> i32 {
+    let mut min = max;
+    if s >= level.sectors.len() || level.sectors[s].linecount < 0 {
+        return min;
+    }
+    for j in 0..level.sectors[s].linecount as usize {
+        let check = next_sector(level, sector_line(level, s, j), s);
+        if check >= 0 && (check as usize) < level.sectors.len() {
+            let light = level.sectors[check as usize].lightlevel as i32;
+            if light < min {
+                min = light;
+            }
+        }
+    }
+    min
+}
+
+/// P_FindLowestCeilingSurrounding.
+#[total]
+fn lowest_ceiling_surrounding(level: &Level, s: usize) -> i32 {
+    let mut height = 2147483647;
+    if s >= level.sectors.len() || level.sectors[s].linecount < 0 {
+        return height;
+    }
+    for j in 0..level.sectors[s].linecount as usize {
+        let other = next_sector(level, sector_line(level, s, j), s);
+        if other >= 0 && (other as usize) < level.sectors.len() {
+            let c = level.sectors[other as usize].ceilingheight;
+            if c < height {
+                height = c;
+            }
+        }
+    }
+    height
+}
+
+/// P_SetupLevel from the loads on: things, then specials. `map` is the marker lump; the RNG starts cleared,
+/// as G_InitNew leaves it.
+#[total]
+pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame: [bool; 4]) -> Option<(Level, World)> {
+    let mut level = match level::load(bytes, wad, map) {
+        Some(l) => l,
+        None => return None,
+    };
+    if map > usize::MAX - 1 {
+        return None;
+    }
+    let things = match level::lump_bytes(bytes, wad, map + level::ML_THINGS) {
+        Some(d) => d,
+        None => return None,
+    };
+    let mut world = World::new(skill, playeringame);
+    if !world.load_things(&level, &things) {
+        return None;
+    }
+    if !world.spawn_specials(&mut level) {
+        return None;
+    }
+    Some((level, world))
+}

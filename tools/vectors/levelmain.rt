@@ -3,6 +3,7 @@
 #![targets("x86_64-linux")]
 
 use level::Level;
+use world::{World, K_DOOR, K_FIREFLICKER, K_GLOW, K_LIGHTFLASH, K_MOBJ, K_STROBE};
 
 fn number(out: &mut Vec<u8>, value: i64) {
     if value < 0 {
@@ -123,6 +124,56 @@ fn report(l: &Level, out: &mut Vec<u8>) {
         j += 1;
     }
     pair(out, b"reject", minlength, a);
+}
+
+fn report_world(l: &Level, w: &World, out: &mut Vec<u8>) {
+    let mut m = BASIS;
+    let mut a = BASIS;
+    let mut n = 0;
+    let mut nm = 0;
+    let mut cur = w.thinkers.first();
+    while cur != thinkers::CAP {
+        n += 1;
+        let kind = w.thinkers.kind_of(cur);
+        let tag = w.thinkers.tag_of(cur) as usize;
+        if kind == K_MOBJ {
+            nm += 1;
+            let o = w.mobjs[tag];
+            m = h(m, o.x); m = h(m, o.y); m = h(m, o.z); m = h(m, o.angle as i32); m = h(m, o.state as i32); m = h(m, o.flags);
+            a = h(a, 0); a = h(a, o.mtype as i32); a = h(a, o.tics); a = h(a, o.health); a = h(a, o.floorz); a = h(a, o.ceilingz);
+            a = h(a, o.radius); a = h(a, o.height); a = h(a, l.subsectors[o.subsector].sector); a = h(a, o.subsector as i32);
+            a = h(a, o.movedir); a = h(a, o.reactiontime);
+            let p = o.spawnpoint;
+            a = h(a, p.x as i32); a = h(a, p.y as i32); a = h(a, p.angle as i32); a = h(a, p.kind as i32); a = h(a, p.options as i32);
+        } else if kind == K_DOOR {
+            let d = w.doors[tag];
+            a = h(a, 5); a = h(a, d.sector as i32); a = h(a, d.dtype); a = h(a, d.topheight); a = h(a, d.speed); a = h(a, d.direction);
+            a = h(a, d.topwait); a = h(a, d.topcountdown);
+        } else {
+            let g = w.lights[tag];
+            if kind == K_LIGHTFLASH {
+                a = h(a, 1); a = h(a, g.sector as i32); a = h(a, g.count); a = h(a, g.maxlight); a = h(a, g.minlight); a = h(a, g.maxtime); a = h(a, g.mintime);
+            } else if kind == K_STROBE {
+                a = h(a, 2); a = h(a, g.sector as i32); a = h(a, g.count); a = h(a, g.minlight); a = h(a, g.maxlight); a = h(a, g.darktime); a = h(a, g.brighttime);
+            } else if kind == K_GLOW {
+                a = h(a, 3); a = h(a, g.sector as i32); a = h(a, g.minlight); a = h(a, g.maxlight); a = h(a, g.direction);
+            } else if kind == K_FIREFLICKER {
+                a = h(a, 4); a = h(a, g.sector as i32); a = h(a, g.count); a = h(a, g.maxlight); a = h(a, g.minlight);
+            } else {
+                a = h(a, 99);
+            }
+        }
+        cur = w.thinkers.next_of(cur);
+    }
+    text(out, b",\"thinkers\":"); number(out, n);
+    text(out, b",\"mobjs\":"); number(out, nm);
+    text(out, b",\"mobj_fnv\":\""); hex(out, m);
+    text(out, b"\",\"thinker_fnv\":\""); hex(out, a);
+    text(out, b"\",\"prndindex\":"); number(out, w.rng.prndindex as i64);
+    text(out, b",\"rndindex\":"); number(out, w.rng.rndindex as i64);
+    text(out, b",\"totalkills\":"); number(out, w.totalkills as i64);
+    text(out, b",\"totalitems\":"); number(out, w.totalitems as i64);
+    text(out, b",\"totalsecret\":"); number(out, w.totalsecret as i64);
     text(out, b"}\n");
 }
 
@@ -158,12 +209,16 @@ fn main() -> u8 {
         Some(i) => i,
         None => return 3,
     };
-    let l = match level::load(bytes, &wad, map) {
-        Some(l) => l,
+    // The demo's header: skill, then (after the episode, map and four options) which players are in the game.
+    let k = k + 1;
+    let skill = if k < input.len() { input[k] as i32 } else { 2 };
+    let (l, w) = match world::setup(bytes, &wad, map, skill, [true, false, false, false]) {
+        Some(lw) => lw,
         None => return 4,
     };
     let mut out = Vec::new();
     report(&l, &mut out);
+    report_world(&l, &w, &mut out);
     match std::io::write(1, &out) {
         Ok(_) => 0,
         Err(_) => 1,
