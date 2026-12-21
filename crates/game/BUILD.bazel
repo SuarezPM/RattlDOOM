@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "game",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/play",
+        "//crates/wad",
+        "@rattle//library/std",
+    ],
+)

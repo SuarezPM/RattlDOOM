@@ -4,7 +4,7 @@
 #![targets("x86_64-linux")]
 
 use level::Level;
-use play::Game;
+use game::Step;
 use world::{World, K_DOOR, K_FIREFLICKER, K_GLOW, K_LIGHTFLASH, K_MOBJ, K_STROBE};
 
 fn number(out: &mut Vec<u8>, value: i64) {
@@ -137,21 +137,36 @@ fn main() -> u8 {
         Some(w) => w,
         None => return 2,
     };
-    let mut g: Game = match play::start(bytes, &wad, demo) {
-        Some(g) => g,
+    let mut d = match game::start(bytes, &wad, demo) {
+        Some(d) => d,
         None => return 3,
     };
     let mut out = Vec::new();
     let mut t = 0;
-    while t < tics {
-        // The oracle draws a frame before every tic from the third on (trace.jsonl: tic 0, tic 1, frame, tic 2, …).
-        if t >= 2 {
-            g.display();
-        }
-        g.tick();
-        if g.demo_ended {
+    let mut status: u8 = 0;
+    loop {
+        if t >= tics {
             break;
         }
+        match d.step() {
+            Step::Frame(i, gt) => {
+                text(&mut out, b"{\"k\":\"frame\"");
+                field(&mut out, b"index", i as i64);
+                field(&mut out, b"gametic", gt as i64);
+                text(&mut out, b"}\n");
+                continue;
+            }
+            Step::Ended(n) => {
+                let mut msg = Vec::new();
+                game::timed_prefix(n, &mut msg);
+                msg.push(b'\n');
+                let _ = std::io::write(2, &msg);
+                status = game::EXIT_TIMED;
+                break;
+            }
+            Step::Tic(_) => {}
+        }
+        let g = &d.game;
         let (n, _nm, m, a) = hashes(&g.level, &g.world);
         let p = g.world.mobjs[g.player.mo];
         text(&mut out, b"{\"k\":\"tic\"");
@@ -196,8 +211,6 @@ fn main() -> u8 {
         text(&mut out, b"}\n");
         t += 1;
     }
-    match std::io::write(1, &out) {
-        Ok(_) => 0,
-        Err(_) => 1,
-    }
+    let _ = std::io::write(1, &out);
+    status
 }

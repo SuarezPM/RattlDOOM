@@ -1,0 +1,96 @@
+// Demo playback as Chocolate Doom 3.1.1 runs it under -timedemo (g_game.c G_DoPlayDemo, G_Ticker,
+// G_CheckDemoStatus; d_main.c D_DoomLoop/D_RunFrame), GPL-2.0-or-later. The loop is a sequence of steps that a
+// caller drives: two tics, then a frame before every tic, as the oracle trace records them. Reading the demo
+// marker ends playback: G_CheckDemoStatus reports "timed N gametics …" and I_Error exits with status 255.
+#![targets("x86_64-linux")]
+
+use play::Game;
+
+/// What one step did.
+#[derive(Clone, Copy, Drop)]
+pub enum Step {
+    /// A game tic ran; its gametic.
+    Tic(i32),
+    /// A frame is due before the next tic (D_Display): its index, from 1, and the gametic it shows.
+    Frame(i32, i32),
+    /// The demo marker was read during gametic N: the demo is over after N tics.
+    Ended(i32),
+}
+
+#[derive(Drop)]
+pub struct Demo {
+    pub game: Game,
+    pub gametic: i32,
+    pub frames: i32,
+    /// Whether the frame due before the current gametic has been drawn.
+    drawn: bool,
+    pub over: bool,
+}
+
+/// G_DoPlayDemo: the level of the demo's header, its first tic not yet run.
+#[partial]
+pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Demo> {
+    match play::start(bytes, wad, demo) {
+        Some(game) => Some(Demo { game, gametic: 0, frames: 0, drawn: false, over: false }),
+        None => None,
+    }
+}
+
+impl Demo {
+    /// The next step: a frame (from the third tic on, one before each tic), else a tic.
+    #[partial]
+    pub fn step(&mut self) -> Step {
+        if self.over {
+            return Step::Ended(self.gametic);
+        }
+        if self.gametic >= 2 && !self.drawn {
+            self.drawn = true;
+            self.frames = self.frames.wrapping_add(1);
+            self.game.display();
+            return Step::Frame(self.frames, self.gametic);
+        }
+        self.game.tick();
+        if self.game.demo_ended {
+            self.over = true;
+            return Step::Ended(self.gametic);
+        }
+        let t = self.gametic;
+        self.gametic = self.gametic.wrapping_add(1);
+        self.drawn = false;
+        Step::Tic(t)
+    }
+}
+
+/// The first part of G_CheckDemoStatus's report. The rest, "in R realtics (F fps)", is wall-clock time.
+#[partial]
+pub fn timed_prefix(gametics: i32, out: &mut Vec<u8>) {
+    for b in b"timed " {
+        out.push(*b);
+    }
+    let mut digits = [0u8; 10];
+    let mut n = 0;
+    let mut v: u32 = if gametics < 0 { 0 } else { gametics.unsigned_abs() };
+    loop {
+        if n >= 10 {
+            break;
+        }
+        digits[n] = b'0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    while n > 0 {
+        n -= 1;
+        if n < 10 {
+            out.push(digits[n]);
+        }
+    }
+    for b in b" gametics" {
+        out.push(*b);
+    }
+}
+
+/// I_Error's exit status.
+pub const EXIT_TIMED: u8 = 255;

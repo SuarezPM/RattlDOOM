@@ -11,16 +11,25 @@ for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlie
   "tables=$rl/crates/tables/src/lib.rt$earlier" "random=$rl/crates/random/src/lib.rt$earlier,tables" "info=$rl/crates/info/src/lib.rt$earlier" \
   "thinkers=$rl/crates/thinkers/src/lib.rt$earlier" "world=$rl/crates/world/src/lib.rt$earlier,fixed,info,level,random,thinkers,wad" \
   "play=$rl/crates/play/src/lib.rt$earlier,fixed,info,level,random,tables,thinkers,wad,world" \
-  "playmain=$here/playmain.rt$earlier,level,play,wad,world,thinkers"
+  "game=$rl/crates/game/src/lib.rt$earlier,play,wad" \
+  "playmain=$here/playmain.rt$earlier,game,level,play,wad,world,thinkers"
 wadfile=$proj/rattle/x86-model/x86-examples/doom/work/root/usr/share/games/doom/freedoom1.wad
 python3 -I -c '
 import struct,sys
 w=open(sys.argv[1],"rb").read(); n=int(sys.argv[2])
 demo=w[10629036:10629036+13+4*71]+b"\x80"
-sys.stdout.buffer.write(struct.pack("<I",len(w))+w+struct.pack("<I",len(demo))+demo+struct.pack("<I",n))' "$wadfile" "$N" | ./playmain > play.got
+sys.stdout.buffer.write(struct.pack("<I",len(w))+w+struct.pack("<I",len(demo))+demo+struct.pack("<I",n))' "$wadfile" "$N" > input.bin
+status=0; ./playmain < input.bin > play.got 2> play.err || status=$?
+echo "exit status $status; stderr: $(cat play.err)"
 python3 -I -c '
 import json,sys
-got=[json.loads(l) for l in open(sys.argv[1])]
+allgot=[json.loads(l) for l in open(sys.argv[1])]
+got=[g for g in allgot if g["k"]=="tic"]
+gf=[(g["index"],g["gametic"]) for g in allgot if g["k"]=="frame"]
+of=[(r["index"],r["gametic"]) for r in (json.loads(l) for l in open(sys.argv[2])) if r["k"]=="frame"]
+n=len(gf)
+print("frames", n, "equal" if gf==of[:n] else "DIFFER")
+if gf!=of[:n]: sys.exit(1)
 trace=[json.loads(l) for l in open(sys.argv[2]) if json.loads(l)["k"]=="tic"]
 tics=[json.loads(l) for l in open(sys.argv[3])]
 first={}
