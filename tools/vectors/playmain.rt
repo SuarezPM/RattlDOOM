@@ -144,6 +144,10 @@ fn main() -> u8 {
     let mut out = Vec::new();
     let mut t = 0;
     while t < tics {
+        // The oracle draws a frame before every tic from the third on (trace.jsonl: tic 0, tic 1, frame, tic 2, …).
+        if t >= 2 {
+            g.display();
+        }
         g.tick();
         if g.demo_ended {
             break;

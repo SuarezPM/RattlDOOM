@@ -145,8 +145,32 @@ pub struct Game {
     pub demo_p: usize,
     pub demo_ended: bool,
     pub gametic: i32,
-    /// The first action met that is not ported yet, or Nothing.
+    /// The first action met that is not ported yet, or None.
     pub unsupported: Option<Action>,
+    pub tm: Tm,
+    pub spechit: Vec<usize>,
+    /// Whether the level's first frame (and its melt wipe) has been drawn.
+    pub wiped: bool,
+}
+
+/// The globals of p_map.c's position checks, and P_LineOpening's.
+#[derive(Clone, Copy, Drop)]
+pub struct Tm {
+    pub thing: usize,
+    pub flags: i32,
+    pub x: i32,
+    pub y: i32,
+    pub bbox: [i32; 4],
+    pub floorz: i32,
+    pub ceilingz: i32,
+    pub dropoffz: i32,
+    /// ceilingline, or -1.
+    pub ceilingline: i32,
+    pub floatok: bool,
+    pub opentop: i32,
+    pub openbottom: i32,
+    pub openrange: i32,
+    pub lowfloor: i32,
 }
 
 #[total]
@@ -728,12 +752,485 @@ impl Game {
         }
     }
 
-    /// P_XYMovement: not ported yet.
-    #[total]
+    /// P_XYMovement. Sliding (P_SlideMove) and missiles are not ported yet.
+    #[partial]
     fn xy_movement(&mut self, i: usize) {
-        if self.unsupported.is_none() && i < self.world.mobjs.len() {
-            self.unsupported = Some(Action::Chase);
+        let mut mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        if mo.momx == 0 && mo.momy == 0 {
+            if mo.flags & MF_SKULLFLY != 0 {
+                mo.flags = mo.flags & !MF_SKULLFLY;
+                mo.momx = 0;
+                mo.momy = 0;
+                mo.momz = 0;
+                self.put_mobj(i, mo);
+                let spawn = info(mo.mtype, 1);
+                if spawn >= 0 {
+                    self.set_mobj_state(i, spawn as usize);
+                }
+            }
+            return;
         }
+        let maxmove = 30 * FRACUNIT;
+        if mo.momx > maxmove {
+            mo.momx = maxmove;
+        } else if mo.momx < -maxmove {
+            mo.momx = -maxmove;
+        }
+        if mo.momy > maxmove {
+            mo.momy = maxmove;
+        } else if mo.momy < -maxmove {
+            mo.momy = -maxmove;
+        }
+        self.put_mobj(i, mo);
+        let mut xmove = mo.momx;
+        let mut ymove = mo.momy;
+        loop {
+            let cur = match self.mobj(i) {
+                Some(m) => m,
+                None => return,
+            };
+            let ptryx;
+            let ptryy;
+            if xmove > maxmove / 2 || ymove > maxmove / 2 {
+                ptryx = cur.x.wrapping_add(xmove / 2);
+                ptryy = cur.y.wrapping_add(ymove / 2);
+                xmove = xmove >> 1;
+                ymove = ymove >> 1;
+            } else {
+                ptryx = cur.x.wrapping_add(xmove);
+                ptryy = cur.y.wrapping_add(ymove);
+                xmove = 0;
+                ymove = 0;
+            }
+            if !self.try_move(i, ptryx, ptryy) {
+                if cur.player >= 0 {
+                    if self.unsupported.is_none() {
+                        self.unsupported = Some(Action::Chase);
+                    }
+                } else if cur.flags & MF_MISSILE != 0 {
+                    if self.unsupported.is_none() {
+                        self.unsupported = Some(Action::Explode);
+                    }
+                } else {
+                    let mut m = match self.mobj(i) {
+                        Some(m) => m,
+                        None => return,
+                    };
+                    m.momx = 0;
+                    m.momy = 0;
+                    self.put_mobj(i, m);
+                }
+            }
+            if xmove == 0 && ymove == 0 {
+                break;
+            }
+        }
+        let mut mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        if mo.player >= 0 && self.player.cheats & 4 != 0 {
+            mo.momx = 0;
+            mo.momy = 0;
+            self.put_mobj(i, mo);
+            return;
+        }
+        if mo.flags & (MF_MISSILE | MF_SKULLFLY) != 0 {
+            return;
+        }
+        if mo.z > mo.floorz {
+            return;
+        }
+        if mo.flags & 1048576 != 0 {
+            let q = FRACUNIT / 4;
+            if mo.momx > q || mo.momx < -q || mo.momy > q || mo.momy < -q {
+                let sec = self.sector_of(&mo);
+                let (floor, _) = heights(&self.level, sec);
+                if mo.floorz != floor {
+                    return;
+                }
+            }
+        }
+        let stop = 4096;
+        let idle = mo.player < 0 || (self.player.cmd.forwardmove == 0 && self.player.cmd.sidemove == 0);
+        if mo.momx > -stop && mo.momx < stop && mo.momy > -stop && mo.momy < stop && idle {
+            mo.momx = 0;
+            mo.momy = 0;
+            self.put_mobj(i, mo);
+            if mo.player >= 0 && mo.state >= S_PLAY_RUN1 && mo.state < S_PLAY_RUN1 + 4 {
+                self.set_mobj_state(i, S_PLAY);
+            }
+        } else {
+            mo.momx = fixed_mul(mo.momx, 59392);
+            mo.momy = fixed_mul(mo.momy, 59392);
+            self.put_mobj(i, mo);
+        }
+    }
+
+    /// P_PointOnLineSide.
+    #[total]
+    fn point_on_line_side(&self, x: i32, y: i32, line: usize) -> i32 {
+        if line >= self.level.lines.len() {
+            return 0;
+        }
+        let l = self.level.lines[line];
+        if l.v1 >= self.level.vertexes.len() {
+            return 0;
+        }
+        let v1 = self.level.vertexes[l.v1];
+        if l.dx == 0 {
+            if x <= v1.x {
+                return if l.dy > 0 { 1 } else { 0 };
+            }
+            return if l.dy < 0 { 1 } else { 0 };
+        }
+        if l.dy == 0 {
+            if y <= v1.y {
+                return if l.dx < 0 { 1 } else { 0 };
+            }
+            return if l.dx > 0 { 1 } else { 0 };
+        }
+        let dx = x.wrapping_sub(v1.x);
+        let dy = y.wrapping_sub(v1.y);
+        let left = fixed_mul(l.dy >> 16, dx);
+        let right = fixed_mul(dy, l.dx >> 16);
+        if right < left { 0 } else { 1 }
+    }
+
+    /// P_BoxOnLineSide: 0 or 1 for a side, -1 when the box crosses the line.
+    #[total]
+    fn box_on_line_side(&self, bbox: [i32; 4], line: usize) -> i32 {
+        if line >= self.level.lines.len() {
+            return 0;
+        }
+        let l = self.level.lines[line];
+        if l.v1 >= self.level.vertexes.len() {
+            return 0;
+        }
+        let v1 = self.level.vertexes[l.v1];
+        let mut p1 = 0;
+        let mut p2 = 0;
+        if l.slopetype == 0 {
+            p1 = if bbox[0] > v1.y { 1 } else { 0 };
+            p2 = if bbox[1] > v1.y { 1 } else { 0 };
+            if l.dx < 0 {
+                p1 = p1 ^ 1;
+                p2 = p2 ^ 1;
+            }
+        } else if l.slopetype == 1 {
+            p1 = if bbox[3] < v1.x { 1 } else { 0 };
+            p2 = if bbox[2] < v1.x { 1 } else { 0 };
+            if l.dy < 0 {
+                p1 = p1 ^ 1;
+                p2 = p2 ^ 1;
+            }
+        } else if l.slopetype == 2 {
+            p1 = self.point_on_line_side(bbox[2], bbox[0], line);
+            p2 = self.point_on_line_side(bbox[3], bbox[1], line);
+        } else if l.slopetype == 3 {
+            p1 = self.point_on_line_side(bbox[3], bbox[0], line);
+            p2 = self.point_on_line_side(bbox[2], bbox[1], line);
+        }
+        if p1 == p2 { p1 } else { -1 }
+    }
+
+    /// P_LineOpening; a one-sided line leaves the old opening but openrange 0, as in C.
+    #[total]
+    fn line_opening(&mut self, line: usize) {
+        if line >= self.level.lines.len() {
+            return;
+        }
+        let l = self.level.lines[line];
+        if l.sidenum[1] == -1 {
+            self.tm.openrange = 0;
+            return;
+        }
+        let (ff, fc) = heights(&self.level, l.frontsector);
+        let (bf, bc) = heights(&self.level, l.backsector);
+        self.tm.opentop = if fc < bc { fc } else { bc };
+        if ff > bf {
+            self.tm.openbottom = ff;
+            self.tm.lowfloor = bf;
+        } else {
+            self.tm.openbottom = bf;
+            self.tm.lowfloor = ff;
+        }
+        self.tm.openrange = self.tm.opentop.wrapping_sub(self.tm.openbottom);
+    }
+
+    /// PIT_CheckLine.
+    #[total]
+    fn check_line(&mut self, line: usize) -> bool {
+        if line >= self.level.lines.len() {
+            return true;
+        }
+        let l = self.level.lines[line];
+        let b = self.tm.bbox;
+        if b[3] <= l.bbox[2] || b[2] >= l.bbox[3] || b[0] <= l.bbox[1] || b[1] >= l.bbox[0] {
+            return true;
+        }
+        if self.box_on_line_side(b, line) != -1 {
+            return true;
+        }
+        if l.backsector == NONE {
+            return false;
+        }
+        let thing = match self.mobj(self.tm.thing) {
+            Some(m) => m,
+            None => return true,
+        };
+        if thing.flags & MF_MISSILE == 0 {
+            if l.flags & 1 != 0 {
+                return false;
+            }
+            if thing.player < 0 && l.flags & 2 != 0 {
+                return false;
+            }
+        }
+        self.line_opening(line);
+        if self.tm.opentop < self.tm.ceilingz {
+            self.tm.ceilingz = self.tm.opentop;
+            self.tm.ceilingline = if line <= 2147483647 { line as i32 } else { -1 };
+        }
+        if self.tm.openbottom > self.tm.floorz {
+            self.tm.floorz = self.tm.openbottom;
+        }
+        if self.tm.lowfloor < self.tm.dropoffz {
+            self.tm.dropoffz = self.tm.lowfloor;
+        }
+        if l.special != 0 {
+            self.spechit.push(line);
+            if self.spechit.len() > 8 && self.unsupported.is_none() {
+                // SpechitOverrun's memory emulation is not ported yet.
+                self.unsupported = Some(Action::Scream);
+            }
+        }
+        true
+    }
+
+    /// PIT_CheckThing. Lost souls, missiles and pickups are not ported yet.
+    #[total]
+    fn check_thing(&mut self, other: usize) -> bool {
+        let thing = match self.mobj(other) {
+            Some(m) => m,
+            None => return true,
+        };
+        if thing.flags & (2 | 1 | MF_SHOOTABLE) == 0 {
+            return true;
+        }
+        let tm = match self.mobj(self.tm.thing) {
+            Some(m) => m,
+            None => return true,
+        };
+        let blockdist = thing.radius.wrapping_add(tm.radius);
+        if cabs(thing.x.wrapping_sub(self.tm.x)) >= blockdist || cabs(thing.y.wrapping_sub(self.tm.y)) >= blockdist {
+            return true;
+        }
+        if other == self.tm.thing {
+            return true;
+        }
+        if tm.flags & (MF_SKULLFLY | MF_MISSILE) != 0 {
+            if self.unsupported.is_none() {
+                self.unsupported = Some(Action::SkullAttack);
+            }
+            return true;
+        }
+        if thing.flags & 1 != 0 {
+            let solid = thing.flags & 2 != 0;
+            if self.tm.flags & 2048 != 0 && self.unsupported.is_none() {
+                self.unsupported = Some(Action::Pain);
+            }
+            return !solid;
+        }
+        thing.flags & 2 == 0
+    }
+
+    /// The blockmap list of block (x, y): offsets into blockmaplump, ended by -1.
+    #[total]
+    fn block_list_start(&self, bx: i32, by: i32) -> Option<usize> {
+        let w = self.level.bmapwidth;
+        if bx < 0 || by < 0 || bx >= w || by >= self.level.bmapheight || w > 32767 {
+            return None;
+        }
+        let k = 4 + (by as usize) * (w as usize) + (bx as usize);
+        if k >= self.level.blockmaplump.len() {
+            return None;
+        }
+        let offset = self.level.blockmaplump[k];
+        if offset < 0 { None } else { Some(offset as usize) }
+    }
+
+    /// P_BlockLinesIterator with PIT_CheckLine.
+    #[partial]
+    fn block_lines_check(&mut self, bx: i32, by: i32) -> bool {
+        let mut list = match self.block_list_start(bx, by) {
+            Some(o) => o,
+            None => return true,
+        };
+        while list < self.level.blockmaplump.len() && self.level.blockmaplump[list] != -1 {
+            let ld = self.level.blockmaplump[list];
+            list += 1;
+            if ld < 0 || ld as usize >= self.line_validcount.len() {
+                continue;
+            }
+            let ld = ld as usize;
+            if self.line_validcount[ld] == self.validcount {
+                continue;
+            }
+            self.line_validcount[ld] = self.validcount;
+            if !self.check_line(ld) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// P_BlockThingsIterator with PIT_CheckThing.
+    #[partial]
+    fn block_things_check(&mut self, bx: i32, by: i32) -> bool {
+        let w = self.level.bmapwidth;
+        if bx < 0 || by < 0 || bx >= w || by >= self.level.bmapheight || w > 32767 {
+            return true;
+        }
+        let k = (by as usize) * (w as usize) + (bx as usize);
+        if k >= self.world.blocklinks.len() {
+            return true;
+        }
+        let mut cur = self.world.blocklinks[k];
+        while cur >= 0 {
+            let i = cur as usize;
+            let next = match self.mobj(i) {
+                Some(m) => m.bnext,
+                None => return true,
+            };
+            if !self.check_thing(i) {
+                return false;
+            }
+            cur = next;
+        }
+        true
+    }
+
+    /// P_CheckPosition.
+    #[partial]
+    fn check_position(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let thing = match self.mobj(i) {
+            Some(m) => m,
+            None => return false,
+        };
+        self.tm.thing = i;
+        self.tm.flags = thing.flags;
+        self.tm.x = x;
+        self.tm.y = y;
+        self.tm.bbox = [y.wrapping_add(thing.radius), y.wrapping_sub(thing.radius), x.wrapping_sub(thing.radius), x.wrapping_add(thing.radius)];
+        let ss = match world::point_in_subsector(&self.level, x, y) {
+            Some(ss) => ss,
+            None => return false,
+        };
+        let sec = if ss < self.level.subsectors.len() { self.level.subsectors[ss].sector } else { NONE };
+        let (floor, ceiling) = heights(&self.level, sec);
+        self.tm.ceilingline = -1;
+        self.tm.floorz = floor;
+        self.tm.dropoffz = floor;
+        self.tm.ceilingz = ceiling;
+        self.validcount = self.validcount.wrapping_add(1);
+        self.spechit = Vec::new();
+        if self.tm.flags & MF_NOCLIP != 0 {
+            return true;
+        }
+        let ox = self.level.bmaporgx;
+        let oy = self.level.bmaporgy;
+        let r = 2097152;
+        let b = self.tm.bbox;
+        let xl = b[2].wrapping_sub(ox).wrapping_sub(r) >> 23;
+        let xh = b[3].wrapping_sub(ox).wrapping_add(r) >> 23;
+        let yl = b[1].wrapping_sub(oy).wrapping_sub(r) >> 23;
+        let yh = b[0].wrapping_sub(oy).wrapping_add(r) >> 23;
+        let mut bx = xl;
+        while bx <= xh {
+            let mut by = yl;
+            while by <= yh {
+                if !self.block_things_check(bx, by) {
+                    return false;
+                }
+                by = by.wrapping_add(1);
+            }
+            bx = bx.wrapping_add(1);
+        }
+        let xl = b[2].wrapping_sub(ox) >> 23;
+        let xh = b[3].wrapping_sub(ox) >> 23;
+        let yl = b[1].wrapping_sub(oy) >> 23;
+        let yh = b[0].wrapping_sub(oy) >> 23;
+        let mut bx = xl;
+        while bx <= xh {
+            let mut by = yl;
+            while by <= yh {
+                if !self.block_lines_check(bx, by) {
+                    return false;
+                }
+                by = by.wrapping_add(1);
+            }
+            bx = bx.wrapping_add(1);
+        }
+        true
+    }
+
+    /// P_TryMove. Crossing a special line (P_CrossSpecialLine) is not ported yet.
+    #[partial]
+    fn try_move(&mut self, i: usize, x: i32, y: i32) -> bool {
+        self.tm.floatok = false;
+        if !self.check_position(i, x, y) {
+            return false;
+        }
+        let mut thing = match self.mobj(i) {
+            Some(m) => m,
+            None => return false,
+        };
+        if thing.flags & MF_NOCLIP == 0 {
+            if self.tm.ceilingz.wrapping_sub(self.tm.floorz) < thing.height {
+                return false;
+            }
+            self.tm.floatok = true;
+            if thing.flags & 32768 == 0 && self.tm.ceilingz.wrapping_sub(thing.z) < thing.height {
+                return false;
+            }
+            if thing.flags & 32768 == 0 && self.tm.floorz.wrapping_sub(thing.z) > 24 * FRACUNIT {
+                return false;
+            }
+            if thing.flags & (1024 | MF_FLOAT) == 0 && self.tm.floorz.wrapping_sub(self.tm.dropoffz) > 24 * FRACUNIT {
+                return false;
+            }
+        }
+        self.world.unset_thing_position(&self.level, i);
+        let oldx = thing.x;
+        let oldy = thing.y;
+        thing.floorz = self.tm.floorz;
+        thing.ceilingz = self.tm.ceilingz;
+        thing.x = x;
+        thing.y = y;
+        self.put_mobj(i, thing);
+        self.world.set_thing_position(&self.level, i);
+        if thing.flags & (32768 | MF_NOCLIP) == 0 {
+            let mut k = self.spechit.len();
+            while k > 0 {
+                k -= 1;
+                if k >= self.spechit.len() {
+                    break;
+                }
+                let ld = self.spechit[k];
+                let side = self.point_on_line_side(x, y, ld);
+                let oldside = self.point_on_line_side(oldx, oldy, ld);
+                if side != oldside && ld < self.level.lines.len() && self.level.lines[ld].special != 0 {
+                    if self.unsupported.is_none() {
+                        self.unsupported = Some(Action::KeenDie);
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// The light thinkers of p_lights.c.
@@ -1156,6 +1653,26 @@ impl Game {
         };
     }
 
+    /// What D_Display does to the state the trace sees: R_SetupFrame points the view at the player, and the
+    /// level's first frame starts the melt wipe, whose wipe_initMelt draws one M_Random per column (320).
+    #[total]
+    pub fn display(&mut self) {
+        match self.mobj(self.player.mo) {
+            Some(m) => {
+                self.viewx = m.x;
+                self.viewy = m.y;
+                self.viewangle = m.angle;
+            }
+            None => {}
+        }
+        if !self.wiped {
+            for _ in 0..320 {
+                self.world.rng.m_random();
+            }
+            self.wiped = true;
+        }
+    }
+
     /// G_ReadDemoTiccmd (short tics). The demo marker ends playback.
     #[total]
     fn read_demo_ticcmd(&mut self) {
@@ -1256,6 +1773,9 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         demo_ended: false,
         gametic: 0,
         unsupported: None,
+        tm: Tm { thing: 0, flags: 0, x: 0, y: 0, bbox: [0; 4], floorz: 0, ceilingz: 0, dropoffz: 0, ceilingline: -1, floatok: false, opentop: 0, openbottom: 0, openrange: 0, lowfloor: 0 },
+        spechit: Vec::new(),
+        wiped: false,
     };
     for _ in 0..nlines {
         game.line_validcount.push(0);
