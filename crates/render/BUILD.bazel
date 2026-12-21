@@ -6,6 +6,8 @@ rattle_library(
     deps = [
         "//crates/fixed",
         "//crates/level",
+        "//crates/tables",
+        "//crates/world",
         "//crates/wad",
         "@rattle//library/std",
     ],

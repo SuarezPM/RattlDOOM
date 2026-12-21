@@ -3,6 +3,8 @@
 // where C would stop with I_Error it gives None.
 #![targets("x86_64-linux")]
 
+pub mod view;
+
 use wad::{Wad, check_num_for_name};
 
 #[derive(Clone, Copy, Drop)]

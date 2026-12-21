@@ -1,0 +1,129 @@
+// RL-T018 driver (unproved test harness, no claims). stdin: u32 LE length + WAD, u32 LE length + demo,
+// u32 LE length + the oracle's trace.jsonl.vbuf (70 frames of 320×200). Renders the view before every frame
+// step and prints, per frame, the pixels of the 320×168 view window that differ, and the stray reads so far.
+// Writes our frame k to out/K.raw when asked (u32 after the vbuf: the frame to dump, 0 for none).
+#![targets("x86_64-linux")]
+
+use game::Step;
+
+fn number(out: &mut Vec<u8>, value: i64) {
+    if value < 0 {
+        out.push(b'-');
+    }
+    let mut v: u64 = if value < 0 { (0 - (value + 1)) as u64 + 1 } else { value as u64 };
+    let mut digits = [0u8; 20];
+    let mut n = 0;
+    loop {
+        digits[n] = b'0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    while n > 0 {
+        n -= 1;
+        out.push(digits[n]);
+    }
+}
+
+fn text(out: &mut Vec<u8>, s: &[u8]) {
+    for b in s { out.push(*b); }
+}
+
+fn word(input: &Vec<u8>, at: usize) -> usize {
+    u32::from_le_bytes([input[at], input[at + 1], input[at + 2], input[at + 3]]) as usize
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    let mut chunk = [0u8; 65536];
+    loop {
+        match std::io::read(0, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut k = 0;
+                while k < n {
+                    input.push(chunk[k]);
+                    k += 1;
+                }
+            }
+            Err(_) => return 1,
+        }
+    }
+    let wlen = word(&input, 0);
+    let bytes = &input[4..4 + wlen];
+    let dlen = word(&input, 4 + wlen);
+    let mut demo = Vec::new();
+    let mut k = 0;
+    while k < dlen {
+        demo.push(input[8 + wlen + k]);
+        k += 1;
+    }
+    let vat = 8 + wlen + dlen;
+    let vlen = word(&input, vat);
+    let vbuf = &input[vat + 4..vat + 4 + vlen];
+    let dump = word(&input, vat + 4 + vlen);
+    let wad = match wad::parse(bytes) {
+        Some(w) => w,
+        None => return 2,
+    };
+    let data = match render::init(bytes, &wad) {
+        Some(d) => d,
+        None => return 4,
+    };
+    let sky = match wad::check_num_for_name(&wad, b"SKY1") {
+        Some(_) => {
+            let mut t = 0;
+            let mut found = 0;
+            while t < data.textures.len() {
+                if wad::same_name(&data.textures[t].name, b"SKY1") {
+                    found = t;
+                    break;
+                }
+                t += 1;
+            }
+            found
+        }
+        None => 0,
+    };
+    let mut d = match game::start(bytes, &wad, demo) {
+        Some(d) => d,
+        None => return 3,
+    };
+    let mut view = render::view::new(&data, d.game.skyflatnum, sky);
+    let mut out = Vec::new();
+    loop {
+        match d.step() {
+            Step::Frame(i, _) => {
+                let g = &d.game;
+                let p = g.world.mobjs[g.player.mo];
+                view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.extralight, g.player.fixedcolormap);
+                view.render(bytes, &wad, &g.level, &data);
+                let base = ((i - 1) as usize) * 64000;
+                let mut diff = 0;
+                let mut q = 0;
+                while q < 320 * 168 {
+                    if base + q < vbuf.len() && view.screen[q] != vbuf[base + q] {
+                        diff += 1;
+                    }
+                    q += 1;
+                }
+                text(&mut out, b"frame ");
+                number(&mut out, i as i64);
+                text(&mut out, b" diff ");
+                number(&mut out, diff);
+                text(&mut out, b" stray ");
+                number(&mut out, view.stray_reads as i64);
+                out.push(b'\n');
+                if i as usize == dump {
+                    let _ = std::io::write(2, &view.screen);
+                }
+            }
+            Step::Ended(_) => break,
+            Step::Tic(_) => {}
+        }
+    }
+    let _ = std::io::write(1, &out);
+    0
+}
