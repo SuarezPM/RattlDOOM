@@ -159,6 +159,10 @@ pub struct Game {
     pub intercepts: Vec<Intercept>,
     pub skyflatnum: i32,
     pub extralight: i32,
+    /// P_SlideMove's slidemo, bestslidefrac and bestslideline.
+    pub slide_mo: usize,
+    pub slide_best: i32,
+    pub slide_line: usize,
 }
 
 /// The globals of p_map.c's line attacks and p_maputl.c's trace.
@@ -668,6 +672,43 @@ impl Game {
         }
         if action == Action::FaceTarget {
             self.a_face_target(i);
+            return;
+        }
+        if action == Action::Fall {
+            match self.mobj(i) {
+                Some(mut m) => {
+                    m.flags = m.flags & !2;
+                    self.put_mobj(i, m);
+                }
+                None => {}
+            }
+            return;
+        }
+        if action == Action::XScream {
+            self.mobj_sound(i, 31);
+            return;
+        }
+        if action == Action::Scream {
+            let m = match self.mobj(i) {
+                Some(m) => m,
+                None => return,
+            };
+            let death = info(m.mtype, 14);
+            if death == 0 {
+                return;
+            }
+            let sound = if death >= 59 && death <= 61 {
+                59 + (self.world.rng.p_random() % 3) as i32
+            } else if death == 62 || death == 63 {
+                62 + (self.world.rng.p_random() % 2) as i32
+            } else {
+                death
+            };
+            if m.mtype == 19 || m.mtype == 21 {
+                self.start_sound(None, false, sound);
+            } else {
+                self.mobj_sound(i, sound);
+            }
             return;
         }
         if action == Action::Pain {
@@ -1326,9 +1367,7 @@ impl Game {
             }
             if !self.try_move(i, ptryx, ptryy) {
                 if cur.player >= 0 {
-                    if self.unsupported.is_none() {
-                        self.unsupported = Some(Action::Chase);
-                    }
+                    self.slide_move(i);
                 } else if cur.flags & MF_MISSILE != 0 {
                     if self.unsupported.is_none() {
                         self.unsupported = Some(Action::Explode);
@@ -2150,7 +2189,7 @@ impl Game {
         self.shot.bottomslope = -100 * FRACUNIT / 160;
         self.shot.range = distance;
         self.shot.linetarget = -1;
-        self.path_traverse(t1.x, t1.y, x2, y2, false);
+        self.path_traverse(t1.x, t1.y, x2, y2, 0);
         if self.shot.linetarget >= 0 { self.shot.aimslope } else { 0 }
     }
 
@@ -2169,7 +2208,7 @@ impl Game {
         self.shot.z = t1.z.wrapping_add(t1.height >> 1).wrapping_add(8 * FRACUNIT);
         self.shot.range = distance;
         self.shot.aimslope = slope;
-        self.path_traverse(t1.x, t1.y, x2, y2, true);
+        self.path_traverse(t1.x, t1.y, x2, y2, 1);
     }
 
     /// P_PointOnDivlineSide against the trace.
@@ -2316,7 +2355,7 @@ impl Game {
 
     /// P_PathTraverse with PT_ADDLINES | PT_ADDTHINGS, then P_TraverseIntercepts with the aim or shoot traverser.
     #[partial]
-    fn path_traverse(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, shoot: bool) {
+    fn path_traverse(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, mode: u32) {
         self.validcount = self.validcount.wrapping_add(1);
         self.intercepts = Vec::new();
         let ox = self.level.bmaporgx;
@@ -2378,7 +2417,9 @@ impl Game {
         let mut mapy = yt1;
         for _ in 0..64 {
             self.block_lines_intercepts(mapx, mapy);
-            self.block_things_intercepts(mapx, mapy);
+            if mode != 2 {
+                self.block_things_intercepts(mapx, mapy);
+            }
             if mapx == xt2 && mapy == yt2 {
                 break;
             }
@@ -2405,12 +2446,161 @@ impl Game {
                 return;
             }
             let it = self.intercepts[k];
-            let go = if shoot { self.shoot_traverse(it) } else { self.aim_traverse(it) };
+            let go = if mode == 1 { self.shoot_traverse(it) } else if mode == 2 { self.slide_traverse(it) } else { self.aim_traverse(it) };
             if !go {
                 return;
             }
             if k < self.intercepts.len() {
                 self.intercepts[k].frac = i32::MAX;
+            }
+        }
+    }
+
+    /// PTR_SlideTraverse.
+    #[total]
+    fn slide_traverse(&mut self, it: Intercept) -> bool {
+        if !it.isaline || it.index >= self.level.lines.len() {
+            return false;
+        }
+        let li = self.level.lines[it.index];
+        let mo = match self.mobj(self.slide_mo) {
+            Some(m) => m,
+            None => return false,
+        };
+        let mut blocking = false;
+        if li.flags & ML_TWOSIDED == 0 {
+            if self.point_on_line_side(mo.x, mo.y, it.index) != 0 {
+                return true;
+            }
+            blocking = true;
+        } else {
+            self.line_opening(it.index);
+            if self.tm.openrange < mo.height
+                || self.tm.opentop.wrapping_sub(mo.z) < mo.height
+                || self.tm.openbottom.wrapping_sub(mo.z) > 24 * FRACUNIT
+            {
+                blocking = true;
+            }
+        }
+        if !blocking {
+            return true;
+        }
+        if it.frac < self.slide_best {
+            self.slide_best = it.frac;
+            self.slide_line = it.index;
+        }
+        false
+    }
+
+    /// P_HitSlideLine: clip (xmove, ymove) to slide along the line. R_PointToAngle2(0, 0, …) leaves the view at 0, 0.
+    #[total]
+    fn hit_slide_line(&mut self, ld: usize, xmove: i32, ymove: i32) -> (i32, i32) {
+        if ld >= self.level.lines.len() {
+            return (xmove, ymove);
+        }
+        let l = self.level.lines[ld];
+        if l.slopetype == 0 {
+            return (xmove, 0);
+        }
+        if l.slopetype == 1 {
+            return (0, ymove);
+        }
+        let mo = match self.mobj(self.slide_mo) {
+            Some(m) => m,
+            None => return (xmove, ymove),
+        };
+        let side = self.point_on_line_side(mo.x, mo.y, ld);
+        let mut lineangle = self.point_to_angle2(0, 0, l.dx, l.dy);
+        if side == 1 {
+            lineangle = lineangle.wrapping_add(ANG180);
+        }
+        let moveangle = self.point_to_angle2(0, 0, xmove, ymove);
+        let mut deltaangle = moveangle.wrapping_sub(lineangle);
+        if deltaangle > ANG180 {
+            deltaangle = deltaangle.wrapping_add(ANG180);
+        }
+        let la = lineangle >> ANGLETOFINESHIFT;
+        let da = deltaangle >> ANGLETOFINESHIFT;
+        let movelen = aprox_distance(xmove, ymove);
+        let newlen = fixed_mul(movelen, finecosine(da));
+        (fixed_mul(newlen, finecosine(la)), fixed_mul(newlen, finesine(la)))
+    }
+
+    /// P_SlideMove.
+    #[partial]
+    fn slide_move(&mut self, i: usize) {
+        self.slide_mo = i;
+        let mut hitcount: i32 = 0;
+        loop {
+            hitcount = hitcount.wrapping_add(1);
+            let mo = match self.mobj(i) {
+                Some(m) => m,
+                None => return,
+            };
+            let mut stairstep = hitcount == 3;
+            if !stairstep {
+                let (leadx, trailx) = if mo.momx > 0 {
+                    (mo.x.wrapping_add(mo.radius), mo.x.wrapping_sub(mo.radius))
+                } else {
+                    (mo.x.wrapping_sub(mo.radius), mo.x.wrapping_add(mo.radius))
+                };
+                let (leady, traily) = if mo.momy > 0 {
+                    (mo.y.wrapping_add(mo.radius), mo.y.wrapping_sub(mo.radius))
+                } else {
+                    (mo.y.wrapping_sub(mo.radius), mo.y.wrapping_add(mo.radius))
+                };
+                self.slide_best = FRACUNIT + 1;
+                self.path_traverse(leadx, leady, leadx.wrapping_add(mo.momx), leady.wrapping_add(mo.momy), 2);
+                self.path_traverse(trailx, leady, trailx.wrapping_add(mo.momx), leady.wrapping_add(mo.momy), 2);
+                self.path_traverse(leadx, traily, leadx.wrapping_add(mo.momx), traily.wrapping_add(mo.momy), 2);
+                if self.slide_best == FRACUNIT + 1 {
+                    stairstep = true;
+                }
+            }
+            if !stairstep {
+                self.slide_best = self.slide_best.wrapping_sub(2048);
+                if self.slide_best > 0 {
+                    let newx = fixed_mul(mo.momx, self.slide_best);
+                    let newy = fixed_mul(mo.momy, self.slide_best);
+                    if !self.try_move(i, mo.x.wrapping_add(newx), mo.y.wrapping_add(newy)) {
+                        stairstep = true;
+                    }
+                }
+            }
+            if stairstep {
+                let m = match self.mobj(i) {
+                    Some(m) => m,
+                    None => return,
+                };
+                if !self.try_move(i, m.x, m.y.wrapping_add(m.momy)) {
+                    let m = match self.mobj(i) {
+                        Some(m) => m,
+                        None => return,
+                    };
+                    self.try_move(i, m.x.wrapping_add(m.momx), m.y);
+                }
+                return;
+            }
+            let mut frac = FRACUNIT.wrapping_sub(self.slide_best.wrapping_add(2048));
+            if frac > FRACUNIT {
+                frac = FRACUNIT;
+            }
+            if frac <= 0 {
+                return;
+            }
+            let xmove = fixed_mul(mo.momx, frac);
+            let ymove = fixed_mul(mo.momy, frac);
+            let line = self.slide_line;
+            let (xmove, ymove) = self.hit_slide_line(line, xmove, ymove);
+            let mut m = match self.mobj(i) {
+                Some(m) => m,
+                None => return,
+            };
+            m.momx = xmove;
+            m.momy = ymove;
+            self.put_mobj(i, m);
+            if self.try_move(i, m.x.wrapping_add(xmove), m.y.wrapping_add(ymove)) {
+                return;
             }
         }
     }
@@ -2570,6 +2760,68 @@ impl Game {
         false
     }
 
+    /// P_KillMobj for a monster killed by the player (a player's death is not ported yet).
+    #[partial]
+    fn kill_mobj(&mut self, source: i32, target: usize) {
+        let mut t = match self.mobj(target) {
+            Some(m) => m,
+            None => return,
+        };
+        t.flags = t.flags & !(MF_SHOOTABLE | MF_FLOAT | MF_SKULLFLY);
+        if t.mtype != 18 {
+            t.flags = t.flags & !MF_NOGRAVITY;
+        }
+        t.flags = t.flags | 1048576 | 1024;
+        t.height = t.height >> 2;
+        self.put_mobj(target, t);
+        // killcount is not part of the trace; frags are multiplayer.
+        if t.player >= 0 {
+            if self.unsupported.is_none() {
+                self.unsupported = Some(Action::PlayerScream);
+            }
+            return;
+        }
+        let xdeath = info(t.mtype, 13);
+        let death = info(t.mtype, 12);
+        let spawnhealth = info(t.mtype, 2);
+        if t.health < spawnhealth.wrapping_neg() && xdeath != 0 {
+            self.set_mobj_state(target, if xdeath > 0 { xdeath as usize } else { 0 });
+        } else {
+            self.set_mobj_state(target, if death > 0 { death as usize } else { 0 });
+        }
+        let r = (self.world.rng.p_random() & 3) as i32;
+        match self.mobj(target) {
+            Some(mut m) => {
+                m.tics = m.tics.wrapping_sub(r);
+                if m.tics < 1 {
+                    m.tics = 1;
+                }
+                self.put_mobj(target, m);
+            }
+            None => {}
+        }
+        let item = if t.mtype == 23 || t.mtype == 1 {
+            63
+        } else if t.mtype == 2 {
+            77
+        } else if t.mtype == 10 {
+            73
+        } else {
+            return;
+        };
+        match self.world.spawn_mobj(&self.level, t.x, t.y, world::ONFLOORZ, item) {
+            Some(i) => match self.mobj(i) {
+                Some(mut m) => {
+                    m.flags = m.flags | 131072;
+                    self.put_mobj(i, m);
+                }
+                None => {}
+            },
+            None => {}
+        }
+        let _ = source;
+    }
+
     /// P_SpawnPuff.
     #[partial]
     fn spawn_puff(&mut self, x: i32, y: i32, z: i32) {
@@ -2663,9 +2915,7 @@ impl Game {
         t.health = t.health.wrapping_sub(damage);
         self.put_mobj(target, t);
         if t.health <= 0 {
-            if self.unsupported.is_none() {
-                self.unsupported = Some(Action::Fall);
-            }
+            self.kill_mobj(source, target);
             return;
         }
         if (self.world.rng.p_random() as i32) < info(t.mtype, 8) && t.flags & MF_SKULLFLY == 0 {
@@ -3048,6 +3298,9 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         intercepts: Vec::new(),
         skyflatnum: skyflatnum,
         extralight: 0,
+        slide_mo: 0,
+        slide_best: 0,
+        slide_line: 0,
     };
     for _ in 0..nlines {
         game.line_validcount.push(0);
