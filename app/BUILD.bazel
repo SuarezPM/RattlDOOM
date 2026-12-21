@@ -1,9 +1,9 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# RL-T020: `app WAD DEMO` plays DEMO as -timedemo does and saves every frame from the third gametic on as N.bmp in
+# RL-T020: `rattloom WAD DEMO` plays DEMO as -timedemo does and saves every frame from the third gametic on as N.bmp in
 # the working directory, then reports "timed N gametics" and exits with status 255, like Chocolate Doom's I_Error.
 rattle_binary(
-    name = "app",
+    name = "rattloom",
     deps = [
         "//crates/frame",
         "//crates/game",

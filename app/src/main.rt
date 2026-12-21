@@ -1,4 +1,4 @@
-//! Rattloom's command line: `app WAD DEMO`. It promises nothing about its I/O; the claims are in the crates.
+//! Rattloom's command line: `rattloom WAD DEMO`. It promises nothing about its I/O; the claims are in the crates.
 #![targets("x86_64-linux")]
 
 use game::Step;
@@ -48,12 +48,12 @@ fn fail(message: &str) -> u8 {
 fn main() -> u8 {
     let mut args = match std::env::try_args() {
         Ok(a) => a,
-        Err(_) => return fail("usage: app WAD DEMO\n"),
+        Err(_) => return fail("usage: rattloom WAD DEMO\n"),
     };
     let _ = args.next();
     let (wadpath, demopath) = match (args.next(), args.next()) {
         (Some(w), Some(d)) => (w, d),
-        _ => return fail("usage: app WAD DEMO\n"),
+        _ => return fail("usage: rattloom WAD DEMO\n"),
     };
     let bytes = match std::fs::read(wadpath) {
         Ok(b) => b,
