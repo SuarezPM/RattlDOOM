@@ -3,6 +3,7 @@
 // where C would stop with I_Error it gives None.
 #![targets("x86_64-linux")]
 
+pub mod things;
 pub mod view;
 
 use wad::{Wad, check_num_for_name};
@@ -44,6 +45,18 @@ pub struct RData {
     pub spriteoffset: Vec<i32>,
     pub spritetopoffset: Vec<i32>,
     pub colormaps: Vec<u8>,
+    /// R_InitSpriteDefs: per sprite name, its frames' start in `frames` and their count.
+    pub sprite_first: Vec<usize>,
+    pub sprite_frames: Vec<usize>,
+    pub frames: Vec<SpriteFrame>,
+}
+
+/// spriteframe_t: rotate is -1 (unset), 0 or 1; lump numbers count from firstspritelump.
+#[derive(Clone, Copy, Drop)]
+pub struct SpriteFrame {
+    pub rotate: i32,
+    pub lump: [i32; 8],
+    pub flip: [bool; 8],
 }
 
 /// The bytes of lump `i` as a slice of the file, if they lie inside it.
@@ -291,6 +304,9 @@ pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
         spriteoffset: Vec::new(),
         spritetopoffset: Vec::new(),
         colormaps: Vec::new(),
+        sprite_first: Vec::new(),
+        sprite_frames: Vec::new(),
+        frames: Vec::new(),
     };
     if !init_textures(bytes, wad, &mut data) {
         return None;
@@ -315,6 +331,9 @@ pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
         data.spriteoffset.push(short_at(bytes, off(pl, 4)).wrapping_mul(65536));
         data.spritetopoffset.push(short_at(bytes, off(pl, 6)).wrapping_mul(65536));
     }
+    if !init_sprite_defs(wad, &mut data) {
+        return None;
+    }
     let cm = num_for_name(wad, b"COLORMAP")?;
     let (at, size) = lump_range(bytes, wad, cm)?;
     for k in 0..size {
@@ -324,4 +343,89 @@ pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
         }
     }
     Some(data)
+}
+
+/// R_InstallSpriteLump into the frames of one sprite. False where C stops with I_Error.
+#[partial]
+fn install(temp: &mut Vec<SpriteFrame>, maxframe: &mut i32, lump: i32, frame: i32, rotation: i32, flipped: bool) -> bool {
+    if frame < 0 || frame >= 29 || rotation < 0 || rotation > 8 {
+        return false;
+    }
+    if frame > *maxframe {
+        *maxframe = frame;
+    }
+    let f = frame as usize;
+    if rotation == 0 {
+        if temp[f].rotate != -1 {
+            return false;
+        }
+        temp[f].rotate = 0;
+        for r in 0..8 {
+            temp[f].lump[r] = lump;
+            temp[f].flip[r] = flipped;
+        }
+        return true;
+    }
+    if temp[f].rotate == 0 {
+        return false;
+    }
+    temp[f].rotate = 1;
+    let r = (rotation - 1) as usize;
+    if temp[f].lump[r] != -1 {
+        return false;
+    }
+    temp[f].lump[r] = lump;
+    temp[f].flip[r] = flipped;
+    true
+}
+
+/// R_InitSpriteDefs over info::SPRNAMES (an IWAD alone: modifiedgame is false).
+#[partial]
+pub fn init_sprite_defs(wad: &Wad, data: &mut RData) -> bool {
+    let first = data.firstspritelump;
+    let end = first + data.numspritelumps;
+    for i in 0..138 {
+        let name = info::SPRNAMES[i].as_bytes();
+        let mut temp: Vec<SpriteFrame> = Vec::new();
+        for _ in 0..29 {
+            temp.push(SpriteFrame { rotate: -1, lump: [-1; 8], flip: [true; 8] });
+        }
+        let mut maxframe: i32 = -1;
+        let mut l = first;
+        while l < end && l < wad.lumps.len() {
+            let n = wad.lumps[l].name;
+            let mut same = true;
+            for k in 0..4 {
+                let a = if n[k] >= b'a' && n[k] <= b'z' { n[k] - 32 } else { n[k] };
+                let b = if k < name.len() { name[k] } else { 0 };
+                if a != b {
+                    same = false;
+                }
+            }
+            if same {
+                let lump = (l - first) as i32;
+                if !install(&mut temp, &mut maxframe, lump, n[4] as i32 - 65, n[5] as i32 - 48, false) {
+                    return false;
+                }
+                if n[6] != 0 && !install(&mut temp, &mut maxframe, lump, n[6] as i32 - 65, n[7] as i32 - 48, true) {
+                    return false;
+                }
+            }
+            l += 1;
+        }
+        data.sprite_first.push(data.frames.len());
+        if maxframe == -1 {
+            data.sprite_frames.push(0);
+            continue;
+        }
+        let count = (maxframe + 1) as usize;
+        for f in 0..count {
+            if temp[f].rotate == -1 {
+                return false;
+            }
+            data.frames.push(temp[f]);
+        }
+        data.sprite_frames.push(count);
+    }
+    true
 }

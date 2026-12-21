@@ -12,7 +12,7 @@ for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlie
   "thinkers=$rl/crates/thinkers/src/lib.rt$earlier" "world=$rl/crates/world/src/lib.rt$earlier,fixed,info,level,random,thinkers,wad" \
   "play=$rl/crates/play/src/lib.rt$earlier,fixed,info,level,random,tables,thinkers,wad,world" \
   "game=$rl/crates/game/src/lib.rt$earlier,play,wad" \
-  "render=$rl/crates/render/src/lib.rt$earlier,fixed,level,tables,wad,world" \
+  "render=$rl/crates/render/src/lib.rt$earlier,fixed,info,level,tables,wad,world" \
   "rendermain=$here/rendermain.rt$earlier,game,level,play,wad,world,thinkers,render"
 wadfile=$proj/rattle/x86-model/x86-examples/doom/work/root/usr/share/games/doom/freedoom1.wad
 python3 -I -c '

@@ -5,6 +5,7 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = [
         "//crates/fixed",
+        "//crates/info",
         "//crates/level",
         "//crates/tables",
         "//crates/world",
