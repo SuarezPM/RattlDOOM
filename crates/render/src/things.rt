@@ -310,7 +310,9 @@ impl View {
                 let cclip = if k < cliptop.len() { cliptop[k] } else { -1 };
                 if ofs >= 0 {
                     let col = pl.wrapping_add(ofs as usize);
+                    self.translation = if vis.colormap >= 0 { (vis.mobjflags >> 26) & 3 } else { 0 };
                     self.draw_masked_column(bytes, data, x, col, vis.colormap, iscale, vis.texturemid, sprtopscreen, spryscale, fclip, cclip);
+                    self.translation = 0;
                 }
             }
             frac = frac.wrapping_add(vis.xiscale);

@@ -49,3 +49,10 @@
   - Oracle v6/v7: player field values (`pv`); an optional per-mobj window (RL_TRACE_MOBJS); a door hash without uninitialised fields (F-20).
   - **All four Freedoom demos have game state equal to Chocolate Doom on every tic: 7117 + 7089 + 6042 + 3136 = 23 384 tics** (runs 01MAEZTB2V8EGC0NA8V2MPK4NP, 01MAEZTCS0SVMMMHAD5K3VKPPT, 01MAEZTEBANNA8BC27QG30WC7G, 01MAEZTGBP6AG465G3J5VFNX38).
   - Next: DEMO2–4 frames (other players' colour translation, episode skies, the netgame face background).
+- DEMO2–4 frames:
+  - sky by episode (G_InitNew, SKY1–SKY4, set once per game);
+  - player colour translation (F-23);
+  - the netgame face background (always STFB0, F-21);
+  - ST_Start/HU_Start on the console player's respawn (F-22).
+
+  Totals against the official binary: DEMO1 7085/7116, DEMO2 7087/7088, DEMO3 5981/6041, DEMO4 3134/3135 frames identical. 361 differing pixels in all, all uninitialised composite bytes (F-24). Next (RL-T049 M1 gate): the proof build of all crates with the new code, then a from-nothing verdict, via a medium-lane build coordinated with the campaign session.

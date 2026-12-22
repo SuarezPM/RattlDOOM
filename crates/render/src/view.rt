@@ -181,6 +181,8 @@ pub struct View {
     pub stray_reads: u64,
     /// Per pixel of the last frame: 1 where the drawn byte came from a stray read (diagnostics only).
     pub stray_mask: Vec<u8>,
+    /// R_DrawVisSprite's dc_translation: 0 none, else the mobj's MF_TRANSLATION bits (1 gray, 2 brown, 3 red).
+    pub translation: i32,
     /// With `debug`, per pixel: the column source of its last draw_column write (kind, where, index).
     pub debug: bool,
     pub srcmap: Vec<(u8, u64, u32)>,
@@ -246,6 +248,7 @@ pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
         alloc_order: Vec::new(),
         stray_reads: 0,
         stray_mask: Vec::new(),
+        translation: 0,
         debug: false,
         srcmap: Vec::new(),
         stray_note: (0, 0, 0),
@@ -600,7 +603,19 @@ impl View {
         let mut y = yl;
         while y <= yh {
             let before = self.stray_reads;
-            let c = self.source_byte(bytes, src, (frac >> 16) & 127);
+            // R_DrawTranslatedColumn indexes dc_source[frac >> FRACBITS] without R_DrawColumn's & 127, then maps
+            // the player colours (0x70..0x7f) through translationtables[] before the colormap.
+            let c = if self.translation > 0 {
+                let raw = self.source_byte(bytes, src, frac >> 16);
+                if raw >= 112 && raw <= 127 {
+                    let base: u8 = if self.translation == 1 { 96 } else if self.translation == 2 { 64 } else { 32 };
+                    base + (raw & 15)
+                } else {
+                    raw
+                }
+            } else {
+                self.source_byte(bytes, src, (frac >> 16) & 127)
+            };
             let p = View::shade(data, map, c);
             self.put(x, y, p);
             if x >= 0 && x < SCREENWIDTH && y >= 0 {

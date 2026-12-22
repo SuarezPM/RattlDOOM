@@ -96,7 +96,7 @@ fn main() -> u8 {
     let mut sky = 0;
     let mut t = 0;
     while t < data.textures.len() {
-        if wad::same_name(&data.textures[t].name, b"SKY1") {
+        if wad::same_name(&data.textures[t].name, &sky_name(&demo)) {
             sky = t;
             break;
         }
@@ -108,8 +108,9 @@ fn main() -> u8 {
     };
     let mut view = render::view::new(&data, d.game.skyflatnum, sky);
     let mut face = hud::new_face(d.game.player.weaponowned);
-    let mut bar = hud::new_bar(&bytes, &wad);
+    let mut bar = hud::new_bar(&bytes, &wad, if d.game.netgame() { 0 } else { -1 });
     let mut messages = hud::new_messages();
+    let mut st_starts = 0u32;
     loop {
         match d.step() {
             Step::Frame(i, _) => {
@@ -149,6 +150,12 @@ fn main() -> u8 {
             }
             Step::Tic(_) => {
                 let s = shown(&d.game);
+                if d.game.st_starts != st_starts {
+                    st_starts = d.game.st_starts;
+                    bar.st_start();
+                    face.st_start(d.game.player.weaponowned);
+                    messages.hu_start();
+                }
                 face.update(&s, d.game.st_randomnumber);
                 face.end_tic(d.game.player.health);
                 let code = d.game.player.message;
@@ -165,4 +172,11 @@ fn main() -> u8 {
             }
         }
     }
+}
+
+/// G_InitNew's sky for gamemode retail: SKY1 to SKY4 by the demo's episode (header byte 2), set once per game
+/// (vanilla's "sky never changes" behaviour).
+fn sky_name(demo: &Vec<u8>) -> [u8; 4] {
+    let e = if demo.len() > 2 && demo[2] >= 1 && demo[2] <= 4 { demo[2] } else { 1 };
+    [b'S', b'K', b'Y', b'0' + e]
 }

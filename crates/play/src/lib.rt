@@ -163,6 +163,8 @@ pub struct Game {
     /// G_CheckSpot's body queue (BODYQUESIZE 32) of mobj indices.
     pub bodyque: [i32; 32],
     pub bodyqueslot: i32,
+    /// Counts P_SpawnPlayer for the console player after the start, each of which calls ST_Start and HU_Start.
+    pub st_starts: u32,
     pub leveltime: i32,
     pub onground: bool,
     /// viewx, viewy and viewangle, which R_PointToAngle2 also sets.
@@ -2308,10 +2310,13 @@ impl Game {
         }
         self.world.player_mo[pn] = i as i32;
         self.setup_psprites();
+        if pn == self.consoleplayer {
+            self.st_starts = self.st_starts.wrapping_add(1);
+        }
     }
 
     /// netgame: more than one player in the demo.
-    fn netgame(&self) -> bool {
+    pub fn netgame(&self) -> bool {
         let mut n = 0;
         let mut k = 0;
         while k < 4 {
@@ -4726,6 +4731,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         cp: 0,
         bodyque: [-1; 32],
         bodyqueslot: 0,
+        st_starts: 0,
         consoleplayer: if demo[8] < 4 { demo[8] as usize } else { 0 },
         leveltime: 0,
         onground: false,

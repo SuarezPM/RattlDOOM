@@ -161,6 +161,14 @@ impl Face {
         self.count = self.count.wrapping_sub(1);
     }
 
+    /// ST_Start's ST_initData for the face: st_faceindex 0, st_oldhealth -1, oldweaponsowned = the player's.
+    /// ST_updateFaceWidget's statics (priority, lastattackdown) and st_facecount survive, as in C.
+    pub fn st_start(&mut self, weaponowned: [bool; 9]) {
+        self.index = 0;
+        self.oldhealth = -1;
+        self.oldweaponsowned = weaponowned;
+    }
+
     /// The end of ST_Ticker: st_oldhealth = plyr->health.
     #[total]
     pub fn end_tic(&mut self, health: i32) {
@@ -181,6 +189,13 @@ pub fn new_messages() -> Messages {
 }
 
 impl Messages {
+    /// HU_Start: the message line is cleared and off.
+    pub fn hu_start(&mut self) {
+        self.line = Vec::new();
+        self.on = false;
+        self.counter = 0;
+    }
+
     /// HU_Ticker; `message` is plyr->message (the caller then clears it).
     pub fn tick(&mut self, message: Option<Vec<u8>>) {
         if self.counter != 0 {
@@ -562,13 +577,19 @@ pub struct Bar {
     pub keys_old: [i32; 3],
 }
 
-pub fn new_bar(bytes: &[u8], wad: &Wad) -> Bar {
+/// `faceback`: n of the STFBn patch ST_refreshBackground draws at ST_FX in a netgame, else -1. ST_loadGraphics picks it
+/// once, in ST_Init, when consoleplayer is still 0, so a demo's console player never changes it (notes F-21).
+pub fn new_bar(bytes: &[u8], wad: &Wad, faceback: i32) -> Bar {
     let mut backing = Vec::new();
     for _ in 0..64000 {
         backing.push(0u8);
     }
     if check_num_for_name(wad, b"STBAR").is_some() {
         draw_patch(&mut backing, bytes, wad, b"STBAR", 0, ST_Y);
+    }
+    if faceback >= 0 && faceback < 4 {
+        let name = [b'S', b'T', b'F', b'B', b'0' + faceback as u8];
+        draw_patch(&mut backing, bytes, wad, &name, 143, ST_Y);
     }
     Bar { backing, firsttime: true, armsbg_old: false, arms_old: [-1; 6], face_old: -1, keys_old: [-1; 3] }
 }
@@ -605,6 +626,15 @@ fn key_name(k: i32) -> [u8; 8] {
 }
 
 impl Bar {
+    /// ST_Start: widgets recreated (old values -1, binicons false) and a refresh on the next draw.
+    pub fn st_start(&mut self) {
+        self.firsttime = true;
+        self.armsbg_old = false;
+        self.arms_old = [-1; 6];
+        self.face_old = -1;
+        self.keys_old = [-1; 3];
+    }
+
     /// STlib_updateNum: erase numdigits × digit-width from the backing screen, then draw.
     fn number(&self, screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, prefix: &[u8], x: i32, y: i32, width: i32, num: i32) {
         let (_, _, w, h) = patch_box(bytes, wad, &digit_name(prefix, 0));
