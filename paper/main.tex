@@ -4,29 +4,31 @@
 \pgfplotsset{compat=1.18}
 \newcommand{\tier}[1]{\textsc{#1}}
 \newcommand{\RD}{RattlDOOM}
+\newcommand{\pending}[1]{\textcolor{red}{[pending: #1]}}
 \settopmatter{printfolios=true}
 \begin{document}
 \sloppy
-\title{\RD: Porting Doom to Rattle, a Systems Language with Proofs}
-\subtitle{An experience report on 11{,}435 lines of proved game code that match C pixel for pixel}
+\title{Proved, and Wrong: Porting Doom to Rattle, a Systems Language with Proofs}
+\subtitle{An experience report on \RD, 18{,}000 lines of proved game code checked against C tic by tic}
 \author{SuarezPM}
 \affiliation{\institution{Independent}\country{}}
 \renewcommand{\shortauthors}{SuarezPM}
 
 \begin{abstract}
 Rattle is a Rust-like systems language from Anthropic in which a program is accepted only together with machine-checked
-proofs: \texttt{bazel build} exiting with status 0 is the verdict. Rattle's repository tests its formal x86-64 model on
-Chocolate Doom: the C game plays the first two seconds of a recorded Freedoom demo and writes 70 frames whose SHA-256 is
-pinned. We report on \RD, a new Rattle program that does the same job. It has 14 crates and 11{,}435 lines of Rattle
-with 1{,}494 lines of proof, and needs no axioms. Every function of the game, play, renderer and status bar is proved
-free of panics and undefined behaviour, without any precondition on the level. The BSP walk is proved to terminate.
-Fixed-point arithmetic, the random number generator, the lookup tables and the WAD directory meet functional
-contracts. The proved executable writes the same 70 frames, byte for byte, natively and on the formal x86 model
-(1{,}196{,}325{,}203 steps, against about 250\,M for C). Natively it runs 1.45$\times$ slower than the same code
-built without proofs. Matching C exactly forced the port to make 10 kinds of undefined or implementation-defined
-behaviour explicit, at 493 call sites. One of them, a buffer over-read in texture composition, is visible in the
-picture. The port, its proofs, its oracle and every measurement were produced by an autonomous AI agent in about
-30 hours of calendar time; every number in this report is generated from a ledger of recorded runs.
+proofs. We report on \RD, a port of Chocolate Doom's game logic, software renderer, status bar, menus, intermissions and
+episode endings to Rattle: 18{,}043 lines of Rattle and 1{,}500 lines of specification and proof, with no axioms. Every
+function of the game, renderer and interface is proved free of panics and undefined behaviour, with no assumption about
+the level. We then ask a different question of the same code: does it do what Doom does? An instrumented build of the C
+program is the oracle. On Freedoom's four recorded demos, 23{,}384 tics, every traced game-state field is equal on every
+tic, and 23{,}287 of 23{,}380 frames are byte-identical to the official binary; the other 93 differ only in pixels that C
+reads from memory it never wrote. A random player on all 36 maps extends the comparison to 270{,}000 more tics, and to
+every intermission and ending. The two checks fail independently. The prover accepted six errors in the
+game's behaviour, among them a rule we had ``corrected'' and a write to a temporary copy; only the oracle saw them. Four
+of the six also survived all four demos and fell to the random player within minutes. In the other direction,
+matching C exactly forced us to name 14 kinds of undefined or implementation-defined behaviour, one of them an overflow
+that shortens the reach of Doom's explosions. The port, its proofs and its oracle were produced by an
+autonomous AI agent in about 60 hours of calendar time.
 \end{abstract}
 \maketitle
 
@@ -43,20 +45,20 @@ That hash is an oracle with no slack: one wrong pixel in one frame changes it.
 
 \paragraph{Contributions.}
 \begin{itemize}
-\item \RD, a port of the code paths this demo exercises to Rattle. It covers the WAD and level loaders, thinkers,
-  player and monster logic, the full software renderer, the status bar and the palette. Its frames are byte-identical
-  to the C program's, natively and on Rattle's formal x86 model (\S\ref{sec:fidelity}).
+\item \RD, a playable port of nearly all of Doom to a language with proofs. It covers the WAD and level loaders, monsters,
+  weapons, pickups, every sector and line special of the original Doom, cooperative play, all five skills, the software
+  renderer, the status bar, menus, intermissions and episode endings (\S\ref{sec:port}).
 \item A proof of safety for all of it. The game, play, render and HUD code is \texttt{\#[never\_panics]} or
-  \texttt{\#[total]} with no assumption about the input map. The BSP traversal is total. Core modules meet functional
-  contracts pinned to independent specifications (\S\ref{sec:proofs}).
-\item A ledger of the undefined behaviour that Doom relies on and that a proved port must name: \emph{what Doom hid}
-  (\S\ref{sec:hid}).
-\item Measurements of what the guarantees cost, in proof lines, checking time and run time, and an account of what
-  scaled and what did not in Rattle (Table~\ref{tab:tiers}, \S\ref{sec:lessons}).
+  \texttt{\#[total]} with no assumption about the input map (\S\ref{sec:proofs}).
+\item A fidelity result at the granularity of single tics and pixels, over recorded demos and over random play on every
+  map (\S\ref{sec:fidelity}).
+\item An account of what each check missed: eight behavioural errors, six of them in builds the prover had accepted, and how each was found
+  (\S\ref{sec:wrong}).
+\item A ledger of the undefined behaviour that Doom relies on and that a proved port must name (\S\ref{sec:hid}).
 \end{itemize}
 Every quantitative claim is listed with its evidence in \texttt{paper/claims.jsonl} and tagged with a tier:
 \tier{proved} by the verdict, \tier{tested} by recorded runs, or \tier{trusted} where it rests on tooling we did not
-check.
+check. An earlier version of this report covered only the 71 tics and 70 frames of Rattle's own Doom example.
 
 \section{Background}
 \paragraph{Rattle.} Rattle looks like Rust. Contracts (\texttt{requires}, \texttt{ensures}), loop invariants and
@@ -84,28 +86,31 @@ hash \texttt{fe6663a5\ldots bcf8} and exit status 255 (Chocolate Doom's timedemo
 
 \section{Method}
 \subsection{The C program as oracle}
-We rebuilt the pinned Chocolate Doom from source and checked that it reproduces the hash. We then added a
-logging-only patch, also checked to leave the 70 frames unchanged. Successive versions of the patch dump:
-\begin{itemize}
-\item the level right after setup, as 20 fingerprinted arrays and counters;
-\item every tic's game state: a hash of all thinkers, player view fields and the random index;
-\item the renderer's derived tables;
-\item every frame's raw 320$\times$200 palette-index buffer.
-\end{itemize}
-This turns one 256-bit hash into thousands of comparable facts. The port was then built subsystem by subsystem
-against them. Level loading had to match 20 of 20 fields, and game logic every field on every one of 71 tics. The 3-D
-view had to match on all 70 frames, then the status bar, and finally the BMP writer and its palette transform had to
-reproduce the hash.
+We rebuilt the pinned Chocolate Doom from source and added a logging-only patch, checked to leave the frames unchanged.
+It writes, for every tic, the two random indices, a hash of every thinker (monsters, projectiles, doors, lifts, lights),
+a hash of every sector, and the player's fields in clear; and for every frame, the raw 320$\times$200 palette indices.
+Two trace modes list every object of chosen tics, or post key presses at chosen tics, which gives an oracle for the menus.
 
-Two discoveries came only from the oracle:
+A comparison names the first tic and the first field that differ. This is what made the work tractable: a wrong frame
+says that something is wrong, while ``the random index is one behind at tic 808'' nearly names the missing call.
+
+Two binaries serve as oracle, because one was not enough. The state oracle is our instrumented build. The frame oracle
+is the official Ubuntu binary, since \emph{two builds of the same Chocolate Doom draw different frames}: ours lacks
+memory-mapped WAD files, so reads past the end of a graphic find heap headers in one build and the next graphic in the
+other. Even one build is not deterministic: with address randomisation, two runs of the same demo differ in a few pixels.
+
+\paragraph{Inputs.} Recorded demos came first. They cover little: in 23{,}384 tics no player finishes a level, plays on
+the hardest skill, or opens a menu. We therefore made the demo format the interface of the playable build. The proved
+program reads one input record per tic and writes one frame; a small C program owns the window, the keyboard and the
+clock, and saves what it sends. Every session, human or generated, is then a demo that the C program can replay. We used:
 \begin{itemize}
-\item Freedoom's IWAD carries a \texttt{DEHACKED} lump that patches seven states at start-up. A port of
-  \texttt{info.c} alone cannot match.
-\item With \texttt{-nosound}, \texttt{S\_StartSound} still moves the trace's view to the listener and draws one
-  \texttt{M\_Random} per audible sound. Both effects are observable in the frames.
+\item a seeded random player on each of the 36 maps, at all five skills;
+\item a driver that follows waypoints to a level's exit;
+\item test copies of the WAD in which most two-sided lines end the level, so that a random player goes through chains of
+  exits, intermissions and endings. Both programs load the same file and neither is patched.
 \end{itemize}
 
-\subsection{Structure of the port}
+\subsection{Structure of the port}\label{sec:port}
 The port has 13 library crates and one application. Their dependency order follows Doom's modules:
 \begin{itemize}
 \item \texttt{fixed} and \texttt{random};
@@ -121,8 +126,9 @@ The port has 13 library crates and one application. Their dependency order follo
 \item \texttt{frame}: palette and BMP output.
 \end{itemize}
 Pointers became indices into vectors, and unions became enums. C's global state became explicit context structs
-passed by \texttt{\&mut}. Code paths that the demo never reaches are not ported: an unported action sets an
-\texttt{unsupported} flag and does nothing, so a trace shows where coverage ends.
+passed by \texttt{\&mut}. Not ported are sound output, the automap, saved games, the options menu and the statistics
+screen of network games. The game still makes every call that would start a sound, because those calls draw random
+numbers.
 
 \subsection{Checking the checks}
 A proof shows that the code meets its contract, not that the contract is strong enough. Each contract and each
@@ -141,32 +147,47 @@ The split is itself a finding: safety proofs and differential testing catch disj
 \subsection{Provenance}
 The port was written by an AI agent (Claude, Anthropic) running autonomously inside a research program on Rattle, under
 the direction of the author. Every build, test and measurement was executed through a run ledger. Each run records
-its command, inputs, outputs, toolchain and verdict, and tables and figures are generated from these records, never
-typed by hand.
+its command, inputs, outputs, toolchain and verdict. The effort table and the performance figure are generated from these
+records; Tables~\ref{tab:fidelity} and~\ref{tab:wrong} were compiled by hand from them and from the project's notes.
 
 \section{Results}
 \subsection{Fidelity}\label{sec:fidelity}
-The proved executable plays the demo and writes 70 BMPs whose concatenation has SHA-256
-\texttt{fe6663a52069eca6\ldots 14ab6bcf8}, the oracle's, then exits with status 255 after ``timed 71 gametics''
+\begin{table*}[t]\centering\small
+\begin{tabular}{lrrl}\toprule
+input & tics & state equal & frames \\\midrule
+4 recorded demos (1 single player, 3 cooperative) & 23{,}384 & all & 23{,}287 of 23{,}380 identical$^{a}$ \\
+5 sessions with deaths and an exit & 13{,}258 & all & 8{,}254 of 8{,}254 identical$^{a}$ (4 sessions) \\
+random player, 36 maps, 3 rounds & 162{,}000 & all & not compared \\
+random player through exits, 36 maps, 2 rounds & 108{,}000 & all & 82{,}761 of 82{,}761 intermission and ending frames identical$^{b}$ \\
+menus over a demo & 400 & --- & 399 of 399 equal outside the status-bar face$^{b,c}$ \\
+\bottomrule\end{tabular}
+\caption{Fidelity to Chocolate Doom 3.1.1 (\tier{tested}). $^{a}$Against the official Ubuntu binary, as BMP files.
+$^{b}$Against our instrumented build, as palette indices; of the 25{,}167 in-level frames of the exit sessions, 33
+differ, by at most 4 pixels. $^{c}$One pixel differs, and differs equally with no menu.}\label{tab:fidelity}
+\end{table*}
+
+Table~\ref{tab:fidelity} gives the result. No traced field of the game's state differs on any tic of any session. The 93
+demo frames that differ do so in 361 pixels out of 1.5 billion, and every one of those pixels comes from bytes of a
+composite texture that no patch writes: C reads uninitialised memory there, so there is no right answer to match.
+
+The menu's one systematic difference, the status-bar face, is ours by choice. Doom's menu sounds draw from the random
+sequence that also picks the face; our menu stays outside the game so that opening it cannot change a recording.
+
+\paragraph{The original window.} The first version of \RD{} reproduced the 70 frames of Rattle's own Doom example,
+SHA-256 \texttt{fe6663a5\ldots bcf8}, natively and on Rattle's formal x86 model, in 1{,}196{,}325{,}203 steps
+(\tier{tested}). The present version still reproduces that hash natively. We have not repeated the model run with it.
+
+\paragraph{Hostile input.} 10{,}000 randomly mutated maps produced no crash and no hang in the first version
 (\tier{tested}).
 
-\begin{itemize}
-\item \textbf{Formal x86 model.} Run under \texttt{x86-run}, the same executable writes the same frames in
-  1{,}196{,}325{,}203 steps, in 56 minutes of wall time (\tier{tested}).
-\item \textbf{Longer demos.} Freedoom's four full demos run to their ends: 55{,}918 tics on four maps, each exiting
-  255 with no crash or hang. Beyond the 71 oracle-checked tics they desync, as expected of unported actions; the runs
-  exercise only the safety claim (\tier{tested}).
-\item \textbf{Fuzzing.} 10{,}000 randomly mutated E1M1 maps produced 0 crashes and 0 hangs. Eleven hand-broken maps
-  were each refused by the proved validator with a specific error (\tier{tested}).
-\end{itemize}
-
 \subsection{What is proved}\label{sec:proofs}
-A from-nothing build exits 0 with no axioms (\tier{proved}). Nothing is reused: fresh output base, fresh AnTT cache,
-no disk cache, and Rattle's standard library re-proved too. That build covers all crates and the release target
-\texttt{//app:rattloom}, and takes 329\,s on 4 cores. It establishes:
+A from-nothing build exits 0 with no axioms (\tier{proved}). Nothing is reused: fresh output base, fresh AnTT cache, no
+disk cache, and Rattle's standard library re-proved too. \pending{verdict, wall time and Table~\ref{tab:tiers} for the
+final code; the last such build, 419\,s, predates nightmare, menus and endings, whose crates are proved incrementally}
+It establishes:
 \begin{itemize}
-\item every formerly \texttt{\#[partial]} function of \texttt{game}, \texttt{play}, \texttt{render} and
-  \texttt{hud} is \texttt{\#[never\_panics]}, with no precondition on the level. A malformed map cannot make the
+\item every function of \texttt{game}, \texttt{play}, \texttt{render} and
+  \texttt{hud} is at least \texttt{\#[never\_panics]}, with no precondition on the level. A malformed map cannot make the
   program index out of bounds, overflow or divide by zero.
 \item \texttt{R\_RenderBSPNode} and its whole call chain are \texttt{\#[total]}. The walk descends only to nodes of
   smaller index, which every Freedoom map satisfies and the validator checks, and it visits the viewer's side first.
@@ -176,40 +197,85 @@ no disk cache, and Rattle's standard library re-proved too. That build covers al
   little-endian specification.
 \end{itemize}
 
+\subsection{Proved, and wrong}\label{sec:wrong}
+Safety proofs do not say that a program is the right one. That is well known; what a port with an exact oracle adds is a
+count. Table~\ref{tab:wrong} lists eight behavioural errors. Six were in builds that the prover had accepted. The other two
+were found before we ran it, and break no safety obligation either. None is a weakness of the prover: each program is
+safe, and is not Doom.
+
+\begin{table*}[t]\centering\small
+\begin{tabular}{p{0.52\textwidth}lp{0.27\textwidth}}\toprule
+error in the port & found by & effect in C terms \\\midrule
+a mechanical rewrite wrote a line's special to a temporary copy & demos & one-shot triggers fire again \\
+monsters of a reloaded level drew from a reset random sequence$^{*}$ & bot, dying & every later random event differs \\
+intermission sounds assumed to draw no random numbers$^{*}$ & exit session & random sequence one behind \\
+a missile that explodes half-way through its step stopped there & bot, 36 maps & hits and positions differ \\
+the blast radius had the margin C's overflow loses & bot, 36 maps & an imp hurt that C spares \\
+distant sounds were cut off on map 8 as elsewhere & bot, 36 maps & random sequence one behind \\
+the hardest skill's rules were missing & bot, 36 maps & no respawning, slow shots \\
+a weapon picked up in a level's first tic drew no grin & frames only & 391 pixels of the face \\
+\bottomrule\end{tabular}
+\caption{Behavioural errors that safety proofs do not see. $^{*}$Fixed before the code was first given to the prover; the
+other six were in accepted builds.}\label{tab:wrong}
+\end{table*}
+
+Three observations follow.
+\begin{itemize}
+\item \textbf{Four demos were not enough.} The blast radius, the missile, map 8 and the hardest skill all survived
+  23{,}384 tics of exact agreement. A random player found them in the first runs over all maps, in minutes. After the
+  fixes we ran a further round with seeds chosen afterwards, and it found nothing.
+\item \textbf{Two of the eight were improvements.} The port's authors, reading the C, wrote what it meant: a margin of 32
+  units, a loop that stops when the missile has exploded. The same happened in the renderer, where the port had repaired
+  a clipping error of the original and matched 1{,}434 fewer frames for it.
+\item \textbf{State is not enough either.} The missing grin left every traced field equal. Only the picture showed it.
+\end{itemize}
+
+The test tools need the same suspicion. When a driver of ours crashed on two maps, the comparison printed ``equal on all
+0 tics'' and we first counted both as passed. It now requires the oracle's number of tics.
+
+\paragraph{Drawing that changes the game.} Several errors share a cause that a port must discover: in Doom, showing
+things alters what happens next. The screen wipe draws 320 random numbers; the intermission's background animations and
+its sounds draw more; and the ending of the third episode starts sounds from inside its drawing routine. A port that
+separates simulation from presentation, as one would today, is no longer Doom.
+
 \subsection{What Doom hid}\label{sec:hid}
 Matching C exactly means reproducing what C leaves undefined. Every such site is a ledger entry with its C
-behaviour, the semantics chosen in Rattle, and whether the oracle distinguishes the choice. The ledger has 10 entries
-covering 493 call sites, all cross-checked against the sources by a test:
+behaviour, the semantics chosen in Rattle, and whether the oracle distinguishes the choice. The ledger has 14 entries, and a
+test checks that each of the 748 source lines with wrapping arithmetic belongs to one. That number is an upper bound on
+the places where C could overflow: on some lines the bounds rule it out, and wrapping only spares a proof. The kinds:
 \begin{itemize}
-\item Signed overflow in fixed-point arithmetic accounts for 483 sites (UB-SOV, now \texttt{wrapping\_*}).
-\item \texttt{abs(INT\_MIN)}: 10 sites.
+\item Signed overflow in fixed-point arithmetic (now \texttt{wrapping\_*}): nearly all of those lines.
+\item \texttt{abs(INT\_MIN)}, on 10 lines.
 \item Two lossy 64-to-32-bit casts.
 \item An \texttt{INT\_MIN/0} that slips past \texttt{FixedDiv}'s overflow guard. C would trap here; the port
   saturates.
 \item Left shifts of negative values, replaced by multiplications and proved in range.
 \item Loops that C need not end, such as counter increments up to \texttt{INT\_MAX} and walks of cyclic lists.
   These had to be bounded before they could be \texttt{\#[total]}.
+\item Memory read before it is written: texture bytes no patch covers, and fields of doors and lifts.
+\item A write through a pointer to an object that may just have been freed, when a missile explodes.
+\item An overflowing shift with a visible effect on play, described next.
 \end{itemize}
 
-One entry is visible in the picture. The 32$\times$16 composite texture \texttt{STEP6} is read one column past its
+\paragraph{A shorter blast.} \texttt{P\_RadiusAttack} looks for victims in the map blocks within
+\texttt{(damage+MAXRADIUS)<{}<FRACBITS}. \texttt{MAXRADIUS} is meant as a margin of 32 units, for bodies that reach into a
+block from outside it. But it is already a fixed-point number, so the shift overflows and the margin disappears. A
+monster whose centre lies just beyond the last block is spared by an explosion that touches it. The behaviour is
+undefined in C and is what every x86 build does.
+
+\paragraph{A read past the end.} One entry is visible in the picture. The 32$\times$16 composite texture \texttt{STEP6} is read one column past its
 zone block. Doom draws the bytes found there: the next block's header, then the next composite generated in that
 frame. Without emulating this, frames 2--16 differ by 25 pixels each. The port makes the read explicit and in bounds.
-It is the only ledger entry on which the hash depends. Five entries are never distinguished by the oracle, because no
-input in the demo reaches them. Their semantics are a choice the oracle cannot confirm, and the ledger says so.
+It is the only entry on which the original 70-frame hash depends.
 
 \input{../figures/results}
 \input{../figures/perf}
 
-The figures in Table~\ref{tab:tiers} show where the effort went:
-\begin{itemize}
-\item The largest crates carry almost no proof text. \texttt{play} has 3{,}318 lines of code and 6 lines of AnTT;
-  \texttt{render} has 2{,}728 and 95, mostly loop invariants. The default tactic closes their safety goals once
-  each loop states its bounds.
-\item Proof text concentrates where contracts are functional. \texttt{tables}' 1{,}067 lines are generated
-  specifications of the lookup tables. \texttt{wad} and \texttt{level} state byte-level and structural properties.
-\item Checking time concentrates elsewhere: in \texttt{thinkers} (235\,s, including its tests) and in the large
-  generated tables.
-\end{itemize}
+The largest crates carry almost no proof text. \texttt{play} has 7{,}986 lines of code and 6 lines of AnTT:
+its safety goals are closed by the default tactic once indexing goes through checked accessors and arithmetic that may
+wrap says so. Proof text concentrates where contracts are functional; \texttt{tables}' 1{,}061 lines are generated
+specifications of the lookup tables. \pending{Table~\ref{tab:tiers} and Fig.~\ref{fig:perf} still describe the first
+version}
 
 \section{Lessons}\label{sec:lessons}
 \paragraph{Invariants first.} A \texttt{\#[total]} function whose loops lack invariants lists every goal without
@@ -220,6 +286,15 @@ a handful. Most residual goals were wrapping arithmetic and guarded indexing.
 required a structural fact, children have smaller indices than their parent, that real maps satisfy but the format
 does not enforce. The validator now checks it, and the totality proof uses it. The same pattern bounded a sprite list
 that could be cyclic in corrupted maps.
+
+\paragraph{Safety scales; its cost is in the context.} Growing the game from 71 tics to all of Doom more than doubled
+\texttt{play} without adding a line of proof. The price appeared elsewhere. Adding the intermission's fields to the game
+state reopened an overflow goal in a function nobody had touched: the tactic sees the range facts of every field, and the
+larger context exhausted its budget. In Rattle, the cost of a proof depends on the size of the state it carries.
+
+\paragraph{Marks can be wrong too.} Two functions proved \texttt{\#[total]} in the first version had to be weakened to
+\texttt{\#[never\_panics]}, because the full game reaches Doom's state machine from them, and that machine can cycle.
+The earlier proof was sound for the earlier program.
 
 \paragraph{Exactness exposes semantics.} The proofs forced every overflow to be named. The oracle forced each name to be
 the one C's compiled code actually exhibits. Neither alone would have produced the ledger.
@@ -234,18 +309,23 @@ the one C's compiled code actually exhibits. Neither alone would have produced t
 \item A compiler discrepancy found by the companion differential-testing project was reported upstream.
 \end{itemize}
 
-\paragraph{An agent as porter.} The port took about 30 hours of calendar time from an empty repository to a
-proved, hash-identical program, interleaved with three other projects. What made autonomous work reliable was not
-the proof checker alone but the oracle's granularity: each subsystem had a pass/fail signal long before the final
-hash existed.
+\paragraph{An agent as porter.} From the first commit to the version described here took about 60 hours of calendar time,
+interleaved with three other projects. What made autonomous work reliable was not
+the proof checker alone but the oracle's granularity: each subsystem had a pass/fail signal long before the whole
+worked. The agent's own mistakes were of the ordinary kind: a rewrite by regular expression that changed a meaning, a
+comparison whose empty result read as success, a commit that left out a file.
 
 \section{Threats to validity}
 \begin{itemize}
-\item \textbf{Coverage.} Fidelity is established for one demo window: 71 tics of E1M6, the oracle Rattle itself
-  ships. \RD{} does not yet port sound, menus, input, saving or the monster actions not met in those tics. The
-  longer demos test safety, not fidelity.
+\item \textbf{Coverage.} Equality is tested, not proved, and on finitely many sessions. A random player seldom finds keys
+  or kills a boss, and it reaches natural exits only through our waypoint driver or the altered WADs. All sessions use one
+  WAD, Freedoom: Phase~1, and the interactive build has so far been driven by programs, not by people.
+\item \textbf{What the trace sees.} A field that the instrumentation does not log could differ unnoticed until it affects
+  one that is logged, or a pixel.
+\item \textbf{Counting errors.} Table~\ref{tab:wrong} lists the errors we recorded; others were fixed while the
+  first version of a function was being written. It is not a controlled measurement of defect rates.
 \item \textbf{Trusted base.} The verdict trusts AnTT's kernel, Rattle's translation to proof terms and its code
-  generator. The x86-model run independently confirms the executable's behaviour on this input, not its proofs.
+  generator. The x86-model run of the first version confirms that executable's behaviour on one input, not its proofs.
 \item \textbf{Contract strength.} A proved contract can be weak. We mitigated this with planted defects for every
   contract and with an automatic vacuity probe: a companion tool searched the 299 eligible functions (of 305) for
   contradictory facts and found none. Strength still remains a judgement.
@@ -264,9 +344,10 @@ studies of integer overflow and undefined behaviour in C~\cite{intoverflow,stack
 real program depends on. Differential and translation-validation techniques~\cite{csmith,tv} inform the oracle design.
 
 \section{Conclusion}
-A proof-carrying systems language can run Doom: the same bytes as C, the same bytes on a formal model of the machine,
-with every index, overflow and loop accounted for. What remains is coverage. The unported actions are a
-list in the trace, and the oracle methodology extends to them unchanged.
+A proof-carrying systems language can hold a playable Doom, with every index, overflow and loop accounted for. The safety
+proofs scaled with almost no proof text. They were also silent about six ways in which the accepted program was not Doom. An exact oracle found those, and only once it was driven well beyond the recorded inputs. For ports of existing
+software we would not choose between the two: the proof says that nothing terrible happens, the oracle says that the right
+thing does.
 
 \paragraph{Availability.} Code, oracle traces, ledger-derived data and the scripts that regenerate every table and
 figure: \url{https://github.com/SuarezPM/RattlDOOM} (GPL-2.0-or-later). No game data is redistributed; Freedoom is

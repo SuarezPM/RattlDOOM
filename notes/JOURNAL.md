@@ -92,3 +92,7 @@
   - Proofs 01MAF8476X4NPV61VMMFSCCAMR; state 01MAF85YDMYWDWZBMN72SEKG9E; frames 01MAF86495BECZ27PX2YQEVDY0.
   - Next: the owner's keyboard session, F_StartFinale, then paper v2.
 - RL-T050 episode ends (F-36 to F-38): play::finale, hud::finale, world::bex_string (moved from hud); exit_wad.py, exits.sh, vbuf_diff.py. 72 exit sessions equal in state and frames, claim RL-C16. Proofs 01MAFA2AMSVE3N43FDCAWFHE75, state regression 01MAFA9ZG7R3H2MKJ5Z3JCJM5R, frames 01MAFAA4S39A576D0R1E3N528Z. Next: owner keyboard session closes RL-T050; paper v2 (RL-T052) started.
+- RL-T052 paper v2, first full draft (paper/main.tex; v1 kept as paper/v1-main.tex). Thesis: "Proved, and Wrong", eight behavioural errors, six of them in accepted builds.
+  - Pending in red: a from-nothing verdict of the final code (medium window asked of the campaign session), then Table 3 and Fig. 1 regenerated (tiers.py, experience.py, new perf runs).
+  - UB ledger: 14 entries, 748 lines, stale locations now tested. Claims RL-C17 to RL-C19.
+  - The proved binary of 1a2334e still gives fe6663a5…bcf8 on run.sh's demo (checked by hand, no run id; the fresh verdict will record it).
