@@ -7,7 +7,7 @@
 ghost { from native.List use get_elem? };
 
 use fixed::fixed_mul;
-use info::{MOBJINFO, STATES};
+use info::{State, MOBJINFO, STATES};
 use level::{Level, Node, NONE};
 use random::Rng;
 use thinkers::Thinkers;
@@ -203,6 +203,8 @@ pub struct World {
     pub thinglist: Vec<i32>,
     /// gameskill: sk_baby 0 … sk_nightmare 4.
     pub skill: i32,
+    /// states[] after the IWAD's DEHACKED Frame blocks (deh_states).
+    pub states: Vec<State>,
 }
 
 /// R_PointOnSide: 0 for the front, 1 for the back. Differences wrap as on x86 (RL-UB-0007).
@@ -304,6 +306,7 @@ impl World {
             blocklinks: Vec::new(),
             thinglist: Vec::new(),
             skill,
+            states: base_states(),
         }
     }
 
@@ -434,7 +437,7 @@ impl World {
         if st < 0 || st as usize >= 967 {
             return None;
         }
-        let state = STATES[st as usize];
+        let state = if (st as usize) < self.states.len() { self.states[st as usize] } else { STATES[st as usize] };
         let reactiontime = if self.skill != 4 { info(mtype, MI_REACTIONTIME) } else { 0 };
         let lastlook = (self.rng.p_random() % 4) as i32;
         let subsector = match point_in_subsector(level, x, y) {
@@ -842,6 +845,7 @@ pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame:
         None => return None,
     };
     let mut world = World::new(skill, playeringame);
+    world.states = deh_states(bytes, wad);
     world.size_lists(&level);
     if !world.load_things(&level, &things) {
         return None;
@@ -850,4 +854,101 @@ pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame:
         return None;
     }
     Some((level, world))
+}
+
+/// info.c's states[] as a Vec.
+pub fn base_states() -> Vec<State> {
+    let mut v = Vec::new();
+    let mut i = 0;
+    while i < 967 {
+        v.push(STATES[i]);
+        i += 1;
+    }
+    v
+}
+
+/// DEH_FrameParseLine over the IWAD's DEHACKED lump, as Chocolate Doom loads it at start-up: `Frame N` blocks with
+/// "Sprite number", "Sprite subnumber", "Duration", "Next frame", "Unknown 1" and "Unknown 2" (Codepointers come
+/// from `Pointer` blocks, which Freedoom has none of). Freedoom 0.12's patch changes seven states (D-RL-02).
+pub fn deh_states(bytes: &[u8], wad: &wad::Wad) -> Vec<State> {
+    let mut states = base_states();
+    let lump = match wad::check_num_for_name(wad, b"DEHACKED") {
+        Some(l) => l,
+        None => return states,
+    };
+    let d = match level::lump_bytes(bytes, wad, lump) {
+        Some(d) => d,
+        None => return states,
+    };
+    let mut cur: i64 = -1;
+    let mut at = 0;
+    while at < d.len() {
+        let mut e = at;
+        while e < d.len() && d[e] != b'\n' {
+            e += 1;
+        }
+        let mut a = at;
+        let mut b = e;
+        while a < b && (d[a] == b' ' || d[a] == b'\t') {
+            a += 1;
+        }
+        while b > a && (d[b - 1] == b' ' || d[b - 1] == b'\t' || d[b - 1] == b'\r') {
+            b -= 1;
+        }
+        if b == a {
+            cur = -1;
+        } else if b - a > 6 && &d[a..a + 6] == b"Frame " {
+            cur = parse_int(&d, a + 6, b);
+        } else if d[a] != b'#' && cur >= 0 && (cur as usize) < states.len() {
+            let mut eq = a;
+            while eq < b && d[eq] != b'=' {
+                eq += 1;
+            }
+            if eq < b {
+                let mut ke = eq;
+                while ke > a && (d[ke - 1] == b' ' || d[ke - 1] == b'\t') {
+                    ke -= 1;
+                }
+                let v = parse_int(&d, eq + 1, b);
+                let key = &d[a..ke];
+                let k = cur as usize;
+                if key == b"Sprite number" {
+                    states[k].sprite = v as u16;
+                } else if key == b"Sprite subnumber" {
+                    states[k].frame = v as u32;
+                } else if key == b"Duration" {
+                    states[k].tics = v as i32;
+                } else if key == b"Next frame" {
+                    states[k].next = v as u16;
+                } else if key == b"Unknown 1" {
+                    states[k].misc1 = v as i32;
+                } else if key == b"Unknown 2" {
+                    states[k].misc2 = v as i32;
+                }
+            }
+        } else if d[a] != b'#' {
+            cur = -1;
+        }
+        at = e + 1;
+    }
+    states
+}
+
+/// A decimal integer (optional sign) starting after spaces in d[from..to]; 0 if none.
+fn parse_int(d: &Vec<u8>, from: usize, to: usize) -> i64 {
+    let mut i = from;
+    while i < to && (d[i] == b' ' || d[i] == b'\t') {
+        i += 1;
+    }
+    let mut neg = false;
+    if i < to && d[i] == b'-' {
+        neg = true;
+        i += 1;
+    }
+    let mut v: i64 = 0;
+    while i < to && d[i] >= b'0' && d[i] <= b'9' && v < 1000000000 {
+        v = v * 10 + (d[i] - b'0') as i64;
+        i += 1;
+    }
+    if neg { -v } else { v }
 }

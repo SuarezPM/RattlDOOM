@@ -47,6 +47,8 @@ fn shown(g: &play::Game) -> hud::Shown {
         damagecount: p.damagecount,
         bonuscount: p.bonuscount,
         godmode: p.cheats & 2 != 0,
+        attacker_angle: g.face_attacker_angle(),
+        angle: if g.player.mo < g.world.mobjs.len() { g.world.mobjs[g.player.mo].angle } else { 0 },
     }
 }
 
@@ -112,6 +114,7 @@ fn main() -> u8 {
     };
     let mut view = render::view::new(&data, d.game.skyflatnum, sky);
     let mut face = hud::new_face(d.game.player.weaponowned);
+    let mut bar = hud::new_bar(bytes, &wad);
     let mut out = Vec::new();
     loop {
         match d.step() {
@@ -125,9 +128,10 @@ fn main() -> u8 {
                 ];
                 let sec = g.level.subsectors[p.subsector].sector;
                 let light = if sec >= 0 { g.level.sectors[sec as usize].lightlevel as i32 } else { 0 };
+                view.animtime = g.leveltime - 1;
                 view.render(bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
                 let shown = shown(&d.game);
-                hud::draw(&mut view.screen, bytes, &wad, &shown, &face);
+                bar.draw(&mut view.screen, bytes, &wad, &shown, &face, false);
                 let base = ((i - 1) as usize) * 64000;
                 let mut diff = 0;
                 let mut q = 0;

@@ -380,7 +380,8 @@ impl View {
         }
         let front = level.sectors[fs];
         let back = level.sectors[bs];
-        let texnum = if side.midtexture >= 0 { side.midtexture as usize } else { usize::MAX };
+        let tm = crate::translate(data, true, side.midtexture as i32, self.animtime);
+        let texnum = if tm >= 0 { tm as usize } else { usize::MAX };
         let v1 = level.vertexes[seg.v1];
         let v2 = level.vertexes[seg.v2];
         let mut lightnum = ad(front.lightlevel as i32 >> 4, self.extralight);
@@ -566,7 +567,7 @@ impl View {
         if state >= 967 {
             return;
         }
-        let st = STATES[state];
+        let st = if state < data.states.len() { data.states[state] } else { STATES[state] };
         let f = match frame_at(data, st.sprite as usize, (st.frame & FF_FRAMEMASK) as usize) {
             Some(f) => f,
             None => return,

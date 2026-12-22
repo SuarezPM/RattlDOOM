@@ -22,7 +22,12 @@ pub struct Shown {
     pub attackdown: bool,
     pub damagecount: i32,
     pub bonuscount: i32,
+    /// CF_GODMODE or pw_invulnerability.
     pub godmode: bool,
+    /// R_PointToAngle2 from the player to plyr->attacker, when damagecount != 0 and the attacker is another mobj.
+    pub attacker_angle: Option<u32>,
+    /// plyr->mo->angle.
+    pub angle: u32,
 }
 
 /// The face's state across tics (ST_updateFaceWidget's statics and st_* globals).
@@ -35,13 +40,15 @@ pub struct Face {
     pub painoldhealth: i32,
     pub lastcalc: i32,
     pub oldweaponsowned: [bool; 9],
-    /// A face this port does not compute (attacker turns, evil grin) was needed.
+    /// st_oldhealth: the health at the end of the previous ST_Ticker.
+    pub oldhealth: i32,
+    /// Kept for the trace format; every face is computed now.
     pub unsupported: bool,
 }
 
 #[total]
 pub fn new_face(weaponowned: [bool; 9]) -> Face {
-    Face { index: 0, count: 0, priority: 0, lastattackdown: -1, painoldhealth: -1, lastcalc: 0, oldweaponsowned: weaponowned, unsupported: false }
+    Face { index: 0, count: 0, priority: 0, lastattackdown: -1, painoldhealth: -1, lastcalc: 0, oldweaponsowned: weaponowned, oldhealth: -1, unsupported: false }
 }
 
 impl Face {
@@ -78,9 +85,50 @@ impl Face {
                 self.index = self.pain_offset(p.health).wrapping_add(6);
             }
         }
-        if self.priority < 8 && p.damagecount != 0 {
-            // Damage faces need the attacker; no demo this port plays reaches them yet.
-            self.unsupported = true;
+        // ST_MUCHPAIN 20, ST_TURNCOUNT 35; offsets: turn 3, ouch 5, rampage 7. As in vanilla, "much pain" tests
+        // health - oldhealth > 20, which is a gain, so the ouch face shows only when health rises by more than 20.
+        let much = p.health.wrapping_sub(self.oldhealth) > 20;
+        if self.priority < 8 {
+            match p.attacker_angle {
+                Some(bad) => {
+                    if p.damagecount != 0 {
+                        self.priority = 7;
+                        if much {
+                            self.count = 35;
+                            self.index = self.pain_offset(p.health).wrapping_add(5);
+                        } else {
+                            let (diffang, i) = if bad > p.angle {
+                                let d = bad.wrapping_sub(p.angle);
+                                (d, d > 2147483648)
+                            } else {
+                                let d = p.angle.wrapping_sub(bad);
+                                (d, d <= 2147483648)
+                            };
+                            self.count = 35;
+                            let base = self.pain_offset(p.health);
+                            self.index = if diffang < 536870912 {
+                                base.wrapping_add(7)
+                            } else if i {
+                                base.wrapping_add(3)
+                            } else {
+                                base.wrapping_add(4)
+                            };
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        if self.priority < 7 && p.damagecount != 0 {
+            if much {
+                self.priority = 7;
+                self.count = 35;
+                self.index = self.pain_offset(p.health).wrapping_add(5);
+            } else {
+                self.priority = 6;
+                self.count = 35;
+                self.index = self.pain_offset(p.health).wrapping_add(7);
+            }
         }
         if self.priority < 6 {
             if p.attackdown {
@@ -112,6 +160,200 @@ impl Face {
         }
         self.count = self.count.wrapping_sub(1);
     }
+
+    /// The end of ST_Ticker: st_oldhealth = plyr->health.
+    #[total]
+    pub fn end_tic(&mut self, health: i32) {
+        self.oldhealth = health;
+    }
+}
+
+/// hu_stuff.c's w_message (one line at (0, 0), HU_MSGTIMEOUT 4 seconds) and HU_Ticker, with showMessages 1.
+#[derive(Drop)]
+pub struct Messages {
+    pub line: Vec<u8>,
+    pub on: bool,
+    pub counter: i32,
+}
+
+pub fn new_messages() -> Messages {
+    Messages { line: Vec::new(), on: false, counter: 0 }
+}
+
+impl Messages {
+    /// HU_Ticker; `message` is plyr->message (the caller then clears it).
+    pub fn tick(&mut self, message: Option<Vec<u8>>) {
+        if self.counter != 0 {
+            self.counter = self.counter - 1;
+            if self.counter == 0 {
+                self.on = false;
+            }
+        }
+        match message {
+            Some(m) => {
+                self.line = Vec::new();
+                let mut k = 0;
+                while k < m.len() && self.line.len() < 80 {
+                    self.line.push(m[k]);
+                    k += 1;
+                }
+                self.on = true;
+                self.counter = 140;
+            }
+            None => {}
+        }
+    }
+
+    /// HUlib_drawSText then HUlib_drawTextLine: uppercase, STCFN033…STCFN095, 4 pixels for anything else, stop at
+    /// the right edge.
+    pub fn draw(&self, screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad) {
+        if !self.on {
+            return;
+        }
+        let mut x = 0;
+        let mut k = 0;
+        while k < self.line.len() {
+            let mut c = self.line[k];
+            if c >= b'a' && c <= b'z' {
+                c = c - 32;
+            }
+            if c != b' ' && c >= b'!' && c <= b'_' {
+                let mut name = *b"STCFN000";
+                name[5] = b'0' + c / 100;
+                name[6] = b'0' + (c / 10) % 10;
+                name[7] = b'0' + c % 10;
+                let w = patch_width(bytes, wad, &name);
+                if x + w > 320 {
+                    break;
+                }
+                draw_patch(screen, bytes, wad, &name, x, 0);
+                x += w;
+            } else {
+                x += 4;
+                if x >= 320 {
+                    break;
+                }
+            }
+            k += 1;
+        }
+    }
+}
+
+/// The text of a player message code of crates/play (MSG_BASE + sprite, MSG_MEDINEED, MSG_LOCKED_BASE + k): the
+/// IWAD's DEHACKED BEX [STRINGS] replacement if it has one, else the English default of d_englsh.h.
+pub fn message_text(bytes: &[u8], wad: &Wad, code: i32) -> Option<Vec<u8>> {
+    let (mnemonic, default): (&[u8], &[u8]) = match code {
+        1055 => (b"GOTARMOR", b"Picked up the armor."),
+        1056 => (b"GOTMEGA", b"Picked up the MegaArmor!"),
+        1060 => (b"GOTHTHBONUS", b"Picked up a health bonus."),
+        1061 => (b"GOTARMBONUS", b"Picked up an armor bonus."),
+        1068 => (b"GOTSTIM", b"Picked up a stimpack."),
+        999 => (b"GOTMEDINEED", b"Picked up a medikit that you REALLY need!"),
+        1069 => (b"GOTMEDIKIT", b"Picked up a medikit."),
+        1070 => (b"GOTSUPER", b"Supercharge!"),
+        1062 => (b"GOTBLUECARD", b"Picked up a blue keycard."),
+        1064 => (b"GOTYELWCARD", b"Picked up a yellow keycard."),
+        1063 => (b"GOTREDCARD", b"Picked up a red keycard."),
+        1065 => (b"GOTBLUESKUL", b"Picked up a blue skull key."),
+        1067 => (b"GOTYELWSKUL", b"Picked up a yellow skull key."),
+        1066 => (b"GOTREDSKULL", b"Picked up a red skull key."),
+        1071 => (b"GOTINVUL", b"Invulnerability!"),
+        1072 => (b"GOTBERSERK", b"Berserk!"),
+        1073 => (b"GOTINVIS", b"Partial Invisibility"),
+        1075 => (b"GOTSUIT", b"Radiation Shielding Suit"),
+        1076 => (b"GOTMAP", b"Computer Area Map"),
+        1077 => (b"GOTVISOR", b"Light Amplification Visor"),
+        1074 => (b"GOTMSPHERE", b"MegaSphere!"),
+        1078 => (b"GOTCLIP", b"Picked up a clip."),
+        1079 => (b"GOTCLIPBOX", b"Picked up a box of bullets."),
+        1080 => (b"GOTROCKET", b"Picked up a rocket."),
+        1081 => (b"GOTROCKBOX", b"Picked up a box of rockets."),
+        1082 => (b"GOTCELL", b"Picked up an energy cell."),
+        1083 => (b"GOTCELLBOX", b"Picked up an energy cell pack."),
+        1084 => (b"GOTSHELLS", b"Picked up 4 shotgun shells."),
+        1085 => (b"GOTSHELLBOX", b"Picked up a box of shotgun shells."),
+        1086 => (b"GOTBACKPACK", b"Picked up a backpack full of ammo!"),
+        1087 => (b"GOTBFG9000", b"You got the BFG9000!  Oh, yes."),
+        1088 => (b"GOTCHAINGUN", b"You got the chaingun!"),
+        1089 => (b"GOTCHAINSAW", b"A chainsaw!  Find some meat!"),
+        1090 => (b"GOTLAUNCHER", b"You got the rocket launcher!"),
+        1091 => (b"GOTPLASMA", b"You got the plasma gun!"),
+        1092 => (b"GOTSHOTGUN", b"You got the shotgun!"),
+        1093 => (b"GOTSHOTGUN2", b"You got the super shotgun!"),
+        2000 => (b"PD_BLUEO", b"You need a blue key to activate this object"),
+        2001 => (b"PD_YELLOWO", b"You need a yellow key to activate this object"),
+        2002 => (b"PD_REDO", b"You need a red key to activate this object"),
+        2003 => (b"PD_BLUEK", b"You need a blue key to open this door"),
+        2004 => (b"PD_YELLOWK", b"You need a yellow key to open this door"),
+        2005 => (b"PD_REDK", b"You need a red key to open this door"),
+        _ => return None,
+    };
+    match bex_string(bytes, wad, mnemonic) {
+        Some(v) => Some(v),
+        None => {
+            let mut v = Vec::new();
+            for b in default {
+                v.push(*b);
+            }
+            Some(v)
+        }
+    }
+}
+
+/// DEH_BEXStrParseLine over the IWAD's DEHACKED lump: the value of `NAME = value` in its [STRINGS] section,
+/// spaces trimmed around both sides.
+fn bex_string(bytes: &[u8], wad: &Wad, name: &[u8]) -> Option<Vec<u8>> {
+    let lump = check_num_for_name(wad, b"DEHACKED")?;
+    let (start, len) = lump_range(bytes, wad, lump)?;
+    let end = start.checked_add(len)?;
+    if end > bytes.len() {
+        return None;
+    }
+    let mut in_strings = false;
+    let mut at = start;
+    while at < end {
+        let mut e = at;
+        while e < end && bytes[e] != b'\n' {
+            e += 1;
+        }
+        let mut a = at;
+        let mut b = e;
+        while a < b && (bytes[a] == b' ' || bytes[a] == b'\t') {
+            a += 1;
+        }
+        while b > a && (bytes[b - 1] == b' ' || bytes[b - 1] == b'\t' || bytes[b - 1] == b'\r') {
+            b -= 1;
+        }
+        if b > a && bytes[a] == b'[' {
+            in_strings = b - a >= 9 && &bytes[a..a + 9] == b"[STRINGS]";
+        } else if in_strings && b > a && bytes[a] != b'#' {
+            let mut eq = a;
+            while eq < b && bytes[eq] != b'=' {
+                eq += 1;
+            }
+            if eq < b {
+                let mut ke = eq;
+                while ke > a && (bytes[ke - 1] == b' ' || bytes[ke - 1] == b'\t') {
+                    ke -= 1;
+                }
+                if &bytes[a..ke] == name {
+                    let mut vs = eq + 1;
+                    while vs < b && (bytes[vs] == b' ' || bytes[vs] == b'\t') {
+                        vs += 1;
+                    }
+                    let mut v = Vec::new();
+                    let mut k = vs;
+                    while k < b {
+                        v.push(bytes[k]);
+                        k += 1;
+                    }
+                    return Some(v);
+                }
+            }
+        }
+        at = e + 1;
+    }
+    None
 }
 
 /// V_DrawPatch of the patch lump named `name` at (x, y), offsets applied, into a 320×200 screen.
@@ -268,55 +510,171 @@ fn face_name(index: i32) -> [u8; 8] {
     n
 }
 
-/// ST_Drawer for the full bar: background (STBAR, or STMBARR at the arms if there is no STBAR), then the widgets
-/// in ST_drawWidgets' order.
+/// A patch's (leftoffset, topoffset, width, height), or zeros if missing.
 #[never_panics]
-pub fn draw(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, p: &Shown, face: &Face) {
+fn patch_box(bytes: &[u8], wad: &Wad, name: &[u8]) -> (i32, i32, i32, i32) {
+    match check_num_for_name(wad, name) {
+        Some(l) => match lump_range(bytes, wad, l) {
+            Some((pl, _)) => (
+                render::view::rd16_pub(bytes, pl.wrapping_add(4)),
+                render::view::rd16_pub(bytes, pl.wrapping_add(6)),
+                render::view::rd16_pub(bytes, pl),
+                render::view::rd16_pub(bytes, pl.wrapping_add(2)),
+            ),
+            None => (0, 0, 0, 0),
+        },
+        None => (0, 0, 0, 0),
+    }
+}
+
+/// V_CopyRect from st_backing_screen (the bar alone, rows ST_Y..199 of `backing`) to the screen.
+#[never_panics]
+fn copy_rect(screen: &mut Vec<u8>, backing: &Vec<u8>, x: i32, y: i32, w: i32, h: i32) {
+    let mut yy = y;
+    while yy < y.wrapping_add(h) && yy < 200 {
+        if yy >= 0 {
+            let mut xx = x;
+            while xx < x.wrapping_add(w) && xx < 320 {
+                if xx >= 0 {
+                    let d = (yy as usize) * 320 + (xx as usize);
+                    if d < screen.len() && d < backing.len() {
+                        screen[d] = backing[d];
+                    }
+                }
+                xx = xx.wrapping_add(1);
+            }
+        }
+        yy = yy.wrapping_add(1);
+    }
+}
+
+/// The status bar as Chocolate Doom keeps it: drawn into the screen once (ST_doRefresh), then updated in place
+/// (ST_diffDraw). A changed icon is erased by copying the old patch's box from st_backing_screen, which holds STBAR
+/// only, not STARMS, so erasing an arms number leaves STBAR's pixels under the new one. Numbers are erased and
+/// redrawn every frame; percent signs only on refresh.
+#[derive(Drop)]
+pub struct Bar {
+    pub backing: Vec<u8>,
+    pub firsttime: bool,
+    pub armsbg_old: bool,
+    pub arms_old: [i32; 6],
+    pub face_old: i32,
+    pub keys_old: [i32; 3],
+}
+
+pub fn new_bar(bytes: &[u8], wad: &Wad) -> Bar {
+    let mut backing = Vec::new();
+    for _ in 0..64000 {
+        backing.push(0u8);
+    }
     if check_num_for_name(wad, b"STBAR").is_some() {
-        draw_patch(screen, bytes, wad, b"STBAR", 0, ST_Y);
+        draw_patch(&mut backing, bytes, wad, b"STBAR", 0, ST_Y);
     }
-    draw_num(screen, bytes, wad, b"STTNUM", 44, 171, 3, if p.ready_ammo < 4 { p.ammo[p.ready_ammo] } else { 1994 });
-    let ammo_y = [173, 179, 191, 185];
-    for i in 0..4 {
-        draw_num(screen, bytes, wad, b"STYSNUM", 288, ammo_y[i], 3, p.ammo[i]);
-        draw_num(screen, bytes, wad, b"STYSNUM", 314, ammo_y[i], 3, p.maxammo[i]);
-    }
-    draw_patch(screen, bytes, wad, b"STTPRCNT", 90, 171);
-    draw_num(screen, bytes, wad, b"STTNUM", 90, 171, 3, p.health);
-    draw_patch(screen, bytes, wad, b"STTPRCNT", 221, 171);
-    draw_num(screen, bytes, wad, b"STTNUM", 221, 171, 3, p.armor);
-    draw_patch(screen, bytes, wad, b"STARMS", 104, 168);
-    for i in 0..6 {
-        let x = 111 + ((i % 3) as i32) * 12;
-        let y = 172 + ((i / 3) as i32) * 10;
-        let mut name = [0u8; 8];
-        if p.weaponowned[i + 1] {
-            let s = b"STYSNUM";
-            for k in 0..7 {
-                name[k] = s[k];
-            }
-            name[7] = b'2' + (i as u8);
-        } else {
-            let s = b"STGNUM";
-            for k in 0..6 {
-                name[k] = s[k];
-            }
-            name[6] = b'2' + (i as u8);
+    Bar { backing, firsttime: true, armsbg_old: false, arms_old: [-1; 6], face_old: -1, keys_old: [-1; 3] }
+}
+
+fn digit_name(prefix: &[u8], d: u8) -> [u8; 8] {
+    let mut name = [0u8; 8];
+    for k in 0..prefix.len() {
+        if k < 7 {
+            name[k] = prefix[k];
         }
-        draw_patch(screen, bytes, wad, &name, x, y);
     }
-    draw_patch(screen, bytes, wad, &face_name(face.index), 143, 168);
-    let key_y = [171, 181, 191];
-    for i in 0..3 {
-        let mut k: i32 = if p.cards[i] { i as i32 } else { -1 };
-        if p.cards[i + 3] {
-            k = (i + 3) as i32;
+    let at = if prefix.len() < 8 { prefix.len() } else { 7 };
+    name[at] = b'0' + d;
+    name
+}
+
+fn arms_name(i: usize, owned: i32) -> [u8; 8] {
+    let mut name = [0u8; 8];
+    if owned == 1 {
+        put(&mut name, b"STYSNUM");
+        name[7] = b'2' + (i as u8);
+    } else {
+        put(&mut name, b"STGNUM");
+        name[6] = b'2' + (i as u8);
+    }
+    name
+}
+
+fn key_name(k: i32) -> [u8; 8] {
+    let mut name = *b"STKEYS00";
+    name[6] = b'0' + (if k >= 0 && k < 6 { k as u8 } else { 0 });
+    name[7] = 0;
+    name
+}
+
+impl Bar {
+    /// STlib_updateNum: erase numdigits × digit-width from the backing screen, then draw.
+    fn number(&self, screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, prefix: &[u8], x: i32, y: i32, width: i32, num: i32) {
+        let (_, _, w, h) = patch_box(bytes, wad, &digit_name(prefix, 0));
+        copy_rect(screen, &self.backing, x.wrapping_sub(width.wrapping_mul(w)), y, w.wrapping_mul(width), h);
+        draw_num(screen, bytes, wad, prefix, x, y, width, num);
+    }
+
+    /// STlib_updateMultIcon with patch names given by `name(index)`.
+    fn multicon(screen: &mut Vec<u8>, backing: &Vec<u8>, bytes: &[u8], wad: &Wad, old: &mut i32, inum: i32, x: i32, y: i32,
+                refresh: bool, oldname: [u8; 8], newname: [u8; 8]) {
+        if (*old != inum || refresh) && inum != -1 {
+            if *old != -1 {
+                let (lo, to, w, h) = patch_box(bytes, wad, &oldname);
+                copy_rect(screen, backing, x.wrapping_sub(lo), y.wrapping_sub(to), w, h);
+            }
+            draw_patch(screen, bytes, wad, &newname, x, y);
+            *old = inum;
         }
-        if k >= 0 {
-            let mut name = *b"STKEYS00";
-            name[6] = b'0' + (k as u8);
-            name[7] = 0;
-            draw_patch(screen, bytes, wad, &name, 239, key_y[i]);
+    }
+
+    /// ST_Drawer: refresh on the first frame after ST_Start (and on a wipe), else the in-place update.
+    pub fn draw(&mut self, screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, p: &Shown, face: &Face, wipe: bool) {
+        let refresh = self.firsttime || wipe;
+        if refresh {
+            self.firsttime = false;
+            copy_rect(screen, &self.backing, 0, ST_Y, 320, 32);
+        }
+        self.number(screen, bytes, wad, b"STTNUM", 44, 171, 3, if p.ready_ammo < 4 { p.ammo[p.ready_ammo] } else { 1994 });
+        let ammo_y = [173, 179, 191, 185];
+        for i in 0..4 {
+            self.number(screen, bytes, wad, b"STYSNUM", 288, ammo_y[i], 3, p.ammo[i]);
+            self.number(screen, bytes, wad, b"STYSNUM", 314, ammo_y[i], 3, p.maxammo[i]);
+        }
+        if refresh {
+            draw_patch(screen, bytes, wad, b"STTPRCNT", 90, 171);
+        }
+        self.number(screen, bytes, wad, b"STTNUM", 90, 171, 3, p.health);
+        if refresh {
+            draw_patch(screen, bytes, wad, b"STTPRCNT", 221, 171);
+        }
+        self.number(screen, bytes, wad, b"STTNUM", 221, 171, 3, p.armor);
+        // w_armsbg: a binicon whose value (st_notdeathmatch) is always true here.
+        if !self.armsbg_old || refresh {
+            draw_patch(screen, bytes, wad, b"STARMS", 104, 168);
+            self.armsbg_old = true;
+        }
+        for i in 0..6 {
+            let x = 111 + ((i % 3) as i32) * 12;
+            let y = 172 + ((i / 3) as i32) * 10;
+            let inum = if p.weaponowned[i + 1] { 1 } else { 0 };
+            let mut old = self.arms_old[i];
+            let on = arms_name(i, if old == -1 { 0 } else { old });
+            Bar::multicon(screen, &self.backing, bytes, wad, &mut old, inum, x, y, refresh, on, arms_name(i, inum));
+            self.arms_old[i] = old;
+        }
+        let mut old = self.face_old;
+        let on = face_name(if old == -1 { 0 } else { old });
+        Bar::multicon(screen, &self.backing, bytes, wad, &mut old, face.index, 143, 168, refresh, on, face_name(face.index));
+        self.face_old = old;
+        let key_y = [171, 181, 191];
+        for i in 0..3 {
+            let mut k: i32 = if p.cards[i] { i as i32 } else { -1 };
+            if p.cards[i + 3] {
+                k = (i + 3) as i32;
+            }
+            let mut old = self.keys_old[i];
+            let on = key_name(if old == -1 { 0 } else { old });
+            Bar::multicon(screen, &self.backing, bytes, wad, &mut old, k, 239, key_y[i], refresh, on, key_name(k));
+            self.keys_old[i] = old;
         }
     }
 }
+

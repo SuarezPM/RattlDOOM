@@ -49,6 +49,10 @@ pub struct RData {
     pub sprite_first: Vec<usize>,
     pub sprite_frames: Vec<usize>,
     pub frames: Vec<SpriteFrame>,
+    /// P_InitPicAnims: (istexture, basepic, numpics, speed).
+    pub anims: Vec<(bool, i32, i32, i32)>,
+    /// states[] after the IWAD's DEHACKED patch (world::deh_states), for the player sprites.
+    pub states: Vec<info::State>,
 }
 
 /// spriteframe_t: rotate is -1 (unset), 0 or 1; lump numbers count from firstspritelump.
@@ -307,6 +311,8 @@ pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
         sprite_first: Vec::new(),
         sprite_frames: Vec::new(),
         frames: Vec::new(),
+        anims: Vec::new(),
+        states: world::deh_states(bytes, wad),
     };
     if !init_textures(bytes, wad, &mut data) {
         return None;
@@ -342,7 +348,76 @@ pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
             data.colormaps.push(bytes[p]);
         }
     }
+    init_pic_anims(wad, &mut data);
     Some(data)
+}
+
+/// P_InitPicAnims: the animdefs of p_spec.c that the WAD has (endname, startname); a texture is checked with
+/// R_CheckTextureNumForName, a flat with W_CheckNumForName on its start name.
+fn init_pic_anims(wad: &Wad, data: &mut RData) {
+    let defs: [(bool, &[u8], &[u8]); 22] = [
+        (false, b"NUKAGE3", b"NUKAGE1"), (false, b"FWATER4", b"FWATER1"), (false, b"SWATER4", b"SWATER1"),
+        (false, b"LAVA4", b"LAVA1"), (false, b"BLOOD3", b"BLOOD1"), (false, b"RROCK08", b"RROCK05"),
+        (false, b"SLIME04", b"SLIME01"), (false, b"SLIME08", b"SLIME05"), (false, b"SLIME12", b"SLIME09"),
+        (true, b"BLODGR4", b"BLODGR1"), (true, b"SLADRIP3", b"SLADRIP1"), (true, b"BLODRIP4", b"BLODRIP1"),
+        (true, b"FIREWALL", b"FIREWALA"), (true, b"GSTFONT3", b"GSTFONT1"), (true, b"FIRELAVA", b"FIRELAV3"),
+        (true, b"FIREMAG3", b"FIREMAG1"), (true, b"FIREBLU2", b"FIREBLU1"), (true, b"ROCKRED3", b"ROCKRED1"),
+        (true, b"BFALL4", b"BFALL1"), (true, b"SFALL4", b"SFALL1"), (true, b"WFALL4", b"WFALL1"),
+        (true, b"DBRAIN4", b"DBRAIN1"),
+    ];
+    let mut i = 0;
+    while i < 22 {
+        let (istex, endname, startname) = defs[i];
+        if istex {
+            let b = texture_num(data, startname);
+            let e = texture_num(data, endname);
+            if b >= 0 && e >= 0 {
+                data.anims.push((true, b, e - b + 1, 8));
+            }
+        } else {
+            match (wad::check_num_for_name(wad, startname), wad::check_num_for_name(wad, endname)) {
+                (Some(b), Some(e)) => {
+                    let bb = b as i64 - data.firstflat as i64;
+                    let ee = e as i64 - data.firstflat as i64;
+                    if bb >= 0 && ee >= 0 && bb < 2147483647 && ee < 2147483647 {
+                        data.anims.push((false, bb as i32, (ee - bb + 1) as i32, 8));
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+}
+
+/// R_CheckTextureNumForName (names compare case-blind, as wad::same_name does).
+fn texture_num(data: &RData, name: &[u8]) -> i32 {
+    let mut i = 0;
+    while i < data.textures.len() {
+        if wad::same_name(&data.textures[i].name, name) {
+            return i as i32;
+        }
+        i += 1;
+    }
+    -1
+}
+
+/// texturetranslation[pic] or flattranslation[pic] after P_UpdateSpecials at leveltime `t` (identity for t < 0):
+/// basepic + ((t / speed + pic) % numpics), with the absolute index `pic` as vanilla writes it; a later anim wins.
+pub fn translate(data: &RData, istexture: bool, pic: i32, t: i32) -> i32 {
+    if t < 0 {
+        return pic;
+    }
+    let mut out = pic;
+    let mut k = 0;
+    while k < data.anims.len() {
+        let (ist, base, num, speed) = data.anims[k];
+        if ist == istexture && num > 0 && speed > 0 && pic >= base && pic - base < num {
+            out = base + ((t / speed + pic) % num);
+        }
+        k += 1;
+    }
+    out
 }
 
 /// R_InstallSpriteLump into the frames of one sprite. False where C stops with I_Error.

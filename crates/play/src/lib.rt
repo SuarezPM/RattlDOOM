@@ -265,13 +265,13 @@ fn finecosine(a: u32) -> i32 {
 }
 
 #[total]
-fn state_tics(st: usize) -> i32 {
-    if st < 967 { STATES[st].tics } else { -1 }
+fn state_tics(states: &Vec<info::State>, st: usize) -> i32 {
+    if st < states.len() { states[st].tics } else { -1 }
 }
 
 #[total]
-fn state_next(st: usize) -> usize {
-    if st < 967 { STATES[st].next as usize } else { 0 }
+fn state_next(states: &Vec<info::State>, st: usize) -> usize {
+    if st < states.len() { states[st].next as usize } else { 0 }
 }
 
 #[total]
@@ -1632,7 +1632,7 @@ impl Game {
                 self.remove_mobj(i);
                 return false;
             }
-            let st = STATES[state];
+            let st = if state < self.world.states.len() { self.world.states[state] } else { STATES[state] };
             let mut mo = match self.mobj(i) {
                 Some(m) => m,
                 None => return false,
@@ -1769,7 +1769,7 @@ impl Game {
             mo.tics = mo.tics.wrapping_sub(1);
             self.put_mobj(i, mo);
             if mo.tics == 0 {
-                self.set_mobj_state(i, state_next(mo.state));
+                self.set_mobj_state(i, state_next(&self.world.states, mo.state));
             }
         } else if mo.flags & MF_COUNTKILL != 0 {
             // respawnmonsters is off in this demo.
@@ -2683,7 +2683,7 @@ impl Game {
                 self.player.psprites[position].state = 0;
                 return;
             }
-            let st = STATES[stnum];
+            let st = if stnum < self.world.states.len() { self.world.states[stnum] } else { STATES[stnum] };
             self.player.psprites[position].state = stnum;
             self.player.psprites[position].tics = st.tics;
             if st.misc1 != 0 {
@@ -2696,7 +2696,7 @@ impl Game {
                     return;
                 }
             }
-            stnum = state_next(self.player.psprites[position].state);
+            stnum = state_next(&self.world.states, self.player.psprites[position].state);
             if self.player.psprites[position].tics != 0 {
                 return;
             }
@@ -4072,7 +4072,7 @@ impl Game {
             if psp.state != 0 && psp.tics != -1 {
                 self.player.psprites[i].tics = psp.tics.wrapping_sub(1);
                 if psp.tics.wrapping_sub(1) == 0 {
-                    self.set_psprite(i, state_next(psp.state));
+                    self.set_psprite(i, state_next(&self.world.states, psp.state));
                 }
             }
         }
@@ -4159,6 +4159,17 @@ impl Game {
         if self.player.viewz > mo.ceilingz.wrapping_sub(4 * FRACUNIT) {
             self.player.viewz = mo.ceilingz.wrapping_sub(4 * FRACUNIT);
         }
+    }
+
+    /// ST_updateFaceWidget's badguyangle: R_PointToAngle2 from the player to its attacker, when there is damage and
+    /// an attacker other than the player (viewx/viewy are not state, notes F-7, so this pure version is enough).
+    pub fn face_attacker_angle(&self) -> Option<u32> {
+        if self.player.damagecount == 0 || self.player.attacker < 0 || self.player.attacker as usize == self.player.mo {
+            return None;
+        }
+        let m = self.mobj(self.player.mo)?;
+        let a = self.mobj(self.player.attacker as usize)?;
+        Some(point_to_angle(m.x, m.y, a.x, a.y))
     }
 
     /// P_DeathThink (ANG5 = ANG90 / 18). Pressing use sets PST_REBORN, which G_Ticker turns into a reload.

@@ -150,6 +150,9 @@ pub const NEGONECLIP: i64 = -3_000_000_000;
 
 #[derive(Drop)]
 pub struct View {
+    /// The leveltime of the last P_UpdateSpecials, whose texturetranslation/flattranslation the frame uses; -1 for
+    /// none yet (identity).
+    pub animtime: i32,
     // Tables of R_ExecuteSetViewSize and R_InitTextureMapping.
     pub viewangletox: Vec<i32>,
     pub xtoviewangle: Vec<u32>,
@@ -214,6 +217,7 @@ pub struct View {
 #[never_panics]
 pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
     let mut v = View {
+        animtime: -1,
         viewangletox: Vec::new(),
         xtoviewangle: Vec::new(),
         clipangle: 0,
@@ -1160,7 +1164,7 @@ impl View {
         let mut masked_base: i64 = NULLCLIP;
         match back {
             None => {
-                midtexture = side.midtexture as i32;
+                midtexture = crate::translate(data, true, side.midtexture as i32, self.animtime);
                 markfloor = true;
                 markceiling = true;
                 if line.flags & ML_DONTPEGBOTTOM != 0 {
@@ -1213,7 +1217,7 @@ impl View {
                     markfloor = true;
                 }
                 if worldhigh < worldtop {
-                    toptexture = side.toptexture as i32;
+                    toptexture = crate::translate(data, true, side.toptexture as i32, self.animtime);
                     if line.flags & ML_DONTPEGTOP != 0 {
                         rw_toptexturemid = worldtop;
                     } else {
@@ -1222,7 +1226,7 @@ impl View {
                     }
                 }
                 if worldlow > worldbottom {
-                    bottomtexture = side.bottomtexture as i32;
+                    bottomtexture = crate::translate(data, true, side.bottomtexture as i32, self.animtime);
                     if line.flags & ML_DONTPEGBOTTOM != 0 {
                         rw_bottomtexturemid = worldtop;
                     } else {
@@ -1506,7 +1510,8 @@ impl View {
                 }
                 continue;
             }
-            let lump = data.firstflat.wrapping_add(if picnum >= 0 { picnum as usize } else { 0 });
+            let pic = crate::translate(data, false, picnum, self.animtime);
+            let lump = data.firstflat.wrapping_add(if pic >= 0 { pic as usize } else { 0 });
             let flat = match crate::lump_range(bytes, wad, lump) {
                 Some((at, _)) => at,
                 None => continue,
