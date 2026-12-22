@@ -4,7 +4,6 @@ __pycache__/
 oracle/frames/
 oracle/trace.jsonl.tables.json
 /bazel-*
-/media/*.mp4
 /paper/*.aux
 /paper/*.bbl
 /paper/*.blg
@@ -14,3 +13,4 @@ oracle/trace.jsonl.tables.json
 /paper/*.out
 /paper/*.pdf
 /media/rattldoom-report.pdf
+/media/rattldoom-1080p.mp4

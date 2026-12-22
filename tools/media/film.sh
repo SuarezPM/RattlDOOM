@@ -1,48 +1,35 @@
 #!/bin/bash
-# The film media/rattldoom.mp4, from a real session: the driver plays E1M1 to its exit, the intermission, then E1M2
-# (exit2.lmp). Left: the official Chocolate Doom binary's frames (tools/oracle/ubuntu_demo.sh). Right: the proved
-# program's. Every frame of the session is compared first, and any difference stops the script.
-# Usage: tools/media/film.sh SESSION.lmp C_DIR(with bmp/) RATTLOOM WORKDIR. Needs ImageMagick 7 and ffmpeg.
+# The film (media/rattldoom.mp4, 1280x720, under GitHub's 10 MB; WORKDIR/rattldoom-1080p.mp4 for the release) and the
+# README's images. Every picture is a frame of the game: the pilot plays, the proved program draws, and the opening is first
+# compared with C, tic by tic and pixel by pixel.
+# Usage: tools/media/film.sh RATTLIVE MUSIC.wav WORKDIR     (PYTHON needs numpy and Pillow; also ffmpeg)
+# MUSIC: "Dragged Through Hellfire (Abomination)" by Zander Noriega, CC BY 4.0,
+#   https://opengameart.org/content/dragged-through-hellfire-abomination
+#   sha256 09ae17bca9b6d6563be53c9304be336cad4424bbc4bb6c24de8736532a45a75d
 set -euo pipefail
 . "$(dirname "$0")/../env.sh"
-LMP=$(realpath "$1"); C=$(realpath "$2"); APP=$(realpath "$3"); W=$4; rm -rf "$W"; mkdir -p "$W"/{port,l,r,clips}; W=$(realpath "$W")
-BOLD=${FONT_BOLD:-/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-ExtraBold.ttf}
-REG=${FONT_REG:-/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf}
-BG='#0b0b0d'; RED='#d0241b'; FG='#f2f2f2'; DIM='#9a9aa2'; GREEN='#3ddc84'
-(cd "$W/port" && { "$APP" "$WAD" "$LMP" || [ $? -eq 255 ]; }) 2>/dev/null
-python3 - "$C" "$W" <<'PY'
-import hashlib, os, sys
-C, W = sys.argv[1:]; h = lambda p: hashlib.sha256(open(p, 'rb').read()).digest()
-n = len(os.listdir(W + '/port')); m = len(os.listdir(C + '/bmp')); c = [h(f'{C}/bmp/{i}.bmp') for i in range(1, m + 1)]
-j = 0; at = []
-for i in range(1, n + 1):
-    a = h(f'{W}/port/{i}.bmp')
-    while j < m and c[j] != a: j += 1       # C's melt frames, which the port does not draw
-    assert j < m, f'frame {i} is not in C\'s sequence'
-    at.append(j + 1); j += 1
-print(n, 'frames, all identical; C has', m - n, 'more, in its screen melts')
-cut = list(range(120, 780)) + list(range(1270, 1430))
-for k, i in enumerate(cut):
-    os.symlink(f'{C}/bmp/{at[i - 1]}.bmp', f'{W}/l/{k:05}.bmp'); os.symlink(f'{W}/port/{i}.bmp', f'{W}/r/{k:05}.bmp')
-print(len(cut), 'frames in the film')
-PY
-enc=(-c:v libx264 -crf 18 -pix_fmt yuv420p -r 35)
-card() { # NAME SECONDS TITLE BODY [COLOR]
-  magick -size 1920x1080 "xc:$BG" -font "$BOLD" -pointsize 84 -fill "${5:-$FG}" -gravity center -annotate +0-120 "$3" \
-    -font "$REG" -pointsize 38 -interline-spacing 14 -fill "$DIM" -annotate +0+90 "$4" "$W/$1.png"
-  ffmpeg -loglevel error -y -loop 1 -t "$2" -framerate 35 -i "$W/$1.png" -vf "fade=in:0:12,fade=out:st=$(awk "BEGIN{print $2-0.4}"):d=0.4" "${enc[@]}" "$W/clips/$1.mp4"
-}
-card 1-title 4 "RattlDOOM" "Doom, ported to a language that only builds a program with its proofs" "$RED"
-card 2-what 6 "Proved safe" "Every function of the game and its renderer:\nno panics and no undefined behaviour, for any level.\n18,043 lines · 0 axioms"
-magick -size 1920x1080 "xc:$BG" -font "$BOLD" -pointsize 34 -fill "$FG" -gravity north -annotate -480+90 "Chocolate Doom 3.1.1 · C" -fill "$RED" -annotate +480+90 "RattlDOOM · Rattle, proved" \
-  -font "$REG" -pointsize 32 -fill "$GREEN" -gravity south -annotate +0+110 "one recorded session, played by a test driver · every frame identical" \
-  -fill "$DIM" -pointsize 24 -annotate +0+50 "Freedoom: Phase 1 · parts of the session are cut" "$W/bg.png"
-ffmpeg -loglevel error -y -loop 1 -framerate 35 -i "$W/bg.png" -framerate 35 -i "$W/l/%05d.bmp" -framerate 35 -i "$W/r/%05d.bmp" -filter_complex \
-  "[1]scale=930:698:flags=neighbor[a];[2]scale=930:698:flags=neighbor[b];[0][a]overlay=20:170[x];[x][b]overlay=970:170:shortest=1" "${enc[@]}" "$W/clips/3-play.mp4"
-card 4-same 7 "Tested: it is the same game" "Game state equal to C on 306,642 tics out of 306,642:\nrecorded demos, and random play on all 36 maps"
-card 5-wrong 8 "Proved, and wrong" "The prover accepted six errors in the game's behaviour.\nSafe code, but not Doom. Only comparing with C found them."
-card 6-ai 5 "Built with AI agents" "Claude, by Anthropic, directed by @SuarezPM"
-card 7-end 6 "github.com/SuarezPM/RattlDOOM" "GPL-2.0-or-later · Freedoom assets (BSD-3)\nNot affiliated with id Software, ZeniMax, Bethesda, Microsoft or Anthropic" "$RED"
-for f in "$W"/clips/*.mp4; do echo "file '$f'"; done > "$W/list.txt"
-ffmpeg -loglevel error -y -f concat -safe 0 -i "$W/list.txt" -c copy -movflags +faststart "$rl/media/rattldoom.mp4"
-ffprobe -v error -show_entries format=duration,size -of csv=p=0 "$rl/media/rattldoom.mp4"
+live=$(realpath "$1"); music=$(realpath "$2"); mkdir -p "$3/takes"; cd "$3"; py=${PYTHON:-python3}; film=$rl/tools/media/film; export OPENBLAS_NUM_THREADS=1
+echo "09ae17bca9b6d6563be53c9304be336cad4424bbc4bb6c24de8736532a45a75d  $music" | sha256sum -c --quiet
+"$py" "$rl/tools/media/arm_wad.py" "$WAD" armed.wad; export WAD=$PWD/armed.wad
+"$rl/tools/media/build_director.sh" director.d
+takes=$("$py" -c "import json,re; S=json.load(open('$film/shots.json')); print(*sorted({':'.join(re.fullmatch(r'E(\d)M(\d)-k(\d)-s(\d+)',x[0]).groups()) for k in ('cuts','strip','cells') for x in S[k]}))")
+"$py" "$rl/tools/media/pilot.py" director.d/director "$WAD" takes 2300 6 $takes
+cp "$film/opening.lmp" takes/
+STATE_ONLY=RL=1 setarch -R "$rl/tools/oracle/full_demo.sh" takes/opening.lmp "$PWD/opening.c" > /dev/null 2>&1
+"$rl/tools/vectors/demo_diff.sh" "$PWD/opening.d" takes/opening.lmp "$PWD/opening.c" | grep 'STATE EQUAL on all [1-9]'
+python3 "$rl/tools/live/vbuf_diff.py" "$live" "$WAD" takes/opening.lmp "$PWD/opening.c"
+"$py" "$film/grab.py" "$live" "$WAD"
+
+pids=(); i=0; for r in "0 200" "200 660" "660 715" "715 770" "770 840" "840 905"; do "$py" "$film/film.py" part part$i.mkv $r & pids+=($!); i=$((i+1)); done
+"$py" "$film/film.py" banners "$rl/media" & pids+=($!); for p in "${pids[@]}"; do wait "$p"; done
+for i in 0 1 2 3 4 5; do echo "file 'part$i.mkv'"; done > parts.txt
+# From just before the quiet riff to the drop and on; a splice on the beat brings the song's own last blow to the end of the zoom.
+ffmpeg -loglevel error -y -i "$music" -filter_complex "[0]atrim=115.262:134.129,asetpts=PTS-STARTPTS,afade=in:d=0.02[a];[0]atrim=152.981:159.99,asetpts=PTS-STARTPTS,afade=out:st=5.4:d=1.5[b];[a][b]acrossfade=d=0.01:c1=tri:c2=tri,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[o]" -map "[o]" cut.wav
+end=(-pix_fmt yuv420p -map 0:v -map 1:a -c:a aac -b:a 192k -movflags +faststart -metadata title=RattlDOOM -shortest)
+small=(-c:v libx264 -b:v 2700k -passlogfile pass -vf scale=1280:720:flags=area)
+ffmpeg -loglevel error -y -f concat -i parts.txt -i cut.wav -c:v libx264 -preset slow -crf 19 -tune animation "${end[@]}" rattldoom-1080p.mp4 & big=$!
+ffmpeg -loglevel error -y -f concat -i parts.txt -an "${small[@]}" -preset slow -pass 1 -pix_fmt yuv420p -f null -
+ffmpeg -loglevel error -y -f concat -i parts.txt -i cut.wav "${small[@]}" -preset slow -pass 2 "${end[@]}" "$rl/media/rattldoom.mp4"; wait $big
+webp() { ffmpeg -loglevel error -y -framerate 17.5 -i "$1/%03d.png" -c:v libwebp_anim -lossless 0 -q:v "$2" -compression_level 5 -loop 0 "$3"; }
+webp w 58 "$rl/media/wordmark.webp"; webp b 62 "$rl/media/c-and-rattle.webp"
+ls -l "$rl"/media rattldoom-1080p.mp4

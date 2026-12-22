@@ -4,7 +4,7 @@ Generated from `data/ub-sites.jsonl` by `tools/what_doom_hid.py` (do not edit by
 Chocolate Doom 3.1.1 relies on undefined or implementation-defined C behaviour that the Rattle port had to make
 explicit; see `tools/rl-ub-site.schema.json` for the fields.
 
-**14 ledger entries**, covering **763 Rattle call sites** (`covers`, cross-checked against the
+**14 ledger entries**, covering **767 Rattle call sites** (`covers`, cross-checked against the
 sources by `tests/test_ub_ledger.py`).
 
 ## By kind and semantics
@@ -19,7 +19,7 @@ sources by `tests/test_ub_ledger.py`).
 | UB-SHIFT | proved-in-range | 1 | 0 |
 | UB-SHIFT | wrapping | 1 | 0 |
 | UB-SOV | other | 1 | 0 |
-| UB-SOV | wrapping | 2 | 753 |
+| UB-SOV | wrapping | 2 | 757 |
 | UB-UNINIT | zero-init | 2 | 0 |
 
 ## By subsystem
@@ -119,12 +119,12 @@ C, `src/doom/p_inter.c:830`:
   831 
 ```
 
-Rattle, `crates/play/src/lib.rt:4351`:
+Rattle, `crates/play/src/lib.rt:4390`:
 
 ```rust
- 4350                     let mass = info(t.mtype, 18);
- 4351                     let mut thrust = if mass != 0 { damage.wrapping_mul(FRACUNIT >> 3).wrapping_mul(100).wrapping_div(mass) } else { 0 };
- 4352                     if damage < 40 && damage > t.health && t.z.wrapping_sub(inf.z) > 64 * FRACUNIT && self.world.rng.p_random() & 1 != 0 {
+ 4389                     let mass = info(t.mtype, 18);
+ 4390                     let mut thrust = if mass != 0 { damage.wrapping_mul(FRACUNIT >> 3).wrapping_mul(100).wrapping_div(mass) } else { 0 };
+ 4391                     if damage < 40 && damage > t.health && t.z.wrapping_sub(inf.z) > 64 * FRACUNIT && self.world.rng.p_random() & 1 != 0 {
 ```
 
 INT_MIN / -1 overflows (UB in C, SIGFPE on x86-64 idiv); the port's wrapping_div returns INT_MIN instead. Division by zero is guarded as in C's callers (mass 0 → no thrust in the port; stop > start in R_StoreWallRange). Not reached on the demo.

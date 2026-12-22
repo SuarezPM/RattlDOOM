@@ -1,22 +1,23 @@
-# RattlDOOM
+<a href="media/rattldoom.mp4"><img src="media/wordmark.webp" width="100%" alt="RattlDOOM, written in 231 games of Doom, all of them running"></a>
 
-**Doom, ported to [Rattle](https://github.com/anthropics/rattle), a language that only builds a program together with its
-proofs. No panics and no undefined behaviour, for any level. The same game as the C original, tic by tic.**
+**Doom in [Rattle](https://github.com/anthropics/rattle), a language that only builds a program together with its proofs.**
+[Watch the film](media/rattldoom.mp4) (26 s, sound on) · [Play](#play) · [What is proved](#what-is-proved) · [What Doom hid](#what-doom-hid)
 
-![RattlDOOM: Chocolate Doom 3.1.1 in C on the left, the proved Rattle port on the right, the same frame](media/hero.png)
+<img src="media/c-and-rattle.webp" width="100%" alt="One picture in eight strips, C and Rattle by turns, closing into a single frame">
+
+Four strips are C. Four are Rattle.
 
 | | |
 |---|---|
-| Proofs | every function of the game, renderer and interface is free of panics and undefined behaviour; `bazel build` from nothing: exit 0, no axioms, 492 s |
-| Same game state as C | every traced field on every tic: 4 recorded demos (23 384 tics), 5 sessions with deaths and exits (13 258), random play on all 36 maps (162 000), exits and endings (108 000) |
-| Same frames as C | 23 287 of the demos' 23 380 are byte-identical to the official Chocolate Doom binary; the other 93 differ only in pixels that C reads from memory it never wrote |
-| Cost of the proofs at run time | 1.72 times the processor time of the same source without proofs; still about 20 times faster than the game needs |
+| **Proved** | no panics and no undefined behaviour in the game, the renderer and the interface, for any level; no axioms |
+| **Compared with C** | the same game state on all 522 642 tics: recorded demos, deaths and exits, random play and fights on all 36 maps |
+| **Frames** | 23 287 of the demos' 23 380 identical to the official Chocolate Doom binary; the other 93 differ only in pixels that C reads from memory it never wrote |
+| **Cost of the proofs** | 1.72 times the processor time of the same source without them; still about 20 times faster than the game needs |
 
-The equality with C is tested, not proved. The report in `paper/`, *Proved, and Wrong*, is about that difference: six
+The equality with C is tested, not proved. The report in `paper/`, *Proved, and Wrong*, is about that difference: seven
 errors in the game's behaviour were in builds that the prover had accepted.
 
-The film (`media/rattldoom.mp4`, attached to the release; made by `tools/media/film.sh`) shows one session, C on the left and
-Rattle on the right. All of its 1 751 frames are identical.
+<img src="media/four-games.png" width="100%" alt="Four levels of Freedoom, played by the port">
 
 ## Play
 
@@ -46,24 +47,24 @@ There are no `axioms` and no `proved = False` in the release targets. `//app:rat
 
 | crate | .rt lines | .antt lines | proof time (s) |
 |---|---:|---:|---:|
-| play | 7986 | 6 | 62.1 |
-| render | 2881 | 95 | 70.2 |
-| tables | 1431 | 1067 | 148.8 |
-| hud | 1328 | 6 | 60.3 |
-| info | 1206 | 0 | 23.9 |
-| world | 1113 | 6 | 186.9 |
-| level | 924 | 95 | 280.5 |
-| live | 324 | 6 | 32.8 |
-| thinkers | 241 | 24 | 166.8 |
-| app | 198 | 6 | 15.1 |
-| wad | 134 | 117 | 12.9 |
-| game | 96 | 6 | 13.7 |
-| frame | 84 | 22 | 7.8 |
-| random | 53 | 6 | 10.6 |
-| fixed | 44 | 38 | 22.0 |
-| **total** | **18043** | **1500** | **1114** |
+| play | 8025 | 6 | 41.7 |
+| render | 2881 | 95 | 20.0 |
+| tables | 1431 | 1067 | 14.2 |
+| hud | 1328 | 6 | 40.6 |
+| info | 1206 | 0 | 5.3 |
+| world | 1113 | 6 | 21.4 |
+| level | 924 | 95 | 10.8 |
+| live | 324 | 6 | 17.5 |
+| thinkers | 241 | 24 | 184.7 |
+| app | 198 | 6 | 23.5 |
+| wad | 134 | 117 | 323.7 |
+| game | 96 | 6 | 104.8 |
+| frame | 84 | 22 | 169.8 |
+| random | 53 | 6 | 139.8 |
+| fixed | 44 | 38 | 150.4 |
+| **total** | **18082** | **1500** | **1268** |
 
-Source: `data/tiers.jsonl`, run `01MAFAMTHJN96BKV94AJ6B6B2W`.
+Source: `data/tiers.jsonl`, run `01MAFGCY2KXVZT648WMN4BW2X2`.
 
 ## What Doom hid
 
@@ -89,6 +90,7 @@ RATTLE_ROOT=/path/to/rattle tools/vectors/app.sh /tmp/rl    # 70 frames, SHA-256
 | frames equal to the official binary | `tools/oracle/ubuntu_demo.sh`, `tools/vectors/demo_frames.sh` |
 | random play on 36 maps | `tools/live/maps.sh 1500 7001` |
 | exits, intermissions, endings | `tools/live/exit_wad.py`, `tools/live/exits.sh 52 1500 900` |
+| fights with every weapon | `tools/media/pilot.py`, `tools/live/fights.sh` |
 | menus | `tools/live/menu_test.py` |
 | cost of the proofs | `tools/perf_long.py` |
 
@@ -96,7 +98,7 @@ Every number has an entry in `paper/claims.jsonl` with the recorded runs behind 
 
 ## How it was made
 
-[@SuarezPM](https://github.com/SuarezPM) set the goals and limits, designed and coordinated the agent workflows, and read
+Pablo M. Suárez ([@SuarezPM](https://github.com/SuarezPM)) set the goals and limits, designed and coordinated the agent workflows, and read
 part of the code and proofs. Claude (Opus 5.5 and 5.6, by Anthropic) did the technical work: the port, the proofs, the
 tests and a draft of the report. The code has not had a line-by-line human review; the build and the comparison with C are
 what vouch for it. See the report's section on AI use.
@@ -113,7 +115,11 @@ what vouch for it. See the report's section on AI use.
 ## License and trademarks
 
 GPL-2.0-or-later, like Chocolate Doom and id Software's 1997 source release (see `LICENSE` and `NOTICE`). No game data is
-included; tests use [Freedoom](https://freedoom.github.io/) (BSD-3-Clause).
+included; tests and pictures use [Freedoom](https://freedoom.github.io/) (BSD-3-Clause).
+
+Music of the film: ["Dragged Through Hellfire (Abomination)"](https://opengameart.org/content/dragged-through-hellfire-abomination)
+by Zander Noriega, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened. `tools/media/film.sh` makes the film and
+the pictures from the game itself.
 
 RattlDOOM is an independent project. **It is not affiliated with or endorsed by id Software, ZeniMax, Bethesda, Microsoft
 or Anthropic.** DOOM is a trademark of its owners, and Rattle is Anthropic's project. The code keeps its original internal
