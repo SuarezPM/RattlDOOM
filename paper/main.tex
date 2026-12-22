@@ -22,9 +22,9 @@ axioms. Every function of the game and its renderer is proved free of panics and
 then compare it with the C program, tic by tic and pixel by pixel. Over four recorded demos (23{,}384 tics) and random
 play on all 36 maps (270{,}000 tics), every traced field of the game's state is equal on every tic. Getting there exposed
 six errors in builds that the prover had accepted. Four of them also survived the recorded demos and fell only to random
-play. The opposite check paid too: matching C forced us to name 14 kinds of undefined or implementation-defined behaviour,
+play. The opposite check paid too: matching C forced us to record 14 cases of undefined or implementation-defined behaviour,
 including an overflow that shortens the reach of Doom's explosions. The port, its proofs and its tests were written by
-AI agents; we describe how its work was checked and what those checks missed.
+AI agents; we describe how their work was checked and what those checks missed.
 \end{abstract}
 \maketitle
 
@@ -53,10 +53,10 @@ a different game.
   all 36 maps, and frames equal except where C draws uninitialised memory (\S\ref{sec:fidelity}).
 \item A case-by-case account of eight behavioural errors, six of them in accepted builds: what each was, which input
   exposed it, and why the proofs were silent (\S\ref{sec:wrong}).
-\item A ledger of 14 kinds of undefined or implementation-defined behaviour that Doom depends on and an exact port must
-  reproduce (\S\ref{sec:hid}).
+\item A ledger of 14 cases of undefined or implementation-defined behaviour that a port of Doom meets, with the choice made in
+  each (\S\ref{sec:hid}).
 \end{itemize}
-Each quantitative claim has an entry in \texttt{paper/claims.jsonl} with the recorded runs behind it, tagged \tier{proved}
+The main quantitative claims have entries in \texttt{paper/claims.jsonl} with the recorded runs behind them, tagged \tier{proved}
 (by the build), \tier{tested} (by runs) or \tier{trusted} (tools we did not check).
 
 \section{Background}
@@ -133,7 +133,7 @@ numbers.
 
 \subsection{Checking the checks}
 A proof shows that the code meets its contract, not that the contract is strong enough. Each contract and each
-oracle comparison was therefore tested with a planted defect: we broke a body on purpose and confirmed that the build
+comparison was therefore tested with a planted defect: we broke something on purpose and confirmed that the build
 or the test refused it.
 \begin{itemize}
 \item Nine planted defects were refused by the prover: three in fixed-point arithmetic, one in the random generator,
@@ -141,6 +141,8 @@ or the test refused it.
   descent.
 \item Seven were caught only by the oracle: a missing thinker unlink, a spawn-time tic count, player friction,
   damage, sector light, the status-bar face and the palette.
+\item The comparisons added for the full game refused a menu one item off, nine altered pixels in one intermission frame, and
+  an input changed by one unit of turn, and accepted the unchanged program.
 \end{itemize}
 The split is itself a finding: safety proofs and differential testing catch disjoint classes of mistakes, and
 \RD{} needed both.
@@ -152,7 +154,7 @@ The split is itself a finding: safety proofs and differential testing catch disj
 \begin{tabular}{lrrl}\toprule
 input & tics & state equal & frames \\\midrule
 4 recorded demos (1 single player, 3 cooperative) & 23{,}384 & all & 23{,}287 of 23{,}380 identical$^{a}$ \\
-5 sessions with deaths and an exit & 13{,}258 & all & 8{,}254 of 8{,}254 identical$^{a}$ (4 sessions) \\
+5 sessions, some with deaths or a natural exit & 13{,}258 & all & 8{,}254 of 8{,}254 identical$^{a}$ (4 sessions) \\
 random player, 36 maps, 3 rounds & 162{,}000 & all & not compared \\
 random player through exits, 36 maps, 2 rounds & 108{,}000 & all & 82{,}761 of 82{,}761 intermission and ending frames identical$^{b}$ \\
 menus over a demo & 400 & --- & 399 of 399 equal outside the status-bar face$^{b,c}$ \\
@@ -256,7 +258,7 @@ the places where C could overflow: on some lines the bounds rule it out, and wra
 \texttt{(damage+MAXRADIUS)<{}<FRACBITS}. \texttt{MAXRADIUS} is meant as a margin of 32 units, for bodies that reach into a
 block from outside it. But it is already a fixed-point number, so the shift overflows and the margin disappears. A
 monster whose centre lies just beyond the last block is spared by an explosion that touches it. The behaviour is
-undefined in C and is what every x86 build does.
+undefined in C; the build we compare with behaves this way.
 
 \paragraph{A read past the end.} One entry is visible in the picture. The 32$\times$16 composite texture \texttt{STEP6} is read one column past its
 zone block. Doom draws the bytes found there: the next block's header, then the next composite generated in that
@@ -347,7 +349,7 @@ The agents also wrote both the port and the tools that judge it. \S\ref{sec:thre
 \section{Related work}
 \paragraph{What proofs leave open.} Fonseca et al.\ found 16 bugs in three verified distributed systems, mostly where
 verified code meets unverified assumptions~\cite{fonseca}. Random testing found no bug in the verified parts of
-CompCert~\cite{csmith,compcert}, whose specification is the full semantics of C. Our case lies between: the proofs hold
+CompCert~\cite{csmith,compcert}, whose specification covers the meaning of whole source programs. Our case lies between: the proofs hold
 inside the program, and what they omit is not an interface but the intended behaviour itself. Closest to us, Philipp
 reports an AI agent that wrote verified security software in Ada/SPARK and describes defects that passed every proof
 and fell to standard test vectors or to another implementation~\cite{philipp}. We reach the same conclusion with a

@@ -101,3 +101,6 @@
   - Close related work found: Philipp 2026 (arXiv:2607.14340), Ioannidis et al. ICFP 2026, room and (Lean)DOOM.
   - Open: what the owner reviewed (AI use section), author name, venue, arXiv endorsement.
 - RL-T052: owner's decisions (preprint only, real name to be given, no arXiv endorsement: Zenodo first; AI use section in the owner's terms). README rewritten for the full game, Claude no longer named as an author, CITATION.cff and .zenodo.json added. Launch copy and media still describe v1.
+- Reviewer's pass over the paper: "every comparison was tested with a planted defect" was not true of the comparisons added this week; planted now (tools/live/planted.sh, run 01MAFCAGMHAKK17J68JPXCNV0H, RL-C22). Also corrected: 14 *cases*, not kinds; claims about CompCert's specification and about "every x86 build".
+- Launch material redone for the full game: film from a real session against the official binary (tools/media/film.sh), images, blog, social, press, plan.
+- Everything left needs the owner: name, reading the paper, a keyboard session (closes RL-T050), Zenodo account. Loop stopped.

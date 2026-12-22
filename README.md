@@ -15,6 +15,9 @@ proofs. No panics and no undefined behaviour, for any level. The same game as th
 The equality with C is tested, not proved. The report in `paper/`, *Proved, and Wrong*, is about that difference: six
 errors in the game's behaviour were in builds that the prover had accepted.
 
+The film (`media/rattldoom.mp4`, attached to the release; made by `tools/media/film.sh`) shows one session, C on the left and
+Rattle on the right. All of its 1 751 frames are identical.
+
 ## Play
 
 ```bash
