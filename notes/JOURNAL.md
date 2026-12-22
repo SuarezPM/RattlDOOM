@@ -37,3 +37,8 @@
   - P_InitPicAnims plus the anim half of P_UpdateSpecials (texturetranslation and flattranslation in the renderer, vanilla's absolute-index formula).
   - The DEHACKED Frame blocks are now applied at runtime (world::deh_states). The static info.c table lacked Freedoom's 7 patched states (FF_FULLBRIGHT on the zombie, minigun and tripod attacks; super shotgun flash durations): D-RL-02 had been noted but was never needed in the 71-tic window.
   - Run 01MAEYAQC1WXXPWY9FDT4YFVZR; DEMO1 state is still equal on all 7117 tics.
+- RL-T048 (cont.): DEMO1 frames 5651 → 7085/7116 equal to the official (Ubuntu, -mmap) binary.
+  - The last 31 frames have one pixel each, all from uninitialised composite bytes (F-18).
+  - New tools: ubuntu_demo.sh (in bwrap), demo_render.sh (vbuf compare with a per-pixel stray mask), pixel_sources.py (column source per pixel), frame_report.py.
+  - Bugs found along the way: the test drivers passed armor 0 to the HUD; the port had "fixed" R_DrawColumnInCache.
+  - Next: DEMO2–DEMO4 need co-op multiplayer (F-9) and the episode sky (SKY2–SKY4, still hardcoded to SKY1 in the drivers).
