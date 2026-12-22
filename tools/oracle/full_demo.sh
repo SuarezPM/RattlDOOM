@@ -1,0 +1,26 @@
+#!/bin/bash
+# RL-T042: run the instrumented Chocolate Doom 3.1.1 (work/choco-instr4, logging-only patch) on one whole demo lump of
+# freedoom1.wad, natively, with run.sh's environment and config. Writes into OUT: trace.jsonl (+ .tics.jsonl, .setup.json,
+# .vbuf), frames.sha256 (one line per frame: index sha256), messages, status. BMPs are hashed and deleted.
+# Usage: tools/oracle/full_demo.sh DEMO1|DEMO2|DEMO3|DEMO4 OUT [BIN]
+set -euo pipefail
+. "$(dirname "$0")/../env.sh"
+D=$1; OUT=$2; BIN=${3:-$rl/work/choco-instr4/chocolate-doom}
+DOOM=$RATTLE_ROOT/x86-model/x86-examples/doom
+rm -rf "$OUT" && mkdir -p "$OUT/run" && cd "$OUT/run"
+python3 -I - "$WAD" "$D" <<'PY'
+import struct, sys
+w = open(sys.argv[1], 'rb').read(); n, off = struct.unpack('<II', w[4:12])
+for i in range(n):
+    p, sz, name = struct.unpack('<II8s', w[off + 16 * i:off + 16 * i + 16])
+    if name.rstrip(b'\0').decode() == sys.argv[2]: open('demo.lmp', 'wb').write(w[p:p + sz])
+PY
+status=0
+env -i HOME=. SDL_VIDEODRIVER=offscreen SDL_VIDEO_OFFSCREEN_SAVE_FRAMES=1 SDL_FRAMEBUFFER_ACCELERATION=0 SDL_NO_SIGNAL_HANDLERS=1 \
+  RL_TRACE="$OUT/trace.jsonl" \
+  "$BIN" -iwad "$WAD" -mmap -nosound -nogui -geometry 320x200 -config "$DOOM/doom.cfg" -extraconfig "$DOOM/doom.cfg" -timedemo demo \
+  > "$OUT/messages" 2>&1 || status=$?
+echo "$status" > "$OUT/status"
+ls SDL_window* | sort -V | nl -w1 -s' ' | while read -r i f; do printf '%s %s\n' "$i" "$(sha256sum < "$f" | cut -c1-64)"; done > "$OUT/frames.sha256"
+cd "$OUT" && rm -rf run
+echo "$D exit $status, $(wc -l < frames.sha256) frames, $(grep -c '"k":"tic"' trace.jsonl) tic records; $(grep -a 'timed' messages | tail -1)"
