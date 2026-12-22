@@ -96,3 +96,7 @@
   - Pending in red: a from-nothing verdict of the final code (medium window asked of the campaign session), then Table 3 and Fig. 1 regenerated (tiers.py, experience.py, new perf runs).
   - UB ledger: 14 entries, 748 lines, stale locations now tested. Claims RL-C17 to RL-C19.
   - The proved binary of 1a2334e still gives fe6663a5…bcf8 on run.sh's demo (checked by hand, no run id; the fresh verdict will record it).
+- RL-T052: writing practice researched with Exa (notes/PAPER-GUIDE.md, with sources and venues); every reference checked against Crossref/arXiv; paper restructured (example first, refutable contributions, AI use section, comparative related work, claim-to-command appendix).
+  - Final from-nothing verdict 01MAFAMTHJN96BKV94AJ6B6B2W (492 s, no axioms, hash equal): RL-C20. Whole-demo cost of proofs 1.72x (01MAFB460QY4ZTQQ2VCFXEXBET): RL-C21; the older 1.45x was a 71-tic run.
+  - Close related work found: Philipp 2026 (arXiv:2607.14340), Ioannidis et al. ICFP 2026, room and (Lean)DOOM.
+  - Open: what the owner reviewed (AI use section), author name, venue, arXiv endorsement.

@@ -14,12 +14,12 @@ d = json.load(gzip.open(sys.argv[1]))
 ev = d["traceEvents"] if isinstance(d, dict) else d
 per = defaultdict(Counter)
 for e in ev:
-    m = re.search(r"^(.*?) (?:of )?(@rattle)?//(crates/[a-z]+|app):([a-z.]+)", e.get("name", "") or "")
+    m = re.search(r"^(.*?) (?:of )?(@rattle)?//(crates/[a-z]+|app|live):([a-z.]+)", e.get("name", "") or "")
     if e.get("ph") == "X" and m and not m.group(2) and not m.group(1).startswith(("Acquiring", "Writing", "Creating")):
         per[m.group(3).split("/")[-1]][m.group(1)] += e.get("dur", 0) / 1e6
 rows = []
 for c, steps in sorted(per.items()):
-    src = ROOT / ("app" if c == "app" else f"crates/{c}")
+    src = ROOT / (c if c in ("app", "live") else f"crates/{c}")
     rt = sum(len(p.read_text().splitlines()) for p in src.rglob("*.rt"))
     antt = sum(len(p.read_text().splitlines()) for p in src.rglob("*.antt"))
     clauses = sum(len(re.findall(r"\b(ensures|requires)\b", p.read_text())) for p in src.rglob("*.rt"))

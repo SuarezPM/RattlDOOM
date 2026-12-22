@@ -3,25 +3,24 @@
 Table~\ref{tab:tiers} gives, per crate, the code and proof sizes and the checking time of the from-nothing build.
 \begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{4pt}\begin{tabular}{lrrrr}\toprule
 crate & .rt lines & .antt lines & clauses & check (s) \\\midrule
-\texttt{play} & 3318 & 6 & 0 & 15.2 \\
-\texttt{render} & 2728 & 95 & 0 & 16.5 \\
-\texttt{tables} & 1431 & 1067 & 4 & 111.2 \\
-\texttt{info} & 1206 & 0 & 0 & 95.3 \\
-\texttt{level} & 924 & 95 & 7 & 8.6 \\
-\texttt{world} & 729 & 6 & 2 & 29.1 \\
-\texttt{hud} & 322 & 6 & 0 & 31.8 \\
-\texttt{thinkers} & 233 & 24 & 0 & 235.4 \\
-\texttt{app} & 145 & 6 & 0 & 26.3 \\
-\texttt{wad} & 134 & 117 & 8 & 91.0 \\
-\texttt{game} & 96 & 6 & 0 & 14.7 \\
-\texttt{frame} & 72 & 22 & 0 & 3.8 \\
-\texttt{random} & 53 & 6 & 6 & 30.2 \\
-\texttt{fixed} & 44 & 38 & 3 & 12.1 \\
+\texttt{play} & 7986 & 6 & 0 & 62.1 \\
+\texttt{render} & 2881 & 95 & 0 & 70.2 \\
+\texttt{tables} & 1431 & 1067 & 4 & 148.8 \\
+\texttt{hud} & 1328 & 6 & 0 & 60.3 \\
+\texttt{info} & 1206 & 0 & 0 & 23.9 \\
+\texttt{world} & 1113 & 6 & 2 & 186.9 \\
+\texttt{level} & 924 & 95 & 7 & 280.5 \\
+\texttt{live} & 324 & 6 & 0 & 32.8 \\
+\texttt{thinkers} & 241 & 24 & 0 & 166.8 \\
+\texttt{app} & 198 & 6 & 0 & 15.1 \\
+\texttt{wad} & 134 & 117 & 8 & 12.9 \\
+\texttt{game} & 96 & 6 & 0 & 13.7 \\
+\texttt{frame} & 84 & 22 & 0 & 7.8 \\
+\texttt{random} & 53 & 6 & 6 & 10.6 \\
+\texttt{fixed} & 44 & 38 & 3 & 22.0 \\
 \midrule
-total & 11435 & 1494 & 30 & 721.2 \\
+total & 18043 & 1500 & 30 & 1114.4 \\
 \bottomrule\end{tabular}
-\caption{Per-crate effort in the from-nothing \tier{PROVED} build of all crates and \texttt{//app:rattloom} (fresh output base and AnTT cache, no disk cache; wall 330\,s for the whole build, the Rattle library included). Proof-step seconds are the profile's theorem/contract/typing steps.}\label{tab:tiers}\end{table}
-\subsection{Performance}
-On the native timedemo the \tier{PROVED} build takes 0.088\,s against 0.060\,s for the same program built without proofs at O3 (1.45$\times$), median of 10 interleaved runs (\tier{TESTED}, Fig.~\ref{fig:perf}). On Anthropic's formal x86 model the \tier{PROVED} executable writes the same 70 frames in 1{,}196{,}325{,}203 steps; the C example takes about 250\,M (4.8$\times$, \tier{TESTED}).
-\subsection{Rattle at scale}
-No function or crate hit AnTT's step limit, so no split (\texttt{RL-LIMIT}) was needed. What the port did hit: loops whose C form need not end (INT\_MAX increments, cyclic lists) had to be bounded before \texttt{\#[total]} (RL-UB-0010); derived \texttt{==} needed \texttt{\#![total(derives)]}; the Rust-dialect root rejects a redundant \texttt{\#![dialect(Rust)]}; and a \tier{TRUSTED} tooling note: building another target in Rattle's own module drops the library's code outputs unless \texttt{--output\_groups=+code} is given.
+\caption{Per-crate effort in the from-nothing \tier{PROVED} build of all crates and both programs (fresh output base and AnTT cache, no disk cache; wall 493\,s for the whole build, the Rattle library included). Proof-step seconds are the profile's theorem/contract/typing steps.}\label{tab:tiers}\end{table}
+\subsection{Performance}\label{sec:perf}
+We ran a whole demo, 7{,}117 tics with every frame drawn, on the proved program and on the same source built without proofs at the highest optimisation level, five times each, interleaved. Both write the same bytes. The proved build takes 10.1\,s of processor time (median; 9.3--10.3) and the other 5.9\,s (5.7--6.2): 1.72 times as long, and still 20 times faster than the game needs (\tier{tested}). The machine was also running other work, so we report processor time. We do not compare with C, whose build also runs a display library and clocked screen wipes.

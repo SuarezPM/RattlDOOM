@@ -1,0 +1,10 @@
+{"variant": "unproved-o3", "run": 1, "wall_s": 6.83, "user_s": 5.88, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "proved", "run": 1, "wall_s": 10.886, "user_s": 10.103, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "unproved-o3", "run": 2, "wall_s": 6.549, "user_s": 5.878, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "proved", "run": 2, "wall_s": 11.075, "user_s": 10.264, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "unproved-o3", "run": 3, "wall_s": 7.005, "user_s": 6.233, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "proved", "run": 3, "wall_s": 9.834, "user_s": 9.278, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "unproved-o3", "run": 4, "wall_s": 6.573, "user_s": 6.161, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "proved", "run": 4, "wall_s": 10.329, "user_s": 9.719, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "unproved-o3", "run": 5, "wall_s": 6.207, "user_s": 5.719, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}
+{"variant": "proved", "run": 5, "wall_s": 10.758, "user_s": 10.112, "frames": 7116, "sha256": "7709b8e49939405d4436f583d154a90539078dd03abc376d180cca32b2c28c95", "exit": 0, "run_id": "01MAFB460QY4ZTQQ2VCFXEXBET"}

@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT.parents[0] / "lab/ledger/RL.jsonl"
 runs = {json.loads(l)["run_id"]: json.loads(l) for l in LEDGER.read_text().splitlines() if l.strip()}
 tiers = [json.loads(l) for l in (ROOT / "data/tiers.jsonl").read_text().splitlines()]
-perf = [json.loads(l) for l in (ROOT / "data/perf.jsonl").read_text().splitlines()]
-MODEL, FRESH = "01MACCMCK1G2WJ9WNPEYAEA94Y", "01MAC70H00SZ9DF4GW2BCDZRZ6"
+FRESH = tiers[0]["run_id"]
+long = [json.loads(l) for l in (ROOT / "data/perf-long.jsonl").read_text().splitlines()]
 
 rows = sorted(tiers, key=lambda r: -r["rt_lines"])
 tot = {k: sum(r[k] for r in tiers) for k in ("rt_lines", "antt_lines", "contract_clauses", "total_seconds")}
@@ -20,22 +20,19 @@ for r in rows:
     t.append(rf"\texttt{{{r['crate']}}} & {r['rt_lines']} & {r['antt_lines']} & {r['contract_clauses']} & {r['total_seconds']:.1f} \\")
 t += [r"\midrule", rf"total & {tot['rt_lines']} & {tot['antt_lines']} & {tot['contract_clauses']} & {tot['total_seconds']:.1f} \\",
       r"\bottomrule\end{tabular}",
-      rf"\caption{{Per-crate effort in the from-nothing \tier{{PROVED}} build of all crates and \texttt{{//app:rattloom}} "
+      rf"\caption{{Per-crate effort in the from-nothing \tier{{PROVED}} build of all crates and both programs "
       rf"(fresh output base and AnTT cache, no disk cache; wall {runs[FRESH]['wall_s']:.0f}\,s for the whole build, "
       r"the Rattle library included). Proof-step seconds are the profile's theorem/contract/typing steps.}\label{tab:tiers}\end{table}"]
-med = {v: statistics.median(r["wall_s"] for r in perf if r["variant"] == v) for v in ("rattloom-o3", "rattloom-proved", "chocolate-doom-gcc")}
-steps = runs[MODEL]["metrics"]["model_steps"]
-t += [r"\subsection{Performance}",
-      rf"On the native timedemo the \tier{{PROVED}} build takes {med['rattloom-proved']:.3f}\,s against {med['rattloom-o3']:.3f}\,s "
-      rf"for the same program built without proofs at O3 ({med['rattloom-proved'] / med['rattloom-o3']:.2f}$\times$), median of "
-      rf"{sum(1 for r in perf if r['variant'] == 'rattloom-o3')} interleaved runs (\tier{{TESTED}}, Fig.~\ref{{fig:perf}}). On Anthropic's "
-      rf"formal x86 model the \tier{{PROVED}} executable writes the same 70 frames in {f"{steps:,}".replace(",", "{,}")} steps; the C example takes about 250\,M "
-      rf"({steps / 250e6:.1f}$\times$, \tier{{TESTED}}).",
-      r"\subsection{Rattle at scale}",
-      r"No function or crate hit AnTT's step limit, so no split (\texttt{RL-LIMIT}) was needed. What the port did hit: "
-      r"loops whose C form need not end (INT\_MAX increments, cyclic lists) had to be bounded before \texttt{\#[total]} "
-      r"(RL-UB-0010); derived \texttt{==} needed \texttt{\#![total(derives)]}; the Rust-dialect root rejects a redundant "
-      r"\texttt{\#![dialect(Rust)]}; and a \tier{TRUSTED} tooling note: building another target in Rattle's own module "
-      r"drops the library's code outputs unless \texttt{--output\_groups=+code} is given."]
+u = {v: [r["user_s"] for r in long if r["variant"] == v] for v in ("proved", "unproved-o3")}
+med = {v: statistics.median(x) for v, x in u.items()}
+frames = long[0]["frames"]
+t += [r"\subsection{Performance}\label{sec:perf}",
+      rf"We ran a whole demo, {frames + 1:,} tics with every frame drawn, on the proved program and on the same source built without "
+      rf"proofs at the highest optimisation level, {len(u['proved'])} times each, interleaved. Both write the same bytes. The proved "
+      rf"build takes {med['proved']:.1f}\,s of processor time (median; {min(u['proved']):.1f}--{max(u['proved']):.1f}) and the other "
+      rf"{med['unproved-o3']:.1f}\,s ({min(u['unproved-o3']):.1f}--{max(u['unproved-o3']):.1f}): {med['proved'] / med['unproved-o3']:.2f} "
+      rf"times as long, and still {(frames + 1) / 35 / med['proved']:.0f} times faster than the game needs (\tier{{tested}}). The machine "
+      r"was also running other work, so we report processor time. We do not compare with C, whose build also runs a display library "
+      r"and clocked screen wipes."]
 (ROOT / "figures/results.tex").write_text("\n".join(t) + "\n")
 print("figures/results.tex", len(rows), "crates")
