@@ -22,6 +22,7 @@ messages, for at most 8 rounds. The agent never learns the judge's result.
 | E3 | rounds of one run, before and after the proof is closed | changes of the judge's result between rounds: repaired, broken |
 | E4 | `contract` (code, full contract and proof) with `spec` (specification alone) | specifications that differ from C on 40 to 60 inputs, computed by AnTT's kernel |
 | E5 | 300 mutants of the proved `crates/play` | refused by the prover; seen by demos, random play, pilot |
+| E5b | (added before its runs) mutants of the crates that agents wrote for the same function with safety alone and with a full contract | refused by the prover, among those that differ from C |
 | E6 | (added on 2026-12-22 at 18:35, after one repetition of E1 to E3 had shown almost no errors, and before any run of E6) a first version for one recorded game, then the whole game with three more functions; `plain` says only that, `review` also asks to complete what was left out | stale simplifications: a function of the first version that still differs from C at the end, in an accepted crate |
 
 Repetitions: 2 for one function, 3 for all sixteen, 4 for E6 (two languages, two variants). `contract` and `spec` leave out the three tasks whose result is a slice.
