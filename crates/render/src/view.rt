@@ -174,9 +174,16 @@ pub struct View {
     // The screen.
     pub screen: Vec<u8>,
     pub composites: Vec<Vec<u8>>,
+    /// Per composite byte: 1 if a patch wrote it.
+    pub covered: Vec<Vec<u8>>,
     /// The textures whose composites were made, in the order R_GenerateComposite ran (and Z_Malloc allocated).
     pub alloc_order: Vec<usize>,
     pub stray_reads: u64,
+    /// Per pixel of the last frame: 1 where the drawn byte came from a stray read (diagnostics only).
+    pub stray_mask: Vec<u8>,
+    /// With `debug`, per pixel: the column source of its last draw_column write (kind, where, index).
+    pub debug: bool,
+    pub srcmap: Vec<(u8, u64, u32)>,
     /// The last stray read: (kind, a, b) — 1 file offset, 2 composite (texture, offset), 3 no source.
     pub stray_note: (i64, i64, i64),
     // r_bsp.
@@ -235,8 +242,12 @@ pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
         skytexture,
         screen: Vec::new(),
         composites: Vec::new(),
+        covered: Vec::new(),
         alloc_order: Vec::new(),
         stray_reads: 0,
+        stray_mask: Vec::new(),
+        debug: false,
+        srcmap: Vec::new(),
         stray_note: (0, 0, 0),
         solidsegs: Vec::new(),
         newend: 0,
@@ -273,6 +284,7 @@ pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
     }
     for _ in 0..data.textures.len() {
         v.composites.push(Vec::new());
+        v.covered.push(Vec::new());
     }
     for _ in 0..VIEWWIDTH {
         v.floorclip.push(0);
@@ -425,6 +437,12 @@ impl View {
                     let k = off(ofs, i);
                     let len = self.composites[t].len();
                     if k < len {
+                        // A byte no patch wrote is uninitialised zone memory in C (RL-UB-0011): drawn as 0 here,
+                        // and counted as a stray read so the pixel is reported.
+                        if t < self.covered.len() && k < self.covered[t].len() && self.covered[t][k] == 0 {
+                            self.stray_reads = self.stray_reads.wrapping_add(1);
+                            self.stray_note = (4, iz(t) as i64, iz(k) as i64);
+                        }
                         return self.composites[t][k];
                     }
                     // Past the end of the block (RL-UB-0008): the zone allocator puts the next block's 40-byte
@@ -497,8 +515,10 @@ impl View {
         let t: Texture = data.textures[tex];
         let size = if t.compositesize > 0 { t.compositesize as usize } else { 1 };
         let mut block: Vec<u8> = Vec::new();
+        let mut covered: Vec<u8> = Vec::new();
         for _ in 0..size {
             block.push(0);
+            covered.push(0);
         }
         for i in 0..(if t.patchcount > 0 { t.patchcount as usize } else { 0 }) {
             let pk = t.first_patch.wrapping_add(i);
@@ -532,10 +552,11 @@ impl View {
                         let length = if post.wrapping_add(1) < bytes.len() { bytes[post.wrapping_add(1)] as i32 } else { 0 };
                         let mut count = length;
                         let mut position = ad(patch.originy, topdelta as i32);
-                        let mut skip = 0;
+                        // Vanilla clips a post that starts above the texture without advancing its source, so the
+                        // post's first bytes land at row 0 (R_DrawColumnInCache; notes/FINDINGS.md F-16).
+                        let skip = 0;
                         if position < 0 {
                             count = ad(count, position);
-                            skip = sb(0, position);
                             position = 0;
                         }
                         if ad(position, count) > t.height {
@@ -547,6 +568,9 @@ impl View {
                             let srcp = post.wrapping_add(3).wrapping_add(ix(ad(skip, k)));
                             if dst < block.len() && srcp < bytes.len() {
                                 block[dst] = bytes[srcp];
+                                if dst < covered.len() {
+                                    covered[dst] = 1;
+                                }
                             }
                             k += 1;
                         }
@@ -557,6 +581,9 @@ impl View {
             }
         }
         self.composites[tex] = block;
+        if tex < self.covered.len() {
+            self.covered[tex] = covered;
+        }
         self.alloc_order.push(tex);
     }
 
@@ -572,9 +599,24 @@ impl View {
         let mut frac = texturemid.wrapping_add(sb(yl, CENTERY).wrapping_mul(iscale));
         let mut y = yl;
         while y <= yh {
+            let before = self.stray_reads;
             let c = self.source_byte(bytes, src, (frac >> 16) & 127);
             let p = View::shade(data, map, c);
             self.put(x, y, p);
+            if x >= 0 && x < SCREENWIDTH && y >= 0 {
+                let k = (y as usize) * 320 + (x as usize);
+                if self.stray_reads != before && k < self.stray_mask.len() {
+                    self.stray_mask[k] = 1;
+                }
+                if k < self.srcmap.len() {
+                    let idx = ((frac.wrapping_sub(iscale) >> 16) & 127) as u32;
+                    self.srcmap[k] = match src {
+                        Source::File(at) => (1, at as u64, idx),
+                        Source::Composite(t, ofs) => (2, ((t as u64) << 32) | (ofs as u64), idx),
+                        Source::Nothing => (3, 0, idx),
+                    };
+                }
+            }
             frac = frac.wrapping_add(iscale);
             y += 1;
         }
@@ -1571,6 +1613,14 @@ impl View {
     #[never_panics]
     pub fn render(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, world: &world::World, data: &RData, psprites: [(usize, i32, i32); 2], invisibility: i32, player_light: i32) {
         self.clear();
+        self.stray_mask = Vec::new();
+        self.srcmap = Vec::new();
+        for _ in 0..64000 {
+            self.stray_mask.push(0);
+            if self.debug {
+                self.srcmap.push((0, 0, 0));
+            }
+        }
         self.validcount = self.validcount.wrapping_add(1);
         while self.sector_validcount.len() < level.sectors.len() {
             self.sector_validcount.push(0);
