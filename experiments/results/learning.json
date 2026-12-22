@@ -1,0 +1,54 @@
+{
+ "runs": 313,
+ "language": 26,
+ "goals": 57,
+ "from": "2026-12-20T03:13:22.613Z",
+ "to": "2026-12-22T18:40:59.396Z",
+ "quarters": [
+  {
+   "runs": 78,
+   "language": 6,
+   "goals": 19,
+   "from": "12-20T03:13"
+  },
+  {
+   "runs": 78,
+   "language": 11,
+   "goals": 24,
+   "from": "12-21T02:15"
+  },
+  {
+   "runs": 78,
+   "language": 5,
+   "goals": 9,
+   "from": "12-21T13:19"
+  },
+  {
+   "runs": 79,
+   "language": 4,
+   "goals": 5,
+   "from": "12-22T13:44"
+  }
+ ],
+ "language_messages": {
+  "`…` has no method `…` in scope": 10,
+  "this type or trait has no member `…`": 9,
+  "the name `…` is already taken": 9,
+  "nothing named `…` is in scope": 3,
+  "two clauses have the same name; a first `…` with no name is called `…`": 2,
+  "`…` is recursive and has to end, so it needs a size": 2,
+  "record `…` has no field `…`": 2,
+  "this is read while it is mutably borrowed": 2,
+  "a value that can't be dropped is lost here; pass it on, or give its type `…` by a derive or a bound": 1,
+  "expected an item": 1,
+  "`…` cannot continue the declaration here": 1,
+  "`…` is not in scope": 1,
+  "the function around this uses `…`, which may do any IO": 1,
+  "module `…` has no `…` that can be named from here": 1,
+  "expected one import in antt's syntax, like `…` or `…`; it can't have a glob, a mark or a dash in its path": 1,
+  "antt text of several lines must start below its `…`": 1,
+  "`…` is not in scope: add `…`, or add `…` to a list of names from `…` that is there (module `…`, which a `…` li": 1,
+  "this is neither a signature `…` nor a definition `…`: no `…` right after `…` or after one group of levels (`…`": 1,
+  "can't move from behind a reference or a pointer, or out of a static or an array": 1
+ }
+}

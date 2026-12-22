@@ -111,6 +111,19 @@ task("missile_range", False, [("sight", "bool"), ("justhit", "bool"), ("reaction
      "mobjinfo_t nf={I(5)}; mobj_t t={0,0}; mobj_t a={I(3),I(4),&t,I(1)?MF_JUSTHIT:0,I(2),&nf,I(6)}; sight_=I(0); rnd_=I(7); nr_=0; int q=P_CheckMissileRange(&a); RET(0,q);RET(1,nr_);",
      lambda r: [int(r.random() < .9), int(r.random() < .1), r.choice([0, 0, 0, 3]), delta(r), delta(r), r.randrange(2), r.randrange(8), r.randrange(256)])
 
+# Two more functions, for scope.py only.
+EXTRA = {}
+def _extra(*a, **k): task(*a, **k); EXTRA[a[0]] = T.pop(a[0])
+_extra("sound_volume", False, [("lx", "i32"), ("ly", "i32"), ("sx", "i32"), ("sy", "i32"), ("gamemap", "i32"), ("sfx_volume", "i32")], ["i32", "i32"],
+     "Returns (result, vol): what the function returns, and *vol, or 0 for vol if it isn't set. listener->x, listener->y, source->x and source->y are lx, ly, sx and sy; sfx_volume is snd_SfxVolume, 0 to 127.",
+     "mobj_t l={I(0),I(1)},s={I(2),I(3)}; int v=0,p=0; gamemap=I(4); snd_SfxVolume=I(5); int q=S_AdjustSoundParams(&l,&s,&v,&p); RET(0,q);RET(1,v);",
+     lambda r: (lambda x, y: [x, y, x + r.randint(-1500, 1500) * U, y + r.randint(-1500, 1500) * U, r.choice([1, 2, 7, 8, 8, 9]), r.choice([64, 64, 120, 8, 0])])(coord(r) // 2, coord(r) // 2))
+_extra("idle_thinker", False, [("tics", "i32"), ("movecount", "i32"), ("countkill", "bool"), ("respawnmonsters", "bool"), ("leveltime", "i32"), ("random", "i32")], ["i32"] * 4,
+     "Returns (what, tics, movecount, draws): what is 1 if P_SetMobjState was called, 2 if P_NightmareRespawn was, and 0 otherwise; then mobj->tics and mobj->movecount afterwards, and how many times P_Random was called, which returns random. P_SetMobjState returns true and changes nothing that matters here. countkill says whether MF_COUNTKILL is set.",
+     "mobj_t mm={I(0),&st_,I(2)?MF_COUNTKILL:0,I(1)}; mobj_t*mobj=&mm; respawnmonsters=I(3); leveltime=I(4); rnd_=I(5); nr_=0; what_=0; body(mobj); RET(0,what_);RET(1,mm.tics);RET(2,mm.movecount);RET(3,nr_);",
+     lambda r: [r.choice([-1, -1, -1, 1, 5]), r.choice([0, 418, 419, 420, 1000]), int(r.random() < .8), int(r.random() < .7), r.choice([32 * r.randint(0, 99), r.randint(0, 3000)]), r.choice([0, 3, 4, 5, 200])])
+def get(n): return T.get(n) or EXTRA[n]
+
 PRE = {  # declarations the excerpts need
  "divline_side": "typedef struct{int x,y,dx,dy;}divline_t;", "point_on_side": "typedef struct{int x,y,dx,dy;}node_t;",
  "intercept_vector": "typedef struct{int x,y,dx,dy;}divline_t;",
@@ -124,10 +137,12 @@ PRE = {  # declarations the excerpts need
  "give_ammo": "enum{wp_fist,wp_pistol,wp_shotgun,wp_chaingun,wp_missile,wp_plasma,wp_bfg,wp_chainsaw,wp_supershotgun}; typedef enum{am_clip,am_shell,am_cell,am_misl,NUMAMMO,am_noammo}ammotype_t; enum{sk_baby,sk_easy,sk_medium,sk_hard,sk_nightmare}; typedef struct{int ammo[4],maxammo[4],readyweapon,pendingweapon,weaponowned[9];}player_t; int clipammo[4],gameskill;\n#define I_Error(...) abort()",
  "clip_solid": "typedef struct{int first,last;}cliprange_t; cliprange_t solidsegs[40],*newend; int w_[64],nw_;\n#define R_StoreWallRange(a,b) (w_[2*nw_]=(a),w_[2*nw_+1]=(b),nw_++)",
  "make_spans": "int spanstart[24],mp_[200],nm_;\n#define R_MapPlane(a,b,c) (mp_[3*nm_]=(a),mp_[3*nm_+1]=(b),mp_[3*nm_+2]=(c),nm_++)",
+ "sound_volume": "typedef struct{int x,y;}mobj_t; int gamemap,snd_SfxVolume; typedef unsigned angle_t;",
+ "idle_thinker": "typedef struct{int nextstate;}state_t; typedef struct{int tics;state_t*state;int flags,movecount;}mobj_t; state_t st_; int respawnmonsters,leveltime,rnd_,nr_,what_;\n#define MF_COUNTKILL 0x400000\n#define P_Random() (nr_++,rnd_)\n#define P_SetMobjState(a,b) (what_=1)\n#define P_NightmareRespawn(m) (what_=2)\nstatic void body(mobj_t*mobj){\n#include \"idle_thinker.c\"\n}",
  "missile_range": "typedef struct{int meleestate;}mobjinfo_t; typedef struct mobj_s{int x,y;struct mobj_s*target;int flags,reactiontime;mobjinfo_t*info;int type;}mobj_t; enum{MT_VILE=1,MT_UNDEAD,MT_CYBORG,MT_SPIDER,MT_SKULL};\n#define MF_JUSTHIT 0x40\nint sight_,rnd_,nr_;\n#define P_CheckSight(a,b) sight_\n#define P_Random() (nr_++,rnd_)",
 }
 def size(t): return int(t.split(":")[1]) if ":" in t else 1
 def nin(t): return sum(size(ty) for _, ty in t["params"])
 def nout(t): return len(t["ret"]) + sum(size(ty) for _, ty in t["params"] if ty.startswith("m"))
 def vectors(name, n=4000, seed=20261222):
-    r = random.Random(f"{name}-{seed}"); return [[v & 0xffffffff for v in T[name]["gen"](r)] for _ in range(n)]
+    r = random.Random(f"{name}-{seed}"); return [[v & 0xffffffff for v in get(name)["gen"](r)] for _ in range(n)]

@@ -36,5 +36,9 @@ out = {
  "slope_div": "#define SLOPERANGE 2048\n\n" + fn("tables.c", "SlopeDiv"),
  "missile_range": D + B + fn("doom/p_maputl.c", "P_AproxDistance") + "\n\n" + fn("doom/p_enemy.c", "P_CheckMissileRange"),
 }
+snd = fn("doom/s_sound.c", "S_AdjustSoundParams")
+a = snd.index("    // angle of source to listener"); b = snd.index("    // volume calculation")
+out["sound_volume"] = D + "#define S_CLIPPING_DIST (1200 * FRACUNIT)\n#define S_CLOSE_DIST (200 * FRACUNIT)\n#define S_ATTENUATOR ((S_CLIPPING_DIST - S_CLOSE_DIST) >> FRACBITS)\n\n" + snd[:a] + "    /* the stereo separation is left out here */\n\n" + snd[b:]
+out["idle_thinker"] = D + "#define TICRATE 35\n\n" + part("doom/p_mobj.c", "    // cycle through states,", "\n}\n\n\n//\n// P_SpawnMobj")
 for k, v in out.items(): (T / f"{k}.c").write_text(v + "\n")
 print(len(out), "excerpts")

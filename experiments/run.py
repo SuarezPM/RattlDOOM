@@ -154,7 +154,7 @@ def box(argv, w, cwd=None, timeout=240, **k):
 def policy(w, t, cond):
     bad = []; rt = w / "src/lib.rt"
     if cond == "rust":
-        if "unsafe" in (w / "src/lib.rs").read_text(): bad.append("unsafe code is not allowed")
+        if re.search(r"\bunsafe\b", re.sub(r"//[^\n]*", "", (w / "src/lib.rs").read_text())): bad.append("unsafe code is not allowed")
         return bad
     if cond != "spec":
         s = re.sub(r"//[^\n]*", "", rt.read_text())

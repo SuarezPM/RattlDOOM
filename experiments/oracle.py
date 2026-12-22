@@ -3,9 +3,9 @@ import pathlib, struct, subprocess, sys
 import tasks
 H = pathlib.Path(__file__).resolve().parent; W = pathlib.Path(sys.argv[1]); W.mkdir(parents=True, exist_ok=True)
 flags = sys.argv[2:] or ["-O2", "-fwrapv"]
-for n, t in tasks.T.items():
+for n, t in {**tasks.T, **tasks.EXTRA}.items():
     ni, no = tasks.nin(t), tasks.nout(t)
-    inc = n in ("tex_anim", "xy_steps")
+    inc = n in ("tex_anim", "xy_steps", "idle_thinker")
     src = f"""#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
