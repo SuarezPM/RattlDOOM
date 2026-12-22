@@ -181,8 +181,11 @@ pub struct Game {
     pub intercepts: Vec<Intercept>,
     pub skyflatnum: i32,
     pub extralight: i32,
-    /// gamemap of the level being played.
+    /// gamemap and gameepisode of the level being played.
     pub gamemap: i32,
+    pub gameepisode: i32,
+    /// The tag of A_BossDeath's `junk` line (spec::JUNK).
+    pub junk_tag: i16,
     /// G_ExitLevel / G_SecretExitLevel: gameaction 1 (ga_completed), secretexit.
     pub gameaction: i32,
     pub secretexit: bool,
@@ -781,6 +784,43 @@ impl Game {
             self.a_melee_or_missile(i, 8, 10, 55, 16, false);
             return;
         }
+        if action == Action::Explode {
+            let t = match self.mobj(i) {
+                Some(m) => m.target,
+                None => return,
+            };
+            self.radius_attack(i, t, 128);
+            return;
+        }
+        if action == Action::SkullAttack {
+            self.a_skull_attack(i);
+            return;
+        }
+        if action == Action::CyberAttack {
+            let mo = match self.mobj(i) {
+                Some(m) => m,
+                None => return,
+            };
+            if mo.target < 0 {
+                return;
+            }
+            self.a_face_target(i);
+            let _ = self.spawn_missile(i, mo.target as usize, 33);
+            return;
+        }
+        if action == Action::Hoof || action == Action::Metal {
+            self.mobj_sound(i, if action == Action::Hoof { 84 } else { 85 });
+            self.a_chase(i);
+            return;
+        }
+        if action == Action::PlayerScream {
+            self.mobj_sound(i, 57);
+            return;
+        }
+        if action == Action::BossDeath {
+            self.a_boss_death(i);
+            return;
+        }
         if action == Action::SargAttack {
             self.a_sarg_attack(i);
             return;
@@ -1000,6 +1040,165 @@ impl Game {
             self.line_attack(i, angle, 32 * 64 * FRACUNIT, slope, damage);
             k += 1;
         }
+    }
+
+    /// P_RadiusAttack with PIT_RadiusAttack (MAXRADIUS 32 units; blocks walked y-outer, x-inner as in C).
+    #[never_panics]
+    fn radius_attack(&mut self, spot: usize, source: i32, damage: i32) {
+        let sp = match self.mobj(spot) {
+            Some(m) => m,
+            None => return,
+        };
+        let dist = (damage + 32) << 16;
+        let yh = sp.y.wrapping_add(dist).wrapping_sub(self.level.bmaporgy) >> 23;
+        let yl = sp.y.wrapping_sub(dist).wrapping_sub(self.level.bmaporgy) >> 23;
+        let xh = sp.x.wrapping_add(dist).wrapping_sub(self.level.bmaporgx) >> 23;
+        let xl = sp.x.wrapping_sub(dist).wrapping_sub(self.level.bmaporgx) >> 23;
+        let mut y = yl;
+        while y <= yh {
+            let mut x = xl;
+            while x <= xh {
+                let w = self.level.bmapwidth;
+                if x >= 0 && y >= 0 && x < w && y < self.level.bmapheight && w <= 32767 {
+                    let k = (y as usize) * (w as usize) + (x as usize);
+                    let mut cur = if k < self.world.blocklinks.len() { self.world.blocklinks[k] } else { -1 };
+                    while cur >= 0 {
+                        let ti = cur as usize;
+                        let next = match self.mobj(ti) {
+                            Some(m) => m.bnext,
+                            None => break,
+                        };
+                        self.pit_radius_attack(ti, spot, source, damage);
+                        cur = next;
+                    }
+                }
+                x = x.wrapping_add(1);
+            }
+            y = y.wrapping_add(1);
+        }
+    }
+
+    fn pit_radius_attack(&mut self, ti: usize, spot: usize, source: i32, damage: i32) {
+        let t = match self.mobj(ti) {
+            Some(m) => m,
+            None => return,
+        };
+        if t.flags & MF_SHOOTABLE == 0 || t.mtype == 21 || t.mtype == 19 {
+            return;
+        }
+        let sp = match self.mobj(spot) {
+            Some(m) => m,
+            None => return,
+        };
+        let dx = cabs(t.x.wrapping_sub(sp.x));
+        let dy = cabs(t.y.wrapping_sub(sp.y));
+        let d = if dx > dy { dx } else { dy };
+        let mut d = d.wrapping_sub(t.radius) >> 16;
+        if d < 0 {
+            d = 0;
+        }
+        if d >= damage {
+            return;
+        }
+        if self.check_sight(ti, spot) {
+            self.damage_mobj(ti, spot as i32, source, damage - d);
+        }
+    }
+
+    /// A_SkullAttack (SKULLSPEED 20 units).
+    #[never_panics]
+    fn a_skull_attack(&mut self, i: usize) {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let dest = match self.target_of(&mo) {
+            Some(d) => d,
+            None => return,
+        };
+        let mut m = mo;
+        m.flags = m.flags | MF_SKULLFLY;
+        self.put_mobj(i, m);
+        let snd = info(mo.mtype, 6);
+        self.mobj_sound(i, snd);
+        self.a_face_target(i);
+        let mut m = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let an = m.angle >> ANGLETOFINESHIFT;
+        let speed = 20 * FRACUNIT;
+        m.momx = fixed_mul(speed, finecosine(an));
+        m.momy = fixed_mul(speed, finesine(an));
+        let mut dist = aprox_distance(dest.x.wrapping_sub(m.x), dest.y.wrapping_sub(m.y)) / speed;
+        if dist < 1 {
+            dist = 1;
+        }
+        m.momz = dest.z.wrapping_add(dest.height >> 1).wrapping_sub(m.z) / dist;
+        self.put_mobj(i, m);
+    }
+
+    /// A_BossDeath for gamemode retail with exe_ultimate's CheckBossEnd.
+    #[never_panics]
+    fn a_boss_death(&mut self, i: usize) {
+        let mo = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let ep = self.gameepisode;
+        let map = self.gamemap;
+        let t = mo.mtype;
+        let ends = if ep == 1 {
+            map == 8 && t == 15
+        } else if ep == 2 {
+            map == 8 && t == 21
+        } else if ep == 3 {
+            map == 8 && t == 19
+        } else if ep == 4 {
+            (map == 6 && t == 21) || (map == 8 && t == 19)
+        } else {
+            map == 8
+        };
+        if !ends {
+            return;
+        }
+        if self.player.health <= 0 {
+            return;
+        }
+        let mut cur = self.world.thinkers.first();
+        while cur != CAP {
+            if self.world.thinkers.kind_of(cur) == K_MOBJ {
+                let j = self.world.thinkers.tag_of(cur) as usize;
+                if j != i {
+                    match self.mobj(j) {
+                        Some(m2) => {
+                            if m2.mtype == t && m2.health > 0 {
+                                return;
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+            cur = self.world.thinkers.next_of(cur);
+        }
+        if ep == 1 {
+            self.junk_tag = 666;
+            let _ = self.ev_do_floor(spec::JUNK, 1);
+            return;
+        }
+        if ep == 4 && map == 6 {
+            self.junk_tag = 666;
+            let _ = self.ev_do_door(spec::JUNK, spec::VLD_BLAZEOPEN);
+            return;
+        }
+        if ep == 4 && map == 8 {
+            self.junk_tag = 666;
+            let _ = self.ev_do_floor(spec::JUNK, 1);
+            return;
+        }
+        self.gameaction = 1;
+        self.secretexit = false;
     }
 
     /// P_ExplodeMissile.
@@ -1505,6 +1704,7 @@ impl Game {
             if mo.momz < 0 {
                 if mo.player >= 0 && mo.momz < -GRAVITY * 8 {
                     self.player.deltaviewheight = mo.momz >> 3;
+                    self.mobj_sound(i, 34);
                 }
                 mo.momz = 0;
             }
@@ -3961,6 +4161,61 @@ impl Game {
         }
     }
 
+    /// P_DeathThink (ANG5 = ANG90 / 18). Pressing use sets PST_REBORN, which G_Ticker turns into a reload.
+    #[never_panics]
+    fn death_think(&mut self) {
+        self.move_psprites();
+        if self.player.viewheight > 6 * FRACUNIT {
+            self.player.viewheight = self.player.viewheight.wrapping_sub(FRACUNIT);
+        }
+        if self.player.viewheight < 6 * FRACUNIT {
+            self.player.viewheight = 6 * FRACUNIT;
+        }
+        self.player.deltaviewheight = 0;
+        let pmo = self.player.mo;
+        let mo = match self.mobj(pmo) {
+            Some(m) => m,
+            None => return,
+        };
+        self.onground = mo.z <= mo.floorz;
+        self.calc_height();
+        let att = self.player.attacker;
+        let ang5 = ANG90 / 18;
+        if att >= 0 && att as usize != pmo {
+            match self.mobj(att as usize) {
+                Some(a) => {
+                    let mut m = match self.mobj(pmo) {
+                        Some(m) => m,
+                        None => return,
+                    };
+                    let angle = self.point_to_angle2(m.x, m.y, a.x, a.y);
+                    let delta = angle.wrapping_sub(m.angle);
+                    if delta < ang5 || delta > 0u32.wrapping_sub(ang5) {
+                        m.angle = angle;
+                        if self.player.damagecount != 0 {
+                            self.player.damagecount = self.player.damagecount.wrapping_sub(1);
+                        }
+                    } else if delta < ANG180 {
+                        m.angle = m.angle.wrapping_add(ang5);
+                    } else {
+                        m.angle = m.angle.wrapping_sub(ang5);
+                    }
+                    self.put_mobj(pmo, m);
+                }
+                None => {
+                    if self.player.damagecount != 0 {
+                        self.player.damagecount = self.player.damagecount.wrapping_sub(1);
+                    }
+                }
+            }
+        } else if self.player.damagecount != 0 {
+            self.player.damagecount = self.player.damagecount.wrapping_sub(1);
+        }
+        if self.player.cmd.buttons & BT_USE != 0 {
+            self.player.playerstate = 2;
+        }
+    }
+
     /// P_PlayerThink for a live player.
     #[never_panics]
     fn player_think(&mut self) {
@@ -3982,9 +4237,7 @@ impl Game {
         }
         self.put_mobj(pmo, mo);
         if self.player.playerstate == 1 {
-            if self.unsupported.is_none() {
-                self.unsupported = Some(Action::PlayerScream);
-            }
+            self.death_think();
             return;
         }
         if mo.reactiontime != 0 {
@@ -4223,6 +4476,8 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         skyflatnum: skyflatnum,
         extralight: 0,
         gamemap: map as i32,
+        gameepisode: episode as i32,
+        junk_tag: 0,
         gameaction: 0,
         secretexit: false,
         nofit: false,

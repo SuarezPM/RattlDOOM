@@ -7,6 +7,9 @@ use world::{Ceiling, Door, Floor, Light, Plat, K_CEILING, K_CEILING_STASIS, K_DO
 
 use crate::{finecosine, finesine, Game, ANGLETOFINESHIFT, FRACUNIT, MF_SHOOTABLE};
 
+/// A_BossDeath's stack `line_t junk` with only a tag (Game::junk_tag): no sides, no front sector.
+pub const JUNK: usize = 18446744073709551615;
+
 /// T_MovePlane results.
 pub const RES_OK: i32 = 0;
 pub const RES_CRUSHED: i32 = 1;
@@ -285,6 +288,9 @@ impl Game {
     }
 
     fn line_tag(&self, line: usize) -> i16 {
+        if line == JUNK {
+            return self.junk_tag;
+        }
         if line < self.level.lines.len() { self.level.lines[line].tag } else { 0 }
     }
 

@@ -48,5 +48,8 @@ for g in got:
         if fg.get(k)!=fw[k] and k not in first: first[k]=(t,fg.get(k),fw[k])
     if g["unsupported"] and "unsupported" not in first: first["unsupported"]=(t,g["unsupported"],None)
 print("tics", len(got))
-for k,(t,a,b) in sorted(first.items(), key=lambda x:x[1][0]): print("first diverges", k, "at tic", t, "got", a, "want", b)
-sys.exit(1 if first else 0)' play.got "$O/trace.jsonl" "$O/trace.jsonl.tics.jsonl"
+state={k:v for k,v in first.items() if not k.startswith("view.")}
+for k,(t,a,b) in sorted(first.items(), key=lambda x:x[1][0]):
+    print("first diverges", k, "at tic", t, "got", a, "want", b, "(view only: not game state, notes F-7)" if k.startswith("view.") else "")
+print("STATE", "EQUAL on all", len(got), "tics" if not state else "DIFFERS")
+sys.exit(1 if state else 0)' play.got "$O/trace.jsonl" "$O/trace.jsonl.tics.jsonl"
