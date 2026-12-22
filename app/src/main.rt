@@ -26,13 +26,25 @@ fn digit(v: i32) -> char {
     if v >= 0 && v < 10 { (b'0' + v as u8) as char } else { '?' }
 }
 
-/// The saved file of frame i (1 to 99), as run.sh renames them.
+/// The saved file of frame i, in decimal as run.sh renames them (1.bmp … 70.bmp for its demo; whole demos go on
+/// past 99 without wrapping).
 fn name(i: i32) -> String {
-    let mut s = String::new();
-    if i >= 10 {
-        s.push(digit((i / 10) % 10));
+    let mut digits = [0u8; 10];
+    let mut n = 0;
+    let mut v = if i < 0 { 0 } else { i };
+    loop {
+        digits[n] = (v % 10) as u8;
+        n += 1;
+        v = v / 10;
+        if v == 0 || n >= 10 {
+            break;
+        }
     }
-    s.push(digit(i % 10));
+    let mut s = String::new();
+    while n > 0 {
+        n -= 1;
+        s.push(digit(digits[n] as i32));
+    }
     s.push_str(".bmp");
     s
 }

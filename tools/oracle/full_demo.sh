@@ -2,6 +2,7 @@
 # RL-T042: run the instrumented Chocolate Doom 3.1.1 (work/choco-instr4, logging-only patch) on one whole demo lump of
 # freedoom1.wad, natively, with run.sh's environment and config. Writes into OUT: trace.jsonl (+ .tics.jsonl, .setup.json,
 # .vbuf), frames.sha256 (one line per frame: index sha256), messages, status. BMPs are hashed and deleted.
+# KEEP=1 keeps the BMPs in OUT/bmp/N.bmp (SDL frame order).
 # Usage: [setarch -R] tools/oracle/full_demo.sh DEMO1|DEMO2|DEMO3|DEMO4 OUT [BIN]
 # Run under `setarch -R` (ASLR off) for an address-independent run: with ASLR, a few frames change by 1–2 pixels
 # between runs (notes/FINDINGS.md F-10).
@@ -24,5 +25,6 @@ env -i HOME=. SDL_VIDEODRIVER=offscreen SDL_VIDEO_OFFSCREEN_SAVE_FRAMES=1 SDL_FR
   > "$OUT/messages" 2>&1 || status=$?
 echo "$status" > "$OUT/status"
 ls SDL_window* | sort -V | nl -w1 -s' ' | while read -r i f; do printf '%s %s\n' "$i" "$(sha256sum < "$f" | cut -c1-64)"; done > "$OUT/frames.sha256"
+if [ -n "${KEEP:-}" ]; then mkdir -p "$OUT/bmp"; ls SDL_window* | sort -V | nl -w1 -s' ' | while read -r i f; do mv "$f" "$OUT/bmp/$i.bmp"; done; fi
 cd "$OUT" && rm -rf run
 echo "$D exit $status, $(wc -l < frames.sha256) frames, $(grep -c '"k":"tic"' trace.jsonl) tic records; $(grep -a 'timed' messages | tail -1)"
