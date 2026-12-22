@@ -34,18 +34,24 @@ fn name(i: i32) -> String {
     let mut digits = [0u8; 10];
     let mut n = 0;
     let mut v = if i < 0 { 0 } else { i };
-    loop {
-        digits[n] = (v % 10) as u8;
-        n += 1;
+    for _ in 0..10 {
+        let r = v % 10;
+        if n < 10 {
+            digits[n] = if r >= 0 && r < 10 { r as u8 } else { 0 };
+        }
+        n = n.wrapping_add(1);
         v = v / 10;
-        if v == 0 || n >= 10 {
+        if v == 0 {
             break;
         }
     }
     let mut s = String::new();
-    while n > 0 {
+    for _ in 0..10 {
+        if n == 0 {
+            break;
+        }
         n -= 1;
-        s.push(digit(digits[n] as i32));
+        s.push(digit(if n < 10 { digits[n] as i32 } else { 0 }));
     }
     s.push_str(".bmp");
     s
@@ -133,7 +139,7 @@ fn main() -> u8 {
                 } else {
                     0
                 };
-                view.animtime = g.leveltime - 1;
+                view.animtime = g.leveltime.wrapping_sub(1);
                 view.render(&bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
                 let s = shown(g);
                 bar.draw(&mut view.screen, &bytes, &wad, &s, &face, false);

@@ -130,7 +130,7 @@ fn main() -> u8 {
                 ];
                 let sec = g.level.subsectors[p.subsector].sector;
                 let light = if sec >= 0 { g.level.sectors[sec as usize].lightlevel as i32 } else { 0 };
-                view.animtime = g.leveltime - 1;
+                view.animtime = g.leveltime.wrapping_sub(1);
                 view.debug = i as usize == dump;
                 view.render(bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
                 let shown = shown(&d.game);

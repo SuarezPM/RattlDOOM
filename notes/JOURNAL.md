@@ -56,3 +56,13 @@
   - ST_Start/HU_Start on the console player's respawn (F-22).
 
   Totals against the official binary: DEMO1 7085/7116, DEMO2 7087/7088, DEMO3 5981/6041, DEMO4 3134/3135 frames identical. 361 differing pixels in all, all uninitialised composite bytes (F-24). Next (RL-T049 M1 gate): the proof build of all crates with the new code, then a from-nothing verdict, via a medium-lane build coordinated with the campaign session.
+- RL-T049 proofs (medium-lane window from the campaign session, campaign paused).
+  - First proved build of the full-game code: 78 open goals outside play, 205 in play (log too big for Bazel's 1 MB limit, so it was read with --experimental_ui_max_stdouterr_bytes; summariser tools/goals.py).
+  - All of them closed without touching a single contract:
+    - new functions marked #[never_panics];
+    - checked accessors (sec_r/sec_u/line_r/sec_set/set_door/set_plat/set_ceiling/set_side_tex) and conversion helpers (idx, ux, signed32, trunc16);
+    - `wrapping_*` where overflow cannot happen;
+    - provable DEHACKED and BEX parsers (byte_at, eq_at, skip_spaces, trim_end, find_eq; bounded `for` loops).
+  - Decision D-RL-11: z_movement and check_thing go from #[total] to #[never_panics]. They now reach the C state machine (missile explosion, damage), which can cycle, and the port already marks that machine #[never_panics]. Termination there would be false.
+  - Regression found by the oracle, not by the proofs: the mechanical rewrite turned `self.level.lines[line].special = x` into `self.line_r(line).special = x`, a write to a temporary copy. It is safe, so it proved, but W1 triggers then never cleared. Fixed; the state is equal on all four demos again. This goes into paper material (proofs vs oracle, F-2).
+  - `bazel build //crates/... //app:rattloom` exit 0 with 0 goals (before the fix). Proved rebuild after the fix running (see STATUS-RL).

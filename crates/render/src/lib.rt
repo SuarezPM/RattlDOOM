@@ -354,6 +354,7 @@ pub fn init(bytes: &[u8], wad: &Wad) -> Option<RData> {
 
 /// P_InitPicAnims: the animdefs of p_spec.c that the WAD has (endname, startname); a texture is checked with
 /// R_CheckTextureNumForName, a flat with W_CheckNumForName on its start name.
+#[never_panics]
 fn init_pic_anims(wad: &Wad, data: &mut RData) {
     let defs: [(bool, &[u8], &[u8]); 22] = [
         (false, b"NUKAGE3", b"NUKAGE1"), (false, b"FWATER4", b"FWATER1"), (false, b"SWATER4", b"SWATER1"),
@@ -372,15 +373,15 @@ fn init_pic_anims(wad: &Wad, data: &mut RData) {
             let b = texture_num(data, startname);
             let e = texture_num(data, endname);
             if b >= 0 && e >= 0 {
-                data.anims.push((true, b, e - b + 1, 8));
+                data.anims.push((true, b, e.wrapping_sub(b).wrapping_add(1), 8));
             }
         } else {
             match (wad::check_num_for_name(wad, startname), wad::check_num_for_name(wad, endname)) {
                 (Some(b), Some(e)) => {
-                    let bb = b as i64 - data.firstflat as i64;
-                    let ee = e as i64 - data.firstflat as i64;
-                    if bb >= 0 && ee >= 0 && bb < 2147483647 && ee < 2147483647 {
-                        data.anims.push((false, bb as i32, (ee - bb + 1) as i32, 8));
+                    if b >= data.firstflat && e >= b && e - data.firstflat < 2147483647 {
+                        let bb = (b - data.firstflat) as i32;
+                        let ee = (e - data.firstflat) as i32;
+                        data.anims.push((false, bb, ee.wrapping_sub(bb).wrapping_add(1), 8));
                     }
                 }
                 _ => {}
@@ -391,11 +392,12 @@ fn init_pic_anims(wad: &Wad, data: &mut RData) {
 }
 
 /// R_CheckTextureNumForName (names compare case-blind, as wad::same_name does).
+#[never_panics]
 fn texture_num(data: &RData, name: &[u8]) -> i32 {
     let mut i = 0;
     while i < data.textures.len() {
         if wad::same_name(&data.textures[i].name, name) {
-            return i as i32;
+            return if i <= 2147483647 { i as i32 } else { -1 };
         }
         i += 1;
     }
@@ -404,18 +406,21 @@ fn texture_num(data: &RData, name: &[u8]) -> i32 {
 
 /// texturetranslation[pic] or flattranslation[pic] after P_UpdateSpecials at leveltime `t` (identity for t < 0):
 /// basepic + ((t / speed + pic) % numpics), with the absolute index `pic` as vanilla writes it; a later anim wins.
+#[total]
 pub fn translate(data: &RData, istexture: bool, pic: i32, t: i32) -> i32 {
     if t < 0 {
         return pic;
     }
     let mut out = pic;
-    let mut k = 0;
-    while k < data.anims.len() {
+    for k in 0..data.anims.len() {
         let (ist, base, num, speed) = data.anims[k];
-        if ist == istexture && num > 0 && speed > 0 && pic >= base && pic - base < num {
-            out = base + ((t / speed + pic) % num);
+        if ist == istexture && pic >= base && pic.wrapping_sub(base) < num {
+            if num > 0 {
+                if speed > 0 {
+                    out = base.wrapping_add(((t / speed).wrapping_add(pic)) % num);
+                }
+            }
         }
-        k += 1;
     }
     out
 }

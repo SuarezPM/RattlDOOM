@@ -85,6 +85,7 @@ pub struct Button {
     pub soundorg: i32,
 }
 
+#[never_panics]
 pub fn no_buttons() -> Vec<Button> {
     let mut v = Vec::new();
     let mut k = 0;
@@ -98,11 +99,84 @@ pub fn no_buttons() -> Vec<Button> {
 impl Game {
     // ---------------------------------------------------------------- sector geometry helpers
 
+    /// A copy of sector s (an i32 index), or a zero sector for an index out of range (callers check first).
+    #[total]
+    fn sec_r(&self, s: i32) -> level::Sector {
+        if s >= 0 && (s as usize) < self.level.sectors.len() { self.level.sectors[s as usize] } else { zero_sector() }
+    }
+
+    #[total]
+    fn sec_u(&self, s: usize) -> level::Sector {
+        if s < self.level.sectors.len() { self.level.sectors[s] } else { zero_sector() }
+    }
+
+    #[total]
+    fn line_r(&self, l: usize) -> level::Line {
+        if l < self.level.lines.len() { self.level.lines[l] } else { zero_line() }
+    }
+
+    #[total]
+    fn set_door(&mut self, tag: usize, d: Door) {
+        if tag < self.world.doors.len() {
+            self.world.doors[tag] = d;
+        }
+    }
+
+    #[total]
+    fn set_plat(&mut self, tag: usize, p: Plat) {
+        if tag < self.world.plats.len() {
+            self.world.plats[tag] = p;
+        }
+    }
+
+    #[total]
+    fn set_ceiling(&mut self, tag: usize, c: Ceiling) {
+        if tag < self.world.ceilings.len() {
+            self.world.ceilings[tag] = c;
+        }
+    }
+
+    /// Set side s's texture (0 top, 1 middle, 2 bottom); C stores the int in a short.
+    #[total]
+    fn set_side_tex(&mut self, s: usize, which: u8, v: i32) {
+        if s >= self.level.sides.len() {
+            return;
+        }
+        let t = trunc16(v);
+        if which == 0 {
+            self.level.sides[s].toptexture = t;
+        } else if which == 1 {
+            self.level.sides[s].midtexture = t;
+        } else {
+            self.level.sides[s].bottomtexture = t;
+        }
+    }
+
+    /// Set a sector field (0 floorheight, 1 ceilingheight, 2 floorpic, 3 lightlevel, 4 special); shorts truncate.
+    #[total]
+    fn sec_set(&mut self, s: usize, which: u8, v: i32) {
+        if s >= self.level.sectors.len() {
+            return;
+        }
+        if which == 0 {
+            self.level.sectors[s].floorheight = v;
+        } else if which == 1 {
+            self.level.sectors[s].ceilingheight = v;
+        } else if which == 2 {
+            self.level.sectors[s].floorpic = trunc16(v);
+        } else if which == 3 {
+            self.level.sectors[s].lightlevel = trunc16(v);
+        } else {
+            self.level.sectors[s].special = trunc16(v);
+        }
+    }
+
+    #[never_panics]
     fn sector_line(&self, sec: usize, i: i32) -> Option<usize> {
         if sec >= self.level.sectors.len() || i < 0 {
             return None;
         }
-        let s = self.level.sectors[sec];
+        let s = self.sec_u(sec);
         if i >= s.linecount {
             return None;
         }
@@ -114,36 +188,40 @@ impl Game {
         if l < self.level.lines.len() { Some(l) } else { None }
     }
 
+    #[never_panics]
     fn line_count(&self, sec: usize) -> i32 {
-        if sec < self.level.sectors.len() { self.level.sectors[sec].linecount } else { 0 }
+        if sec < self.level.sectors.len() { self.sec_u(sec).linecount } else { 0 }
     }
 
+    #[never_panics]
     /// getNextSector: the sector on the other side of a two-sided line, or NONE.
     fn next_sector(&self, line: usize, sec: usize) -> i32 {
         if line >= self.level.lines.len() {
             return NONE;
         }
-        let l = self.level.lines[line];
+        let l = self.line_r(line);
         if l.flags & ML_TWOSIDED == 0 {
             return NONE;
         }
-        if l.frontsector == sec as i32 { l.backsector } else { l.frontsector }
+        if l.frontsector == crate::idx(sec) { l.backsector } else { l.frontsector }
     }
 
+    #[never_panics]
     fn sec_ok(&self, s: i32) -> bool {
         s >= 0 && (s as usize) < self.level.sectors.len()
     }
 
+    #[never_panics]
     fn find_lowest_floor_surrounding(&self, sec: usize) -> i32 {
-        let mut floor = if sec < self.level.sectors.len() { self.level.sectors[sec].floorheight } else { 0 };
+        let mut floor = if sec < self.level.sectors.len() { self.sec_u(sec).floorheight } else { 0 };
         let n = self.line_count(sec);
         let mut i = 0;
         while i < n {
             match self.sector_line(sec, i) {
                 Some(l) => {
                     let o = self.next_sector(l, sec);
-                    if self.sec_ok(o) && self.level.sectors[o as usize].floorheight < floor {
-                        floor = self.level.sectors[o as usize].floorheight;
+                    if self.sec_ok(o) && self.sec_r(o).floorheight < floor {
+                        floor = self.sec_r(o).floorheight;
                     }
                 }
                 None => {}
@@ -153,6 +231,7 @@ impl Game {
         floor
     }
 
+    #[never_panics]
     fn find_highest_floor_surrounding(&self, sec: usize) -> i32 {
         let mut floor = -500 * FRACUNIT;
         let n = self.line_count(sec);
@@ -161,8 +240,8 @@ impl Game {
             match self.sector_line(sec, i) {
                 Some(l) => {
                     let o = self.next_sector(l, sec);
-                    if self.sec_ok(o) && self.level.sectors[o as usize].floorheight > floor {
-                        floor = self.level.sectors[o as usize].floorheight;
+                    if self.sec_ok(o) && self.sec_r(o).floorheight > floor {
+                        floor = self.sec_r(o).floorheight;
                     }
                 }
                 None => {}
@@ -172,6 +251,7 @@ impl Game {
         floor
     }
 
+    #[never_panics]
     /// P_FindNextHighestFloor with Chocolate Doom's emulation of vanilla's heightlist overflow: the 22nd entry
     /// overwrites `height`; a 23rd is a vanilla crash (kept here as the minimum so far).
     fn find_next_highest_floor(&self, sec: usize, currentheight: i32) -> i32 {
@@ -184,7 +264,7 @@ impl Game {
                 Some(l) => {
                     let o = self.next_sector(l, sec);
                     if self.sec_ok(o) {
-                        let fh = self.level.sectors[o as usize].floorheight;
+                        let fh = self.sec_r(o).floorheight;
                         if fh > height {
                             if list.len() == 21 {
                                 height = fh;
@@ -211,6 +291,7 @@ impl Game {
         min
     }
 
+    #[never_panics]
     fn find_lowest_ceiling_surrounding(&self, sec: usize) -> i32 {
         let mut height = 2147483647;
         let n = self.line_count(sec);
@@ -219,8 +300,8 @@ impl Game {
             match self.sector_line(sec, i) {
                 Some(l) => {
                     let o = self.next_sector(l, sec);
-                    if self.sec_ok(o) && self.level.sectors[o as usize].ceilingheight < height {
-                        height = self.level.sectors[o as usize].ceilingheight;
+                    if self.sec_ok(o) && self.sec_r(o).ceilingheight < height {
+                        height = self.sec_r(o).ceilingheight;
                     }
                 }
                 None => {}
@@ -230,6 +311,7 @@ impl Game {
         height
     }
 
+    #[never_panics]
     fn find_highest_ceiling_surrounding(&self, sec: usize) -> i32 {
         let mut height = 0;
         let n = self.line_count(sec);
@@ -238,8 +320,8 @@ impl Game {
             match self.sector_line(sec, i) {
                 Some(l) => {
                     let o = self.next_sector(l, sec);
-                    if self.sec_ok(o) && self.level.sectors[o as usize].ceilingheight > height {
-                        height = self.level.sectors[o as usize].ceilingheight;
+                    if self.sec_ok(o) && self.sec_r(o).ceilingheight > height {
+                        height = self.sec_r(o).ceilingheight;
                     }
                 }
                 None => {}
@@ -249,6 +331,7 @@ impl Game {
         height
     }
 
+    #[never_panics]
     fn find_min_surrounding_light(&self, sec: usize, max: i32) -> i32 {
         let mut min = max;
         let n = self.line_count(sec);
@@ -257,8 +340,8 @@ impl Game {
             match self.sector_line(sec, i) {
                 Some(l) => {
                     let o = self.next_sector(l, sec);
-                    if self.sec_ok(o) && (self.level.sectors[o as usize].lightlevel as i32) < min {
-                        min = self.level.sectors[o as usize].lightlevel as i32;
+                    if self.sec_ok(o) && (self.sec_r(o).lightlevel as i32) < min {
+                        min = self.sec_r(o).lightlevel as i32;
                     }
                 }
                 None => {}
@@ -268,43 +351,48 @@ impl Game {
         min
     }
 
+    #[never_panics]
     /// P_FindSectorFromLineTag.
     fn find_sector_from_tag(&self, tag: i16, start: i32) -> i32 {
         let mut i = start.wrapping_add(1);
         while i >= 0 && (i as usize) < self.level.sectors.len() {
-            if self.level.sectors[i as usize].tag == tag {
+            if self.sec_r(i).tag == tag {
                 return i;
             }
-            i += 1;
+            i = i.wrapping_add(1);
         }
         -1
     }
 
+    #[never_panics]
     fn sector_sound(&mut self, sec: usize, sfx: i32) {
         if sec < self.level.sectors.len() {
-            let s = self.level.sectors[sec];
+            let s = self.sec_u(sec);
             self.start_sound(Some((s.soundorg_x, s.soundorg_y)), false, sfx);
         }
     }
 
+    #[never_panics]
     fn line_tag(&self, line: usize) -> i16 {
         if line == JUNK {
             return self.junk_tag;
         }
-        if line < self.level.lines.len() { self.level.lines[line].tag } else { 0 }
+        if line < self.level.lines.len() { self.line_r(line).tag } else { 0 }
     }
 
+    #[never_panics]
     fn set_line_special(&mut self, line: usize, special: i16) {
         if line < self.level.lines.len() {
             self.level.lines[line].special = special;
         }
     }
 
+    #[never_panics]
     fn side_sector(&self, line: usize, side: usize) -> i32 {
         if line >= self.level.lines.len() || side > 1 {
             return NONE;
         }
-        let sn = self.level.lines[line].sidenum[side];
+        let sn = self.line_r(line).sidenum[side];
         if sn < 0 || (sn as usize) >= self.level.sides.len() {
             return NONE;
         }
@@ -313,46 +401,47 @@ impl Game {
 
     // ---------------------------------------------------------------- T_MovePlane and P_ChangeSector
 
+    #[never_panics]
     /// T_MovePlane. `crush` keeps C's int: stairs set it to 10, which is truthy for P_ChangeSector but not
     /// `== true` (Chocolate Doom's STAIRS_UNINITIALIZED_CRUSH_FIELD_VALUE).
     pub fn move_plane(&mut self, sec: usize, speed: i32, dest: i32, crush: i32, floor_or_ceiling: i32, direction: i32) -> i32 {
         if sec >= self.level.sectors.len() {
             return RES_OK;
         }
-        let s = self.level.sectors[sec];
+        let s = self.sec_u(sec);
         if floor_or_ceiling == 0 {
             if direction == -1 {
                 let lastpos = s.floorheight;
                 if s.floorheight.wrapping_sub(speed) < dest {
-                    self.level.sectors[sec].floorheight = dest;
+                    self.sec_set(sec, 0, (dest) as i32);
                     if self.change_sector(sec, crush) {
-                        self.level.sectors[sec].floorheight = lastpos;
+                        self.sec_set(sec, 0, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.level.sectors[sec].floorheight = s.floorheight.wrapping_sub(speed);
+                self.sec_set(sec, 0, (s.floorheight.wrapping_sub(speed)) as i32);
                 if self.change_sector(sec, crush) {
-                    self.level.sectors[sec].floorheight = lastpos;
+                    self.sec_set(sec, 0, (lastpos) as i32);
                     let _ = self.change_sector(sec, crush);
                     return RES_CRUSHED;
                 }
             } else if direction == 1 {
                 let lastpos = s.floorheight;
                 if s.floorheight.wrapping_add(speed) > dest {
-                    self.level.sectors[sec].floorheight = dest;
+                    self.sec_set(sec, 0, (dest) as i32);
                     if self.change_sector(sec, crush) {
-                        self.level.sectors[sec].floorheight = lastpos;
+                        self.sec_set(sec, 0, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.level.sectors[sec].floorheight = s.floorheight.wrapping_add(speed);
+                self.sec_set(sec, 0, (s.floorheight.wrapping_add(speed)) as i32);
                 if self.change_sector(sec, crush) {
                     if crush == 1 {
                         return RES_CRUSHED;
                     }
-                    self.level.sectors[sec].floorheight = lastpos;
+                    self.sec_set(sec, 0, (lastpos) as i32);
                     let _ = self.change_sector(sec, crush);
                     return RES_CRUSHED;
                 }
@@ -361,39 +450,40 @@ impl Game {
             if direction == -1 {
                 let lastpos = s.ceilingheight;
                 if s.ceilingheight.wrapping_sub(speed) < dest {
-                    self.level.sectors[sec].ceilingheight = dest;
+                    self.sec_set(sec, 1, (dest) as i32);
                     if self.change_sector(sec, crush) {
-                        self.level.sectors[sec].ceilingheight = lastpos;
+                        self.sec_set(sec, 1, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.level.sectors[sec].ceilingheight = s.ceilingheight.wrapping_sub(speed);
+                self.sec_set(sec, 1, (s.ceilingheight.wrapping_sub(speed)) as i32);
                 if self.change_sector(sec, crush) {
                     if crush == 1 {
                         return RES_CRUSHED;
                     }
-                    self.level.sectors[sec].ceilingheight = lastpos;
+                    self.sec_set(sec, 1, (lastpos) as i32);
                     let _ = self.change_sector(sec, crush);
                     return RES_CRUSHED;
                 }
             } else if direction == 1 {
                 let lastpos = s.ceilingheight;
                 if s.ceilingheight.wrapping_add(speed) > dest {
-                    self.level.sectors[sec].ceilingheight = dest;
+                    self.sec_set(sec, 1, (dest) as i32);
                     if self.change_sector(sec, crush) {
-                        self.level.sectors[sec].ceilingheight = lastpos;
+                        self.sec_set(sec, 1, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.level.sectors[sec].ceilingheight = s.ceilingheight.wrapping_add(speed);
+                self.sec_set(sec, 1, (s.ceilingheight.wrapping_add(speed)) as i32);
                 let _ = self.change_sector(sec, crush);
             }
         }
         RES_OK
     }
 
+    #[never_panics]
     /// P_ChangeSector: every thing in the sector's block box is height-clipped; returns nofit.
     pub fn change_sector(&mut self, sec: usize, crunch: i32) -> bool {
         if sec >= self.level.sectors.len() {
@@ -401,7 +491,7 @@ impl Game {
         }
         self.nofit = false;
         self.crushchange = crunch;
-        let b = self.level.sectors[sec].blockbox;
+        let b = self.sec_u(sec).blockbox;
         let mut x = b[2];
         while x <= b[3] {
             let mut y = b[1];
@@ -414,6 +504,7 @@ impl Game {
         self.nofit
     }
 
+    #[never_panics]
     fn block_things_change(&mut self, bx: i32, by: i32) {
         let w = self.level.bmapwidth;
         if bx < 0 || by < 0 || bx >= w || by >= self.level.bmapheight || w > 32767 {
@@ -435,6 +526,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// P_ThingHeightClip.
     fn thing_height_clip(&mut self, i: usize) -> bool {
         let t = match self.mobj(i) {
@@ -458,6 +550,7 @@ impl Game {
         m.ceilingz.wrapping_sub(m.floorz) >= m.height
     }
 
+    #[never_panics]
     /// PIT_ChangeSector.
     fn pit_change_sector(&mut self, i: usize) {
         if self.thing_height_clip(i) {
@@ -514,12 +607,14 @@ impl Game {
 
     // ---------------------------------------------------------------- doors
 
+    #[never_panics]
     fn remove_mover(&mut self, sec: usize) {
         let (kind, index) = if sec < self.world.specialdata.len() { self.world.specialdata[sec] } else { (0, 0) };
         let _ = (kind, index);
         self.world.set_specialdata(sec, 0, 0);
     }
 
+    #[never_panics]
     fn remove_thinker_of(&mut self, kind: u32, index: usize) {
         let mut cur = self.world.thinkers.first();
         while cur != thinkers::CAP {
@@ -531,6 +626,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// T_VerticalDoor.
     pub fn t_vertical_door(&mut self, tag: usize) {
         if tag >= self.world.doors.len() {
@@ -555,7 +651,7 @@ impl Game {
                     self.sector_sound(sec, 20);
                 }
             }
-            self.world.doors[tag] = d;
+            self.set_door(tag, d);
         } else if d.direction == 2 {
             d.topcountdown = d.topcountdown.wrapping_sub(1);
             if d.topcountdown == 0 && d.dtype == VLD_RAISEIN5MINS {
@@ -564,9 +660,9 @@ impl Game {
                 self.world.doors[tag] = d;
                 self.sector_sound(sec, 20);
             }
-            self.world.doors[tag] = d;
+            self.set_door(tag, d);
         } else if d.direction == -1 {
-            let floor = if sec < self.level.sectors.len() { self.level.sectors[sec].floorheight } else { 0 };
+            let floor = if sec < self.level.sectors.len() { self.sec_u(sec).floorheight } else { 0 };
             let res = self.move_plane(sec, d.speed, floor, 0, 1, d.direction);
             if res == RES_PASTDEST {
                 if d.dtype == VLD_BLAZERAISE || d.dtype == VLD_BLAZECLOSE {
@@ -579,12 +675,12 @@ impl Game {
                 } else if d.dtype == VLD_CLOSE30THENOPEN {
                     d.direction = 0;
                     d.topcountdown = 35 * 30;
-                    self.world.doors[tag] = d;
+                    self.set_door(tag, d);
                 }
             } else if res == RES_CRUSHED {
                 if d.dtype != VLD_BLAZECLOSE && d.dtype != VLD_CLOSE {
                     d.direction = 1;
-                    self.world.doors[tag] = d;
+                    self.set_door(tag, d);
                     self.sector_sound(sec, 20);
                 }
             }
@@ -594,7 +690,7 @@ impl Game {
                 if d.dtype == VLD_BLAZERAISE || d.dtype == VLD_NORMAL {
                     d.direction = 0;
                     d.topcountdown = d.topwait;
-                    self.world.doors[tag] = d;
+                    self.set_door(tag, d);
                 } else if d.dtype == VLD_CLOSE30THENOPEN || d.dtype == VLD_BLAZEOPEN || d.dtype == VLD_OPEN {
                     self.remove_mover(sec);
                     self.remove_thinker_of(K_DOOR, tag);
@@ -603,6 +699,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// EV_DoDoor.
     pub fn ev_do_door(&mut self, line: usize, dtype: i32) -> bool {
         let tag = self.line_tag(line);
@@ -618,7 +715,7 @@ impl Game {
                 continue;
             }
             rtn = true;
-            let ceiling = self.level.sectors[sec].ceilingheight;
+            let ceiling = self.sec_u(sec).ceilingheight;
             let mut d = Door { sector: sec, dtype, topheight: 0, speed: VDOORSPEED, direction: 0, topwait: VDOORWAIT, topcountdown: 0 };
             let mut sound = 0;
             if dtype == VLD_BLAZECLOSE {
@@ -656,6 +753,7 @@ impl Game {
         rtn
     }
 
+    #[never_panics]
     /// The key check of EV_DoLockedDoor and EV_VerticalDoor: false (with "oof" and a message) when the player
     /// lacks both the card and the skull of the colour (0 blue, 1 yellow, 2 red).
     fn has_key(&mut self, colour: usize, msg: i32) -> bool {
@@ -668,6 +766,7 @@ impl Game {
         false
     }
 
+    #[never_panics]
     /// EV_DoLockedDoor.
     pub fn ev_do_locked_door(&mut self, line: usize, dtype: i32, thing: usize) -> bool {
         let isplayer = match self.mobj(thing) {
@@ -677,7 +776,7 @@ impl Game {
         if !isplayer {
             return false;
         }
-        let special = if line < self.level.lines.len() { self.level.lines[line].special } else { 0 };
+        let special = if line < self.level.lines.len() { self.line_r(line).special } else { 0 };
         if special == 99 || special == 133 {
             if !self.has_key(0, crate::MSG_LOCKED_BASE) {
                 return false;
@@ -694,13 +793,14 @@ impl Game {
         self.ev_do_door(line, dtype)
     }
 
+    #[never_panics]
     /// EV_VerticalDoor: a manual door (use), including vanilla's cast of whatever sector->specialdata holds to a
     /// door; a plat there gets its `wait` set to -1.
     pub fn ev_vertical_door(&mut self, line: usize, thing: usize) {
         if line >= self.level.lines.len() {
             return;
         }
-        let l = self.level.lines[line];
+        let l = self.line_r(line);
         let isplayer = match self.mobj(thing) {
             Some(m) => m.player >= 0,
             None => false,
@@ -723,9 +823,9 @@ impl Game {
         if !self.sec_ok(secn) {
             return;
         }
-        let sec = secn as usize;
+        let sec = crate::ux(secn);
         if self.world.has_specialdata(sec) {
-            let (kind, index) = self.world.specialdata[sec];
+            let (kind, index) = if sec < self.world.specialdata.len() { self.world.specialdata[sec] } else { (0, 0) };
             if sp == 1 || sp == 26 || sp == 27 || sp == 28 || sp == 117 {
                 // The first int after the thinker: a door's `type`, then `sector`, …, `direction` (field 5).
                 // Vanilla reads `direction` through the door cast whatever the thinker is.
@@ -768,6 +868,7 @@ impl Game {
         self.world.add_door(d);
     }
 
+    #[never_panics]
     /// `door->direction` with vanilla's cast of sector->specialdata to vldoor_t. For a door that is its own
     /// field. For a floor, plat or ceiling the read lands on another field at that offset (layout-dependent), which
     /// the port does not model: it reports the case instead (no demo reaches it so far).
@@ -779,6 +880,7 @@ impl Game {
         0
     }
 
+    #[never_panics]
     fn set_mover_direction(&mut self, kind: u32, index: usize, dir: i32) {
         if kind == K_DOOR && index < self.world.doors.len() {
             self.world.doors[index].direction = dir;
@@ -789,6 +891,7 @@ impl Game {
 
     // ---------------------------------------------------------------- floors and stairs
 
+    #[never_panics]
     /// T_MoveFloor.
     pub fn t_move_floor(&mut self, tag: usize) {
         if tag >= self.world.floors.len() {
@@ -803,8 +906,8 @@ impl Game {
             self.remove_mover(f.sector);
             if f.sector < self.level.sectors.len() {
                 if (f.direction == 1 && f.ftype == DONUTRAISE) || (f.direction == -1 && f.ftype == LOWERANDCHANGE) {
-                    self.level.sectors[f.sector].special = f.newspecial as i16;
-                    self.level.sectors[f.sector].floorpic = f.texture as i16;
+                    self.sec_set(f.sector, 4, (f.newspecial) as i32);
+                    self.sec_set(f.sector, 2, (f.texture) as i32);
                 }
             }
             self.remove_thinker_of(K_FLOOR, tag);
@@ -812,6 +915,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// EV_DoFloor.
     pub fn ev_do_floor(&mut self, line: usize, ftype: i32) -> bool {
         let tag = self.line_tag(line);
@@ -827,7 +931,7 @@ impl Game {
                 continue;
             }
             rtn = true;
-            let s = self.level.sectors[sec];
+            let s = self.sec_u(sec);
             let mut f = Floor { ftype, crush: 0, sector: sec, direction: 1, newspecial: 0, texture: 0, floordestheight: 0, speed: FLOORSPEED };
             if ftype == LOWERFLOOR {
                 f.direction = -1;
@@ -864,11 +968,11 @@ impl Game {
                 f.floordestheight = s.floorheight.wrapping_add(512 * FRACUNIT);
             } else if ftype == RAISEFLOOR24ANDCHANGE {
                 f.floordestheight = s.floorheight.wrapping_add(24 * FRACUNIT);
-                let front = if line < self.level.lines.len() { self.level.lines[line].frontsector } else { NONE };
+                let front = if line < self.level.lines.len() { self.line_r(line).frontsector } else { NONE };
                 if self.sec_ok(front) {
-                    let fs = self.level.sectors[front as usize];
-                    self.level.sectors[sec].floorpic = fs.floorpic;
-                    self.level.sectors[sec].special = fs.special;
+                    let fs = self.sec_r(front);
+                    self.sec_set(sec, 2, (fs.floorpic) as i32);
+                    self.sec_set(sec, 4, (fs.special) as i32);
                 }
             } else if ftype == RAISETOTEXTURE {
                 let mut minsize = 2147483647;
@@ -877,10 +981,10 @@ impl Game {
                 while i < n {
                     match self.sector_line(sec, i) {
                         Some(l) => {
-                            if self.level.lines[l].flags & ML_TWOSIDED != 0 {
+                            if self.line_r(l).flags & ML_TWOSIDED != 0 {
                                 let mut side = 0;
                                 while side < 2 {
-                                    let sn = self.level.lines[l].sidenum[side];
+                                    let sn = self.line_r(l).sidenum[side];
                                     if sn >= 0 && (sn as usize) < self.level.sides.len() {
                                         let bt = self.level.sides[sn as usize].bottomtexture;
                                         if bt >= 0 {
@@ -909,11 +1013,11 @@ impl Game {
                 while i < self.line_count(bound) {
                     match self.sector_line(sec, i) {
                         Some(l) => {
-                            if self.level.lines[l].flags & ML_TWOSIDED != 0 {
+                            if self.line_r(l).flags & ML_TWOSIDED != 0 {
                                 let other = if self.side_sector(l, 0) == sec as i32 { self.side_sector(l, 1) } else { self.side_sector(l, 0) };
                                 if self.sec_ok(other) {
-                                    bound = other as usize;
-                                    let os = self.level.sectors[other as usize];
+                                    bound = crate::ux(other);
+                                    let os = self.sec_r(other);
                                     if os.floorheight == f.floordestheight {
                                         f.texture = os.floorpic as i32;
                                         f.newspecial = os.special as i32;
@@ -932,6 +1036,7 @@ impl Game {
         rtn
     }
 
+    #[never_panics]
     /// EV_BuildStairs (build8 0, turbo16 1).
     pub fn ev_build_stairs(&mut self, line: usize, stype: i32) -> bool {
         let tag = self.line_tag(line);
@@ -948,9 +1053,9 @@ impl Game {
                 continue;
             }
             rtn = true;
-            let mut height = self.level.sectors[sec].floorheight.wrapping_add(stairsize);
+            let mut height = self.sec_u(sec).floorheight.wrapping_add(stairsize);
             self.world.add_floor(Floor { ftype: LOWERFLOOR, crush: 10, sector: sec, direction: 1, newspecial: 0, texture: 0, floordestheight: height, speed });
-            let texture = self.level.sectors[sec].floorpic;
+            let texture = self.sec_u(sec).floorpic;
             let mut cur = secnum;
             let mut guard: u32 = 0;
             loop {
@@ -960,14 +1065,14 @@ impl Game {
                 while i < n {
                     match self.sector_line(sec, i) {
                         Some(l) => {
-                            let ll = self.level.lines[l];
+                            let ll = self.line_r(l);
                             if ll.flags & ML_TWOSIDED != 0 && ll.frontsector == cur && self.sec_ok(ll.backsector) {
-                                let t = ll.backsector as usize;
-                                if self.level.sectors[t].floorpic == texture {
+                                let t = crate::ux(ll.backsector);
+                                if self.sec_u(t).floorpic == texture {
                                     height = height.wrapping_add(stairsize);
                                     if !self.world.has_specialdata(t) {
                                         sec = t;
-                                        cur = t as i32;
+                                        cur = crate::idx(t);
                                         self.world.add_floor(Floor { ftype: LOWERFLOOR, crush: 10, sector: sec, direction: 1, newspecial: 0, texture: 0, floordestheight: height, speed });
                                         ok = true;
                                         break;
@@ -979,7 +1084,7 @@ impl Game {
                     }
                     i += 1;
                 }
-                guard += 1;
+                guard = guard.wrapping_add(1);
                 if !ok || guard > 65536 {
                     break;
                 }
@@ -990,6 +1095,7 @@ impl Game {
         rtn
     }
 
+    #[never_panics]
     /// EV_DoDonut, with Chocolate Doom's overrun emulation (height 0, flat 0x16) for a NULL back sector.
     pub fn ev_do_donut(&mut self, line: usize) -> bool {
         let tag = self.line_tag(line);
@@ -1013,7 +1119,7 @@ impl Game {
             if !self.sec_ok(s2n) {
                 break;
             }
-            let s2 = s2n as usize;
+            let s2 = crate::ux(s2n);
             let n = self.line_count(s2);
             let mut i = 0;
             while i < n {
@@ -1021,13 +1127,13 @@ impl Game {
                     Some(l) => l,
                     None => break,
                 };
-                let s3 = self.level.lines[l].backsector;
+                let s3 = self.line_r(l).backsector;
                 if s3 == s1 as i32 {
                     i += 1;
                     continue;
                 }
                 let (h3, p3) = if self.sec_ok(s3) {
-                    let s = self.level.sectors[s3 as usize];
+                    let s = self.sec_r(s3);
                     (s.floorheight, s.floorpic as i32)
                 } else {
                     (0, 22)
@@ -1042,6 +1148,7 @@ impl Game {
 
     // ---------------------------------------------------------------- plats
 
+    #[never_panics]
     /// T_PlatRaise.
     pub fn t_plat_raise(&mut self, tag: usize) {
         if tag >= self.world.plats.len() {
@@ -1056,12 +1163,12 @@ impl Game {
             if res == RES_CRUSHED && p.crush == 0 {
                 p.count = p.wait;
                 p.status = PLAT_DOWN;
-                self.world.plats[tag] = p;
+                self.set_plat(tag, p);
                 self.sector_sound(p.sector, 18);
             } else if res == RES_PASTDEST {
                 p.count = p.wait;
                 p.status = PLAT_WAITING;
-                self.world.plats[tag] = p;
+                self.set_plat(tag, p);
                 self.sector_sound(p.sector, 19);
                 if p.ptype == BLAZEDWUS || p.ptype == DOWNWAITUPSTAY || p.ptype == RAISEANDCHANGE || p.ptype == RAISETONEARESTANDCHANGE {
                     self.remove_active_plat(tag);
@@ -1072,21 +1179,22 @@ impl Game {
             if res == RES_PASTDEST {
                 p.count = p.wait;
                 p.status = PLAT_WAITING;
-                self.world.plats[tag] = p;
+                self.set_plat(tag, p);
                 self.sector_sound(p.sector, 19);
             }
         } else if p.status == PLAT_WAITING {
             p.count = p.count.wrapping_sub(1);
             if p.count == 0 {
-                let fh = if p.sector < self.level.sectors.len() { self.level.sectors[p.sector].floorheight } else { 0 };
+                let fh = if p.sector < self.level.sectors.len() { self.sec_u(p.sector).floorheight } else { 0 };
                 p.status = if fh == p.low { PLAT_UP } else { PLAT_DOWN };
                 self.world.plats[tag] = p;
                 self.sector_sound(p.sector, 18);
             }
-            self.world.plats[tag] = p;
+            self.set_plat(tag, p);
         }
     }
 
+    #[never_panics]
     /// EV_DoPlat.
     pub fn ev_do_plat(&mut self, line: usize, ptype: i32, amount: i32) -> bool {
         let tag = self.line_tag(line);
@@ -1105,7 +1213,7 @@ impl Game {
                 continue;
             }
             rtn = true;
-            let s = self.level.sectors[sec];
+            let s = self.sec_u(sec);
             // `low` is uninitialised in C for the two *AndChange types (F-11); the port uses the floor height.
             let mut p = Plat { sector: sec, speed: PLATSPEED, low: s.floorheight, high: s.floorheight, wait: 0, count: 0, status: PLAT_UP, oldstatus: 0, crush: 0, tag: tag as i32, ptype, thinker: 0 };
             let mut sound = 18;
@@ -1113,7 +1221,7 @@ impl Game {
                 p.speed = PLATSPEED / 2;
                 let fs = self.side_sector(line, 0);
                 if self.sec_ok(fs) {
-                    self.level.sectors[sec].floorpic = self.level.sectors[fs as usize].floorpic;
+                    self.sec_set(sec, 2, (self.sec_r(fs).floorpic) as i32);
                 }
                 p.high = if ptype == RAISETONEARESTANDCHANGE {
                     self.find_next_highest_floor(sec, s.floorheight)
@@ -1123,7 +1231,7 @@ impl Game {
                 p.wait = 0;
                 p.status = PLAT_UP;
                 if ptype == RAISETONEARESTANDCHANGE {
-                    self.level.sectors[sec].special = 0;
+                    self.sec_set(sec, 4, (0) as i32);
                 }
                 sound = 22;
             } else if ptype == DOWNWAITUPSTAY || ptype == BLAZEDWUS {
@@ -1157,11 +1265,12 @@ impl Game {
         rtn
     }
 
+    #[never_panics]
     fn add_active_plat(&mut self, index: usize) {
         let mut i = 0;
         while i < MAXPLATS {
             if self.world.activeplats[i] < 0 {
-                self.world.activeplats[i] = index as i32;
+                self.world.activeplats[i] = crate::idx(index);
                 return;
             }
             i += 1;
@@ -1170,11 +1279,12 @@ impl Game {
         self.mark_unsupported(info::Action::BrainExplode);
     }
 
+    #[never_panics]
     fn remove_active_plat(&mut self, index: usize) {
         let mut i = 0;
         while i < MAXPLATS {
-            if self.world.activeplats[i] == index as i32 {
-                let p = self.world.plats[index];
+            if self.world.activeplats[i] == crate::idx(index) {
+                let p = if index < self.world.plats.len() { self.world.plats[index] } else { return; };
                 self.remove_mover(p.sector);
                 self.world.thinkers.remove(p.thinker);
                 self.world.activeplats[i] = -1;
@@ -1185,6 +1295,7 @@ impl Game {
         self.mark_unsupported(info::Action::BrainExplode);
     }
 
+    #[never_panics]
     /// P_ActivateInStasis.
     fn activate_in_stasis(&mut self, tag: i32) {
         let mut i = 0;
@@ -1201,6 +1312,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// EV_StopPlat.
     pub fn ev_stop_plat(&mut self, line: usize) {
         let tag = self.line_tag(line) as i32;
@@ -1221,6 +1333,7 @@ impl Game {
 
     // ---------------------------------------------------------------- ceilings
 
+    #[never_panics]
     /// T_MoveCeiling.
     pub fn t_move_ceiling(&mut self, tag: usize) {
         if tag >= self.world.ceilings.len() {
@@ -1240,7 +1353,7 @@ impl Game {
                         self.sector_sound(c.sector, 19);
                     }
                     c.direction = -1;
-                    self.world.ceilings[tag] = c;
+                    self.set_ceiling(tag, c);
                 }
             }
         } else if c.direction == -1 {
@@ -1257,19 +1370,20 @@ impl Game {
                         c.speed = CEILSPEED;
                     }
                     c.direction = 1;
-                    self.world.ceilings[tag] = c;
+                    self.set_ceiling(tag, c);
                 } else if c.ctype == LOWERANDCRUSH || c.ctype == LOWERTOFLOOR {
                     self.remove_active_ceiling(tag);
                 }
             } else if res == RES_CRUSHED {
                 if c.ctype == SILENTCRUSHANDRAISE || c.ctype == CRUSHANDRAISE || c.ctype == LOWERANDCRUSH {
                     c.speed = CEILSPEED / 8;
-                    self.world.ceilings[tag] = c;
+                    self.set_ceiling(tag, c);
                 }
             }
         }
     }
 
+    #[never_panics]
     /// EV_DoCeiling.
     pub fn ev_do_ceiling(&mut self, line: usize, ctype: i32) -> bool {
         let tag = self.line_tag(line);
@@ -1288,7 +1402,7 @@ impl Game {
                 continue;
             }
             rtn = true;
-            let s = self.level.sectors[sec];
+            let s = self.sec_u(sec);
             let mut c = Ceiling { ctype, sector: sec, bottomheight: s.floorheight, topheight: s.ceilingheight, speed: CEILSPEED, crush: 0, direction: 0, tag: s.tag as i32, olddirection: 0, thinker: 0 };
             if ctype == FASTCRUSHANDRAISE {
                 c.crush = 1;
@@ -1319,7 +1433,7 @@ impl Game {
             let mut i = 0;
             while i < MAXCEILINGS {
                 if self.world.activeceilings[i] < 0 {
-                    self.world.activeceilings[i] = index as i32;
+                    self.world.activeceilings[i] = crate::idx(index);
                     break;
                 }
                 i += 1;
@@ -1328,11 +1442,12 @@ impl Game {
         rtn
     }
 
+    #[never_panics]
     fn remove_active_ceiling(&mut self, index: usize) {
         let mut i = 0;
         while i < MAXCEILINGS {
-            if self.world.activeceilings[i] == index as i32 {
-                let c = self.world.ceilings[index];
+            if self.world.activeceilings[i] == crate::idx(index) {
+                let c = if index < self.world.ceilings.len() { self.world.ceilings[index] } else { return; };
                 self.remove_mover(c.sector);
                 self.world.thinkers.remove(c.thinker);
                 self.world.activeceilings[i] = -1;
@@ -1342,6 +1457,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     fn activate_in_stasis_ceiling(&mut self, tag: i32) {
         let mut i = 0;
         while i < MAXCEILINGS {
@@ -1357,6 +1473,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// EV_CeilingCrushStop.
     pub fn ev_ceiling_crush_stop(&mut self, line: usize) -> bool {
         let tag = self.line_tag(line) as i32;
@@ -1380,6 +1497,7 @@ impl Game {
 
     // ---------------------------------------------------------------- lights
 
+    #[never_panics]
     /// EV_StartLightStrobing (SLOWDARK 35, not in sync; no specialdata is set).
     pub fn ev_start_light_strobing(&mut self, line: usize) {
         let tag = self.line_tag(line);
@@ -1393,34 +1511,36 @@ impl Game {
             if self.world.has_specialdata(sec) {
                 continue;
             }
-            let max = self.level.sectors[sec].lightlevel as i32;
+            let max = self.sec_u(sec).lightlevel as i32;
             let found = self.find_min_surrounding_light(sec, max);
             let min = if found == max { 0 } else { found };
-            self.level.sectors[sec].special = 0;
+            self.sec_set(sec, 4, (0) as i32);
             let count = ((self.world.rng.p_random() as i32) & 7) + 1;
             self.world.add_light(K_STROBE, Light { sector: sec, count, minlight: min, maxlight: max, maxtime: 0, mintime: 0, darktime: 35, brighttime: 5, direction: 0 });
         }
     }
 
+    #[never_panics]
     /// EV_TurnTagLightsOff.
     pub fn ev_turn_tag_lights_off(&mut self, line: usize) {
         let tag = self.line_tag(line);
         let mut j = 0;
         while j < self.level.sectors.len() {
-            if self.level.sectors[j].tag == tag {
-                let min = self.find_min_surrounding_light(j, self.level.sectors[j].lightlevel as i32);
-                self.level.sectors[j].lightlevel = min as i16;
+            if self.sec_u(j).tag == tag {
+                let min = self.find_min_surrounding_light(j, self.sec_u(j).lightlevel as i32);
+                self.sec_set(j, 3, (min) as i32);
             }
             j += 1;
         }
     }
 
+    #[never_panics]
     /// EV_LightTurnOn.
     pub fn ev_light_turn_on(&mut self, line: usize, bright: i32) {
         let tag = self.line_tag(line);
         let mut i = 0;
         while i < self.level.sectors.len() {
-            if self.level.sectors[i].tag == tag {
+            if self.sec_u(i).tag == tag {
                 let mut b = bright;
                 if b == 0 {
                     let n = self.line_count(i);
@@ -1429,8 +1549,8 @@ impl Game {
                         match self.sector_line(i, j) {
                             Some(l) => {
                                 let o = self.next_sector(l, i);
-                                if self.sec_ok(o) && self.level.sectors[o as usize].lightlevel as i32 > b {
-                                    b = self.level.sectors[o as usize].lightlevel as i32;
+                                if self.sec_ok(o) && self.sec_r(o).lightlevel as i32 > b {
+                                    b = self.sec_r(o).lightlevel as i32;
                                 }
                             }
                             None => {}
@@ -1438,7 +1558,7 @@ impl Game {
                         j += 1;
                     }
                 }
-                self.level.sectors[i].lightlevel = b as i16;
+                self.sec_set(i, 3, (b) as i32);
             }
             i += 1;
         }
@@ -1446,6 +1566,7 @@ impl Game {
 
     // ---------------------------------------------------------------- teleport
 
+    #[never_panics]
     /// EV_Teleport (MT_TELEPORTMAN 41, MT_TFOG 39; exe_ultimate puts the thing on the floor).
     pub fn ev_teleport(&mut self, line: usize, side: i32, thing: usize) -> bool {
         let t = match self.mobj(thing) {
@@ -1458,14 +1579,14 @@ impl Game {
         let tag = self.line_tag(line);
         let mut i = 0;
         while i < self.level.sectors.len() {
-            if self.level.sectors[i].tag == tag {
+            if self.sec_u(i).tag == tag {
                 let mut cur = self.world.thinkers.first();
                 while cur != thinkers::CAP {
                     if self.world.thinkers.kind_of(cur) == world::K_MOBJ {
                         let mi = self.world.thinkers.tag_of(cur) as usize;
                         match self.mobj(mi) {
                             Some(m) => {
-                                if m.mtype == 41 && self.sector_of(&m) == i as i32 {
+                                if m.mtype == 41 && self.sector_of(&m) == crate::idx(i) {
                                     let (oldx, oldy, oldz) = (t.x, t.y, t.z);
                                     if !self.teleport_move(thing, m.x, m.y) {
                                         return false;
@@ -1516,6 +1637,7 @@ impl Game {
         false
     }
 
+    #[never_panics]
     /// P_TeleportMove with PIT_StompThing (only players stomp, except on MAP30).
     fn teleport_move(&mut self, thing: usize, x: i32, y: i32) -> bool {
         let t = match self.mobj(thing) {
@@ -1532,7 +1654,7 @@ impl Game {
             None => return false,
         };
         let sec = if ss < self.level.subsectors.len() { self.level.subsectors[ss].sector } else { NONE };
-        let (floor, ceiling) = if self.sec_ok(sec) { (self.level.sectors[sec as usize].floorheight, self.level.sectors[sec as usize].ceilingheight) } else { (0, 0) };
+        let (floor, ceiling) = if self.sec_ok(sec) { (self.sec_r(sec).floorheight, self.sec_r(sec).ceilingheight) } else { (0, 0) };
         self.tm.ceilingline = -1;
         self.tm.floorz = floor;
         self.tm.dropoffz = floor;
@@ -1572,6 +1694,7 @@ impl Game {
         true
     }
 
+    #[never_panics]
     fn block_things_stomp(&mut self, bx: i32, by: i32) -> bool {
         let w = self.level.bmapwidth;
         if bx < 0 || by < 0 || bx >= w || by >= self.level.bmapheight || w > 32767 {
@@ -1596,6 +1719,7 @@ impl Game {
         true
     }
 
+    #[never_panics]
     fn pit_stomp_thing(&mut self, i: usize) -> bool {
         let thing = match self.mobj(i) {
             Some(m) => m,
@@ -1618,18 +1742,20 @@ impl Game {
         if tm.player < 0 && self.gamemap != 30 {
             return false;
         }
-        let me = self.tm.thing as i32;
+        let me = crate::idx(self.tm.thing);
         self.damage_mobj(i, me, me, 10000);
         true
     }
 
     // ---------------------------------------------------------------- line triggers
 
+    #[never_panics]
     fn exit_level(&mut self, secret: bool) {
         self.secretexit = secret;
         self.gameaction = 1;
     }
 
+    #[never_panics]
     /// P_CrossSpecialLine (exe_ultimate).
     pub fn cross_special_line(&mut self, linenum: usize, side: i32, thing: usize) {
         if linenum >= self.level.lines.len() {
@@ -1646,7 +1772,7 @@ impl Game {
                 return;
             }
         }
-        let sp = self.level.lines[linenum].special;
+        let sp = self.line_r(linenum).special;
         if !isplayer && !(sp == 39 || sp == 97 || sp == 125 || sp == 126 || sp == 4 || sp == 10 || sp == 88) {
             return;
         }
@@ -1720,6 +1846,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// P_ShootSpecialLine.
     pub fn shoot_special_line(&mut self, thing: usize, line: usize) {
         if line >= self.level.lines.len() {
@@ -1729,7 +1856,7 @@ impl Game {
             Some(m) => m.player >= 0,
             None => return,
         };
-        let sp = self.level.lines[line].special;
+        let sp = self.line_r(line).special;
         if !isplayer && sp != 46 {
             return;
         }
@@ -1745,12 +1872,13 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// P_UseSpecialLine.
     pub fn use_special_line(&mut self, thing: usize, line: usize, side: i32) -> bool {
         if line >= self.level.lines.len() {
             return false;
         }
-        let l = self.level.lines[line];
+        let l = self.line_r(line);
         let sp = l.special;
         if side != 0 && sp != 124 {
             return false;
@@ -1843,6 +1971,7 @@ impl Game {
 
     // ---------------------------------------------------------------- switches and buttons
 
+    #[never_panics]
     /// P_ChangeSwitchTexture. Two vanilla quirks are kept: the sound comes from `buttonlist->soundorg` (slot 0's
     /// origin, NULL when that slot is free), and the special is cleared before the `== 11` test, so an exit
     /// switch plays sfx_swtchn (23), never sfx_swtchx.
@@ -1853,13 +1982,13 @@ impl Game {
         if !use_again {
             self.set_line_special(line, 0);
         }
-        let sn = self.level.lines[line].sidenum[0];
+        let sn = self.line_r(line).sidenum[0];
         if sn < 0 || (sn as usize) >= self.level.sides.len() {
             return;
         }
         let side = self.level.sides[sn as usize];
         let (top, mid, bot) = (side.toptexture as i32, side.midtexture as i32, side.bottomtexture as i32);
-        let sound = if self.level.lines[line].special == 11 { 24 } else { 23 };
+        let sound = if self.line_r(line).special == 11 { 24 } else { 23 };
         let n = self.switchlist.len();
         let mut i = 0;
         while i < n {
@@ -1876,11 +2005,11 @@ impl Game {
             if hit >= 0 {
                 self.button_sound(sound);
                 if hit == 0 {
-                    self.level.sides[sn as usize].toptexture = other as i16;
+                    self.set_side_tex(crate::ux(sn as i32), 0, other);
                 } else if hit == 1 {
-                    self.level.sides[sn as usize].midtexture = other as i16;
+                    self.set_side_tex(crate::ux(sn as i32), 1, other);
                 } else {
-                    self.level.sides[sn as usize].bottomtexture = other as i16;
+                    self.set_side_tex(crate::ux(sn as i32), 2, other);
                 }
                 if use_again {
                     self.start_button(line, hit, s, BUTTONTIME);
@@ -1891,6 +2020,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// S_StartSound(buttonlist->soundorg, sound): slot 0's sector origin, or no origin.
     fn button_sound(&mut self, sound: i32) {
         let so = if self.buttons.len() > 0 { self.buttons[0].soundorg } else { -1 };
@@ -1901,6 +2031,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// P_StartButton.
     fn start_button(&mut self, line: usize, where_: i32, texture: i32, time: i32) {
         let mut i = 0;
@@ -1910,7 +2041,7 @@ impl Game {
             }
             i += 1;
         }
-        let front = if line < self.level.lines.len() { self.level.lines[line].frontsector } else { -1 };
+        let front = if line < self.level.lines.len() { self.line_r(line).frontsector } else { -1 };
         let mut i = 0;
         while i < self.buttons.len() {
             if self.buttons[i].btimer == 0 {
@@ -1922,6 +2053,7 @@ impl Game {
         self.mark_unsupported(info::Action::BrainExplode);
     }
 
+    #[never_panics]
     /// The button half of P_UpdateSpecials, plus the line-48 scroller. The release sound is
     /// S_StartSound(&buttonlist[i].soundorg, …): the address of the pointer field read as a mobj, so its
     /// "position" is the pointer's own bits. That position is never within hearing range of a map, so the
@@ -1930,8 +2062,8 @@ impl Game {
         let mut k = 0;
         while k < self.scrollers.len() {
             let l = self.scrollers[k];
-            if l < self.level.lines.len() && self.level.lines[l].special == 48 {
-                let sn = self.level.lines[l].sidenum[0];
+            if l < self.level.lines.len() && self.line_r(l).special == 48 {
+                let sn = self.line_r(l).sidenum[0];
                 if sn >= 0 && (sn as usize) < self.level.sides.len() {
                     let s = sn as usize;
                     self.level.sides[s].textureoffset = self.level.sides[s].textureoffset.wrapping_add(FRACUNIT);
@@ -1942,23 +2074,23 @@ impl Game {
         let mut i = 0;
         while i < self.buttons.len() {
             if self.buttons[i].btimer != 0 {
-                self.buttons[i].btimer = self.buttons[i].btimer - 1;
+                self.buttons[i].btimer = self.buttons[i].btimer.wrapping_sub(1);
                 if self.buttons[i].btimer == 0 {
                     let b = self.buttons[i];
                     if b.line < self.level.lines.len() {
-                        let sn = self.level.lines[b.line].sidenum[0];
+                        let sn = self.line_r(b.line).sidenum[0];
                         if sn >= 0 && (sn as usize) < self.level.sides.len() {
                             let s = sn as usize;
                             if b.where_ == 0 {
-                                self.level.sides[s].toptexture = b.btexture as i16;
+                                self.set_side_tex(s, 0, b.btexture);
                             } else if b.where_ == 1 {
-                                self.level.sides[s].midtexture = b.btexture as i16;
+                                self.set_side_tex(s, 1, b.btexture);
                             } else {
-                                self.level.sides[s].bottomtexture = b.btexture as i16;
+                                self.set_side_tex(s, 2, b.btexture);
                             }
                         }
                     }
-                    self.buttons[i] = Button { line: 0, where_: 0, btexture: 0, btimer: 0, soundorg: -1 };
+                    if i < self.buttons.len() { self.buttons[i] = Button { line: 0, where_: 0, btexture: 0, btimer: 0, soundorg: -1 }; }
                 }
             }
             i += 1;
@@ -1967,6 +2099,7 @@ impl Game {
 
     // ---------------------------------------------------------------- the player's sector and use
 
+    #[never_panics]
     /// P_PlayerInSpecialSector.
     pub fn player_in_special_sector(&mut self) {
         let pmo = self.player.mo;
@@ -1978,11 +2111,11 @@ impl Game {
         if !self.sec_ok(sec) {
             return;
         }
-        let s = sec as usize;
-        if mo.z != self.level.sectors[s].floorheight {
+        let s = crate::ux(sec);
+        if mo.z != self.sec_u(s).floorheight {
             return;
         }
-        let special = self.level.sectors[s].special;
+        let special = self.sec_u(s).special;
         if special == 5 {
             if self.player.powers[3] == 0 && self.leveltime & 31 == 0 {
                 self.damage_mobj(pmo, -1, -1, 10);
@@ -1999,7 +2132,7 @@ impl Game {
             }
         } else if special == 9 {
             self.player.secretcount = self.player.secretcount.wrapping_add(1);
-            self.level.sectors[s].special = 0;
+            self.sec_set(s, 4, (0) as i32);
         } else if special == 11 {
             self.player.cheats = self.player.cheats & !2;
             if self.leveltime & 31 == 0 {
@@ -2014,12 +2147,13 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// PTR_UseTraverse for one intercepted line: false stops the traversal.
     pub fn use_traverse(&mut self, line: usize) -> bool {
         if line >= self.level.lines.len() {
             return true;
         }
-        if self.level.lines[line].special == 0 {
+        if self.line_r(line).special == 0 {
             self.line_opening(line);
             if self.tm.openrange <= 0 {
                 let pmo = self.player.mo;
@@ -2038,6 +2172,7 @@ impl Game {
         false
     }
 
+    #[never_panics]
     /// P_UseLines (USERANGE 64 units).
     pub fn use_lines(&mut self) {
         let pmo = self.player.mo;
@@ -2051,11 +2186,13 @@ impl Game {
         self.path_traverse(m.x, m.y, x2, y2, 3);
     }
 
+    #[never_panics]
     /// textureheight[t] (R_InitTextures: the maptexture height << FRACBITS).
     fn texture_height(&self, t: usize) -> i32 {
         if t < self.textureheight.len() { self.textureheight[t] } else { 0 }
     }
 
+    #[never_panics]
     fn mark_unsupported(&mut self, a: info::Action) {
         if self.unsupported.is_none() {
             self.unsupported = Some(a);
@@ -2063,6 +2200,7 @@ impl Game {
     }
 }
 
+#[never_panics]
 /// R_InitTextures' names and heights from TEXTURE1 then TEXTURE2, and P_InitSwitchList for gamemode retail
 /// (episode 2: switch pairs of episodes 1 and 2).
 pub fn init_textures(bytes: &[u8], wad: &wad::Wad) -> (Vec<[u8; 8]>, Vec<i32>) {
@@ -2104,17 +2242,19 @@ pub fn init_textures(bytes: &[u8], wad: &wad::Wad) -> (Vec<[u8; 8]>, Vec<i32>) {
     (names, heights)
 }
 
+#[never_panics]
 fn texture_num(names: &Vec<[u8; 8]>, name: &[u8]) -> i32 {
     let mut i = 0;
     while i < names.len() {
         if wad::same_name(&names[i], name) {
-            return i as i32;
+            return crate::idx(i);
         }
         i += 1;
     }
     -1
 }
 
+#[never_panics]
 pub fn init_switch_list(names: &Vec<[u8; 8]>) -> Vec<i32> {
     let list: [(&[u8], &[u8], u8); 40] = [
         (b"SW1BRCOM", b"SW2BRCOM", 1), (b"SW1BRN1", b"SW2BRN1", 1), (b"SW1BRN2", b"SW2BRN2", 1), (b"SW1BRNGN", b"SW2BRNGN", 1),
@@ -2140,4 +2280,26 @@ pub fn init_switch_list(names: &Vec<[u8; 8]>) -> Vec<i32> {
         i += 1;
     }
     out
+}
+
+#[total]
+fn zero_sector() -> level::Sector {
+    level::Sector { floorheight: 0, ceilingheight: 0, floorpic: 0, ceilingpic: 0, lightlevel: 0, special: 0, tag: 0, linecount: 0, first_line: 0, soundorg_x: 0, soundorg_y: 0, blockbox: [0; 4] }
+}
+
+#[total]
+fn zero_line() -> level::Line {
+    level::Line { v1: 0, v2: 0, dx: 0, dy: 0, flags: 0, special: 0, tag: 0, sidenum: [-1; 2], bbox: [0; 4], slopetype: 0, frontsector: -1, backsector: -1 }
+}
+
+/// C's int-to-short conversion: modulo 2^16.
+#[total]
+fn trunc16(v: i32) -> i16 {
+    let u = (unsigned_i(v) & 65535) as i64;
+    if u >= 32768 { (u - 65536) as i16 } else { u as i16 }
+}
+
+#[total]
+fn unsigned_i(q: i32) -> u32 {
+    if q < 0 { ((q as i64) + 4294967296) as u32 } else { q as u32 }
 }

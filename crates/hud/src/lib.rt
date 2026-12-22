@@ -198,7 +198,7 @@ impl Messages {
 
     /// HU_Ticker; `message` is plyr->message (the caller then clears it).
     pub fn tick(&mut self, message: Option<Vec<u8>>) {
-        if self.counter != 0 {
+        if self.counter > 0 {
             self.counter = self.counter - 1;
             if self.counter == 0 {
                 self.on = false;
@@ -225,7 +225,7 @@ impl Messages {
         if !self.on {
             return;
         }
-        let mut x = 0;
+        let mut x: i32 = 0;
         let mut k = 0;
         while k < self.line.len() {
             let mut c = self.line[k];
@@ -238,13 +238,13 @@ impl Messages {
                 name[6] = b'0' + (c / 10) % 10;
                 name[7] = b'0' + c % 10;
                 let w = patch_width(bytes, wad, &name);
-                if x + w > 320 {
+                if x.wrapping_add(w) > 320 {
                     break;
                 }
                 draw_patch(screen, bytes, wad, &name, x, 0);
-                x += w;
+                x = x.wrapping_add(w);
             } else {
-                x += 4;
+                x = x.wrapping_add(4);
                 if x >= 320 {
                     break;
                 }
@@ -317,56 +317,38 @@ pub fn message_text(bytes: &[u8], wad: &Wad, code: i32) -> Option<Vec<u8>> {
 
 /// DEH_BEXStrParseLine over the IWAD's DEHACKED lump: the value of `NAME = value` in its [STRINGS] section,
 /// spaces trimmed around both sides.
+#[never_panics]
 fn bex_string(bytes: &[u8], wad: &Wad, name: &[u8]) -> Option<Vec<u8>> {
     let lump = check_num_for_name(wad, b"DEHACKED")?;
-    let (start, len) = lump_range(bytes, wad, lump)?;
-    let end = start.checked_add(len)?;
-    if end > bytes.len() {
-        return None;
-    }
+    let d = level::lump_bytes(bytes, wad, lump)?;
     let mut in_strings = false;
-    let mut at = start;
-    while at < end {
-        let mut e = at;
-        while e < end && bytes[e] != b'\n' {
-            e += 1;
+    let mut start = 0;
+    for e in 0..d.len().wrapping_add(1) {
+        if e < d.len() && world::byte_at(&d, e) != b'\n' {
+            continue;
         }
-        let mut a = at;
-        let mut b = e;
-        while a < b && (bytes[a] == b' ' || bytes[a] == b'\t') {
-            a += 1;
+        let a = world::skip_spaces(&d, start, e);
+        let b = world::trim_end(&d, a, e);
+        start = e.wrapping_add(1);
+        if b <= a {
+            continue;
         }
-        while b > a && (bytes[b - 1] == b' ' || bytes[b - 1] == b'\t' || bytes[b - 1] == b'\r') {
-            b -= 1;
-        }
-        if b > a && bytes[a] == b'[' {
-            in_strings = b - a >= 9 && &bytes[a..a + 9] == b"[STRINGS]";
-        } else if in_strings && b > a && bytes[a] != b'#' {
-            let mut eq = a;
-            while eq < b && bytes[eq] != b'=' {
-                eq += 1;
-            }
+        if world::byte_at(&d, a) == b'[' {
+            in_strings = b - a >= 9 && world::eq_at(&d, a, a.wrapping_add(9), b"[STRINGS]");
+        } else if in_strings && world::byte_at(&d, a) != b'#' {
+            let eq = world::find_eq(&d, a, b);
             if eq < b {
-                let mut ke = eq;
-                while ke > a && (bytes[ke - 1] == b' ' || bytes[ke - 1] == b'\t') {
-                    ke -= 1;
-                }
-                if &bytes[a..ke] == name {
-                    let mut vs = eq + 1;
-                    while vs < b && (bytes[vs] == b' ' || bytes[vs] == b'\t') {
-                        vs += 1;
-                    }
+                let ke = world::trim_end(&d, a, eq);
+                if world::eq_at(&d, a, ke, name) {
+                    let vs = world::skip_spaces(&d, eq.wrapping_add(1), b);
                     let mut v = Vec::new();
-                    let mut k = vs;
-                    while k < b {
-                        v.push(bytes[k]);
-                        k += 1;
+                    for k in vs..b {
+                        v.push(world::byte_at(&d, k));
                     }
                     return Some(v);
                 }
             }
         }
-        at = e + 1;
     }
     None
 }
@@ -602,18 +584,19 @@ fn digit_name(prefix: &[u8], d: u8) -> [u8; 8] {
         }
     }
     let at = if prefix.len() < 8 { prefix.len() } else { 7 };
-    name[at] = b'0' + d;
+    name[at] = b'0' + (d % 10);
     name
 }
 
 fn arms_name(i: usize, owned: i32) -> [u8; 8] {
     let mut name = [0u8; 8];
+    let k = (i % 6) as u8;
     if owned == 1 {
         put(&mut name, b"STYSNUM");
-        name[7] = b'2' + (i as u8);
+        name[7] = b'2' + k;
     } else {
         put(&mut name, b"STGNUM");
-        name[6] = b'2' + (i as u8);
+        name[6] = b'2' + k;
     }
     name
 }

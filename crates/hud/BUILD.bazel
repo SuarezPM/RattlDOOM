@@ -4,8 +4,10 @@ rattle_library(
     name = "hud",
     visibility = ["//visibility:public"],
     deps = [
+        "//crates/level",
         "//crates/render",
         "//crates/wad",
+        "//crates/world",
         "@rattle//library/std",
     ],
 )

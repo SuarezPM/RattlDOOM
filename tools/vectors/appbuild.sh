@@ -14,6 +14,6 @@ for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlie
   "play=$rl/crates/play/src/lib.rt$earlier,fixed,info,level,random,tables,thinkers,wad,world" \
   "game=$rl/crates/game/src/lib.rt$earlier,play,wad" \
   "render=$rl/crates/render/src/lib.rt$earlier,fixed,info,level,tables,wad,world" \
-  "hud=$rl/crates/hud/src/lib.rt$earlier,render,wad" \
+  "hud=$rl/crates/hud/src/lib.rt$earlier,level,render,wad,world" \
   "frame=$rl/crates/frame/src/lib.rt$earlier" \
   "rattloom=$rl/app/src/main.rt$earlier,frame,game,hud,play,render,wad,world,level,thinkers,fixed,info" >&2

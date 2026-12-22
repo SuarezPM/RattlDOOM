@@ -90,7 +90,7 @@ fn play(bytes: &[u8], wad: &wad::Wad, data: &render::RData, sky: usize, demo: Ve
                 ];
                 let sec = g.level.subsectors[p.subsector].sector;
                 let light = if sec >= 0 && (sec as usize) < g.level.sectors.len() { g.level.sectors[sec as usize].lightlevel as i32 } else { 0 };
-                view.animtime = g.leveltime - 1;
+                view.animtime = g.leveltime.wrapping_sub(1);
                 view.render(bytes, wad, &g.level, &g.world, data, ps, g.player.powers[2], light);
                 let s = shown(g);
                 bar.draw(&mut view.screen, bytes, wad, &s, &face, false);

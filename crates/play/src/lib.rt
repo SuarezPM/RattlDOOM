@@ -314,8 +314,21 @@ pub fn aprox_distance(dx: i32, dy: i32) -> i32 {
 
 /// An index as a C int (-1 if it does not fit, which no level reaches).
 #[total]
+/// An index as a C int; -1 if it does not fit.
 fn idx(i: usize) -> i32 {
     if i <= 2147483647 { i as i32 } else { -1 }
+}
+
+/// A C int index as usize; usize::MAX (never a valid index) for a negative one.
+#[total]
+fn ux(i: i32) -> usize {
+    if i < 0 { usize::MAX } else { i as usize }
+}
+
+/// C's (signed int) of an unsigned: modulo 2^32.
+#[total]
+fn signed32(u: u32) -> i32 {
+    if u >= 2147483648 { ((u as i64) - 4294967296) as i32 } else { u as i32 }
 }
 
 /// C's conversion of an int to unsigned.
@@ -617,11 +630,11 @@ impl Game {
             Some(m) => m,
             None => return false,
         };
-        let mut c = 0;
+        let mut c: i32 = 0;
         let stop = mo.lastlook.wrapping_sub(1) & 3;
-        let mut guard = 0;
+        let mut guard: i32 = 0;
         loop {
-            guard += 1;
+            guard = guard.wrapping_add(1);
             if guard > 64 {
                 self.put_mobj(actor, mo);
                 return false;
@@ -632,7 +645,7 @@ impl Game {
                     self.put_mobj(actor, mo);
                     return false;
                 }
-                c += 1;
+                c = c.wrapping_add(1);
                 let pl = self.player_of(ll);
                 if pl.health > 0 {
                     self.put_mobj(actor, mo);
@@ -1080,7 +1093,7 @@ impl Game {
             Some(m) => m,
             None => return,
         };
-        let dist = (damage + 32) << 16;
+        let dist = damage.wrapping_add(32).wrapping_mul(65536);
         let yh = sp.y.wrapping_add(dist).wrapping_sub(self.level.bmaporgy) >> 23;
         let yl = sp.y.wrapping_sub(dist).wrapping_sub(self.level.bmaporgy) >> 23;
         let xh = sp.x.wrapping_add(dist).wrapping_sub(self.level.bmaporgx) >> 23;
@@ -1109,6 +1122,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     fn pit_radius_attack(&mut self, ti: usize, spot: usize, source: i32, damage: i32) {
         let t = match self.mobj(ti) {
             Some(m) => m,
@@ -1132,7 +1146,7 @@ impl Game {
             return;
         }
         if self.check_sight(ti, spot) {
-            self.damage_mobj(ti, spot as i32, source, damage - d);
+            self.damage_mobj(ti, idx(spot), source, damage - d);
         }
     }
 
@@ -1310,14 +1324,14 @@ impl Game {
             an = an.wrapping_add(unsigned(self.sub_random().wrapping_mul(1048576)));
         }
         let mut th = self.mobj(i)?;
-        th.target = source as i32;
+        th.target = idx(source);
         th.angle = an;
         let speed = info(mtype, 15);
         let a = an >> ANGLETOFINESHIFT;
         th.momx = fixed_mul(speed, finecosine(a));
         th.momy = fixed_mul(speed, finesine(a));
         let mut dist = aprox_distance(dst.x.wrapping_sub(src.x), dst.y.wrapping_sub(src.y));
-        dist = if speed != 0 && !(dist == -2147483648 && speed == -1) { dist / speed } else { 0 };
+        dist = if speed != 0 && !(dist == -2147483648 && speed == -1) { dist.wrapping_div(speed) } else { 0 };
         if dist < 1 {
             dist = 1;
         }
@@ -1345,8 +1359,8 @@ impl Game {
             if melee_sound != 0 {
                 self.mobj_sound(i, melee_sound);
             }
-            let damage = ((self.world.rng.p_random() as i32) % melee_dice + 1).wrapping_mul(melee_mult);
-            self.damage_mobj(mo.target as usize, i as i32, i as i32, damage);
+            let damage = ((self.world.rng.p_random() as i32) % (if melee_dice > 0 { melee_dice } else { 1 }) + 1).wrapping_mul(melee_mult);
+            self.damage_mobj(ux(mo.target), idx(i), idx(i), damage);
             return;
         }
         let _ = self.spawn_missile(i, mo.target as usize, missile);
@@ -1365,7 +1379,7 @@ impl Game {
         };
         let lost = match self.target_of(&mo) {
             None => true,
-            Some(t) => t.health <= 0 || !self.check_sight(i, mo.target as usize),
+            Some(t) => t.health <= 0 || !self.check_sight(i, ux(mo.target)),
         };
         if lost {
             let st = info(mo.mtype, 3);
@@ -1395,7 +1409,7 @@ impl Game {
             None => return,
         };
         if t >= 0 {
-            self.damage_mobj(t as usize, i as i32, i as i32, damage);
+            self.damage_mobj(ux(t), idx(i), idx(i), damage);
         }
     }
 
@@ -1708,7 +1722,7 @@ impl Game {
     }
 
     /// P_ZMovement.
-    #[total]
+    #[never_panics]
     fn z_movement(&mut self, i: usize) {
         let mut mo = match self.mobj(i) {
             Some(m) => m,
@@ -2099,7 +2113,7 @@ impl Game {
     }
 
     /// PIT_CheckThing. Lost souls, missiles and pickups are not ported yet.
-    #[total]
+    #[never_panics]
     fn check_thing(&mut self, other: usize) -> bool {
         let thing = match self.mobj(other) {
             Some(m) => m,
@@ -2122,7 +2136,7 @@ impl Game {
         if tm.flags & MF_SKULLFLY != 0 {
             let damage = ((self.world.rng.p_random() % 8) as i32 + 1).wrapping_mul(info(tm.mtype, 19));
             let me = self.tm.thing;
-            self.damage_mobj(other, me as i32, me as i32, damage);
+            self.damage_mobj(other, idx(me), idx(me), damage);
             match self.mobj(me) {
                 Some(mut m) => {
                     m.flags = m.flags & !MF_SKULLFLY;
@@ -2148,7 +2162,7 @@ impl Game {
                 Some(src) => {
                     let same = src.mtype == thing.mtype || (src.mtype == 17 && thing.mtype == 15) || (src.mtype == 15 && thing.mtype == 17);
                     if same {
-                        if other as i32 == tm.target {
+                        if idx(other) == tm.target {
                             return true;
                         }
                         if thing.mtype != 0 {
@@ -2162,7 +2176,7 @@ impl Game {
                 return thing.flags & 2 == 0;
             }
             let damage = ((self.world.rng.p_random() % 8) as i32 + 1).wrapping_mul(info(tm.mtype, 19));
-            self.damage_mobj(other, self.tm.thing as i32, tm.target, damage);
+            self.damage_mobj(other, idx(self.tm.thing), tm.target, damage);
             return false;
         }
         if thing.flags & 1 != 0 {
@@ -2175,6 +2189,7 @@ impl Game {
         thing.flags & 2 == 0
     }
 
+    #[never_panics]
     /// Make players[pn] the active player: the one `self.player` is. Each other player waits in `others`.
     pub fn select(&mut self, pn: usize) {
         if pn < 4 && pn != self.cp && self.cp < 4 {
@@ -2184,16 +2199,19 @@ impl Game {
         }
     }
 
+    #[total]
     /// players[pn], whichever is active.
     pub fn player_of(&self, pn: usize) -> Player {
         if pn == self.cp || pn >= 4 { self.player } else { self.others[pn] }
     }
 
+    #[total]
     /// players[consoleplayer].mo, the sound listener.
     fn console_mo(&self) -> usize {
         self.player_of(self.consoleplayer).mo
     }
 
+    #[never_panics]
     /// G_DoReborn. In a netgame the corpse is left behind and the player respawns at its start, else at the first
     /// free other start, else at its own anyway. Single player reloads the level (gameaction ga_loadlevel).
     fn do_reborn(&mut self, pn: usize) {
@@ -2212,7 +2230,7 @@ impl Game {
             }
             None => {}
         }
-        let own = self.world.playerstarts[pn];
+        let own = if pn < 4 { self.world.playerstarts[pn] } else { self.world.playerstarts[0] };
         if self.check_spot(own) {
             self.spawn_player_at(pn, own);
         } else {
@@ -2222,7 +2240,7 @@ impl Game {
                 let st = self.world.playerstarts[i];
                 if self.check_spot(st) {
                     let mut fake = st;
-                    fake.kind = (pn + 1) as i16;
+                    fake.kind = if pn < 4 { (pn as i16) + 1 } else { 1 };
                     self.spawn_player_at(pn, fake);
                     done = true;
                     break;
@@ -2236,6 +2254,7 @@ impl Game {
         self.select(prev);
     }
 
+    #[never_panics]
     /// G_CheckSpot for the active player's (dead) mobj, including Chocolate Doom's emulation of the DOS signed
     /// angle that reads finetangent[] for starts facing 180° to 315°.
     fn check_spot(&mut self, mthing: world::MapThing) -> bool {
@@ -2245,11 +2264,11 @@ impl Game {
         if !self.check_position(pmo, x, y) {
             return false;
         }
-        let slot = (self.bodyqueslot % 32) as usize;
+        let slot = ux(self.bodyqueslot.wrapping_rem(32)) % 32;
         if self.bodyqueslot >= 32 && self.bodyque[slot] >= 0 {
             self.remove_mobj(self.bodyque[slot] as usize);
         }
-        self.bodyque[slot] = pmo as i32;
+        self.bodyque[slot] = idx(pmo);
         self.bodyqueslot = self.bodyqueslot.wrapping_add(1);
         let ss = match world::point_in_subsector(&self.level, x, y) {
             Some(ss) => ss,
@@ -2282,6 +2301,7 @@ impl Game {
         true
     }
 
+    #[never_panics]
     /// P_SpawnPlayer for a PST_REBORN player: G_PlayerReborn (a fresh player that keeps its kill, item and secret
     /// counts), then the mobj, then P_SetupPsprites.
     fn spawn_player_at(&mut self, pn: usize, mthing: world::MapThing) {
@@ -2302,26 +2322,27 @@ impl Game {
                     m.flags = m.flags | (((mthing.kind - 1) as i32) << 26);
                 }
                 m.angle = ANG90.wrapping_div(2).wrapping_mul(unsigned((mthing.angle as i32) / 45));
-                m.player = pn as i32;
+                m.player = idx(pn);
                 m.health = self.player.health;
                 self.put_mobj(i, m);
             }
             None => {}
         }
-        self.world.player_mo[pn] = i as i32;
+        if pn < 4 { self.world.player_mo[pn] = idx(i); }
         self.setup_psprites();
         if pn == self.consoleplayer {
             self.st_starts = self.st_starts.wrapping_add(1);
         }
     }
 
+    #[never_panics]
     /// netgame: more than one player in the demo.
     pub fn netgame(&self) -> bool {
-        let mut n = 0;
+        let mut n: i32 = 0;
         let mut k = 0;
         while k < 4 {
             if self.world.playeringame[k] {
-                n += 1;
+                n = n.wrapping_add(1);
             }
             k += 1;
         }
@@ -2338,9 +2359,9 @@ impl Game {
             return false;
         }
         let clip = [10, 4, 20, 1][ammo];
-        let mut n = if num != 0 { num * clip } else { clip / 2 };
+        let mut n = if num != 0 { num.wrapping_mul(clip) } else { clip / 2 };
         if self.world.skill == 0 || self.world.skill == 4 {
-            n = n * 2;
+            n = n.wrapping_mul(2);
         }
         let old = self.player.ammo[ammo];
         self.player.ammo[ammo] = old.wrapping_add(n);
@@ -2415,6 +2436,7 @@ impl Game {
         true
     }
 
+    #[never_panics]
     fn set_player_mobj_health(&mut self) {
         let i = self.player.mo;
         match self.mobj(i) {
@@ -2429,7 +2451,7 @@ impl Game {
     /// P_GiveArmor.
     #[total]
     fn give_armor(&mut self, armortype: i32) -> bool {
-        let hits = armortype * 100;
+        let hits = armortype.wrapping_mul(100);
         if self.player.armorpoints >= hits {
             return false;
         }
@@ -2978,7 +3000,7 @@ impl Game {
             self.decrease_ammo(1);
             let r = (self.world.rng.p_random() & 1) as usize;
             let flash = weapon(self.player.readyweapon, 5);
-            self.set_psprite(1, flash + r);
+            self.set_psprite(1, flash.wrapping_add(r));
             self.spawn_player_missile(34);
         } else if action == Action::FireShotgun {
             self.a_fire_shotgun();
@@ -3157,7 +3179,7 @@ impl Game {
         self.line_attack(pmo, angle, MELEERANGE, slope, damage);
         if self.shot.linetarget >= 0 {
             self.mobj_sound(pmo, 83);
-            let lt = self.shot.linetarget as usize;
+            let lt = ux(self.shot.linetarget);
             match (self.mobj(pmo), self.mobj(lt)) {
                 (Some(mut m), Some(t)) => {
                     m.angle = self.point_to_angle2(m.x, m.y, t.x, t.y);
@@ -3185,7 +3207,7 @@ impl Game {
             return;
         }
         self.mobj_sound(pmo, 13);
-        let lt = self.shot.linetarget as usize;
+        let lt = ux(self.shot.linetarget);
         let (mut m, t) = match (self.mobj(pmo), self.mobj(lt)) {
             (Some(m), Some(t)) => (m, t),
             _ => return,
@@ -3194,7 +3216,7 @@ impl Game {
         let d = a.wrapping_sub(m.angle);
         let step = ANG90 / 20;
         if d > ANG180 {
-            if (d as i32) < -((ANG90 / 20) as i32) {
+            if signed32(d) < -((ANG90 / 20) as i32) {
                 m.angle = a.wrapping_add(ANG90 / 21);
             } else {
                 m.angle = m.angle.wrapping_sub(step);
@@ -3303,7 +3325,7 @@ impl Game {
             Some(m) => m,
             None => return,
         };
-        th.target = pmo as i32;
+        th.target = idx(pmo);
         th.angle = an;
         let speed = info(mtype, 15);
         th.momx = fixed_mul(speed, finecosine(an >> ANGLETOFINESHIFT));
@@ -4432,6 +4454,7 @@ impl Game {
         }
     }
 
+    #[never_panics]
     /// ST_updateFaceWidget's badguyangle: R_PointToAngle2 from the player to its attacker, when there is damage and
     /// an attacker other than the player (viewx/viewy are not state, notes F-7, so this pure version is enough).
     pub fn face_attacker_angle(&self) -> Option<u32> {
@@ -4785,7 +4808,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
     while k < 4 {
         if game.world.playeringame[k] && game.world.player_mo[k] >= 0 {
             game.select(k);
-            game.player = new_player(game.world.player_mo[k] as usize);
+            game.player = new_player(ux(game.world.player_mo[k]));
             game.setup_psprites();
         }
         k += 1;
@@ -4794,6 +4817,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
     Some(game)
 }
 
+#[never_panics]
 /// G_PlayerReborn's fresh player (MAXHEALTH, pistol and fist, 50 bullets) with its mobj.
 fn new_player(mo: usize) -> Player {
     Player {

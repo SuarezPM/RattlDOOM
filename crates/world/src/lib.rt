@@ -306,7 +306,7 @@ impl World {
             blocklinks: Vec::new(),
             thinglist: Vec::new(),
             skill,
-            states: base_states(),
+            states: Vec::new(),
         }
     }
 
@@ -547,10 +547,10 @@ impl World {
             return self.spawn_player(level, mthing);
         }
         // MTF_NOTSINGLE: only in a netgame (more than one player).
-        let mut n = 0;
+        let mut n: i32 = 0;
         for k in 0..4 {
             if self.playeringame[k] {
-                n += 1;
+                n = n.wrapping_add(1);
             }
         }
         if mthing.options & 16 != 0 && n <= 1 {
@@ -864,19 +864,82 @@ pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame:
 }
 
 /// info.c's states[] as a Vec.
+#[total]
 pub fn base_states() -> Vec<State> {
     let mut v = Vec::new();
-    let mut i = 0;
-    while i < 967 {
+    for i in 0..967 {
         v.push(STATES[i]);
-        i += 1;
     }
     v
+}
+
+/// d[i], or 0 past the end.
+#[total]
+pub fn byte_at(d: &Vec<u8>, i: usize) -> u8 {
+    if i < d.len() { d[i] } else { 0 }
+}
+
+/// Whether d[a..b] equals `pat` (without slicing).
+#[total]
+pub fn eq_at(d: &Vec<u8>, a: usize, b: usize, pat: &[u8]) -> bool {
+    if b < a || b - a != pat.len() {
+        return false;
+    }
+    for k in 0..pat.len() {
+        if byte_at(d, a.wrapping_add(k)) != pat[k] {
+            return false;
+        }
+    }
+    true
+}
+
+#[total]
+fn is_space(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\r'
+}
+
+/// The first position in a..b that is not a space, or b.
+#[total]
+pub fn skip_spaces(d: &Vec<u8>, a: usize, b: usize) -> usize {
+    let mut r = b;
+    for k in a..b {
+        if !is_space(byte_at(d, k)) {
+            r = k;
+            break;
+        }
+    }
+    r
+}
+
+/// The end of d[a..b] without its trailing spaces.
+#[total]
+pub fn trim_end(d: &Vec<u8>, a: usize, b: usize) -> usize {
+    let mut r = a;
+    for k in a..b {
+        if !is_space(byte_at(d, k)) {
+            r = k.wrapping_add(1);
+        }
+    }
+    r
+}
+
+/// The first `=` in d[a..b], or b.
+#[total]
+pub fn find_eq(d: &Vec<u8>, a: usize, b: usize) -> usize {
+    let mut r = b;
+    for k in a..b {
+        if byte_at(d, k) == b'=' {
+            r = k;
+            break;
+        }
+    }
+    r
 }
 
 /// DEH_FrameParseLine over the IWAD's DEHACKED lump, as Chocolate Doom loads it at start-up: `Frame N` blocks with
 /// "Sprite number", "Sprite subnumber", "Duration", "Next frame", "Unknown 1" and "Unknown 2" (Codepointers come
 /// from `Pointer` blocks, which Freedoom has none of). Freedoom 0.12's patch changes seven states (D-RL-02).
+#[total]
 pub fn deh_states(bytes: &[u8], wad: &wad::Wad) -> Vec<State> {
     let mut states = base_states();
     let lump = match wad::check_num_for_name(wad, b"DEHACKED") {
@@ -888,74 +951,80 @@ pub fn deh_states(bytes: &[u8], wad: &wad::Wad) -> Vec<State> {
         None => return states,
     };
     let mut cur: i64 = -1;
-    let mut at = 0;
-    while at < d.len() {
-        let mut e = at;
-        while e < d.len() && d[e] != b'\n' {
-            e += 1;
+    let mut start = 0;
+    for e in 0..d.len() {
+        if byte_at(&d, e) == b'\n' {
+            cur = deh_line(&d, start, e, cur, &mut states);
+            start = e.wrapping_add(1);
         }
-        let mut a = at;
-        let mut b = e;
-        while a < b && (d[a] == b' ' || d[a] == b'\t') {
-            a += 1;
-        }
-        while b > a && (d[b - 1] == b' ' || d[b - 1] == b'\t' || d[b - 1] == b'\r') {
-            b -= 1;
-        }
-        if b == a {
-            cur = -1;
-        } else if b - a > 6 && &d[a..a + 6] == b"Frame " {
-            cur = parse_int(&d, a + 6, b);
-        } else if d[a] != b'#' && cur >= 0 && (cur as usize) < states.len() {
-            let mut eq = a;
-            while eq < b && d[eq] != b'=' {
-                eq += 1;
-            }
-            if eq < b {
-                let mut ke = eq;
-                while ke > a && (d[ke - 1] == b' ' || d[ke - 1] == b'\t') {
-                    ke -= 1;
-                }
-                let v = parse_int(&d, eq + 1, b);
-                let key = &d[a..ke];
-                let k = cur as usize;
-                if key == b"Sprite number" {
-                    states[k].sprite = v as u16;
-                } else if key == b"Sprite subnumber" {
-                    states[k].frame = v as u32;
-                } else if key == b"Duration" {
-                    states[k].tics = v as i32;
-                } else if key == b"Next frame" {
-                    states[k].next = v as u16;
-                } else if key == b"Unknown 1" {
-                    states[k].misc1 = v as i32;
-                } else if key == b"Unknown 2" {
-                    states[k].misc2 = v as i32;
-                }
-            }
-        } else if d[a] != b'#' {
-            cur = -1;
-        }
-        at = e + 1;
+    }
+    if start < d.len() {
+        let _ = deh_line(&d, start, d.len(), cur, &mut states);
     }
     states
 }
 
-/// A decimal integer (optional sign) starting after spaces in d[from..to]; 0 if none.
-fn parse_int(d: &Vec<u8>, from: usize, to: usize) -> i64 {
-    let mut i = from;
-    while i < to && (d[i] == b' ' || d[i] == b'\t') {
-        i += 1;
+/// One line d[at..e] of a DEHACKED patch: a blank line ends a block, `Frame N` starts one, `Key = value` sets a field.
+#[total]
+fn deh_line(d: &Vec<u8>, at: usize, e: usize, cur: i64, states: &mut Vec<State>) -> i64 {
+    let a = skip_spaces(d, at, e);
+    let b = trim_end(d, a, e);
+    if b <= a {
+        return -1;
     }
+    if b - a > 6 && eq_at(d, a, a.wrapping_add(6), b"Frame ") {
+        return parse_int(d, a.wrapping_add(6), b);
+    }
+    if byte_at(d, a) == b'#' {
+        return cur;
+    }
+    if cur < 0 || (cur as u64) >= (states.len() as u64) {
+        return -1;
+    }
+    let k = cur as usize;
+    let eq = find_eq(d, a, b);
+    if eq >= b {
+        return -1;
+    }
+    let ke = trim_end(d, a, eq);
+    let v = parse_int(d, eq.wrapping_add(1), b);
+    if k >= states.len() {
+        return cur;
+    }
+    if eq_at(d, a, ke, b"Sprite number") {
+        if v >= 0 && v <= 65535 { states[k].sprite = v as u16; }
+    } else if eq_at(d, a, ke, b"Sprite subnumber") {
+        if v >= 0 && v <= 4294967295 { states[k].frame = v as u32; }
+    } else if eq_at(d, a, ke, b"Duration") {
+        if v >= -2147483648 && v <= 2147483647 { states[k].tics = v as i32; }
+    } else if eq_at(d, a, ke, b"Next frame") {
+        if v >= 0 && v <= 65535 { states[k].next = v as u16; }
+    } else if eq_at(d, a, ke, b"Unknown 1") {
+        if v >= -2147483648 && v <= 2147483647 { states[k].misc1 = v as i32; }
+    } else if eq_at(d, a, ke, b"Unknown 2") {
+        if v >= -2147483648 && v <= 2147483647 { states[k].misc2 = v as i32; }
+    }
+    cur
+}
+
+/// A decimal integer (optional sign) after spaces in d[from..to]; 0 if none. At most 9 digits are read.
+#[total]
+pub fn parse_int(d: &Vec<u8>, from: usize, to: usize) -> i64 {
+    let mut i = skip_spaces(d, from, to);
     let mut neg = false;
-    if i < to && d[i] == b'-' {
+    if i < to && byte_at(d, i) == b'-' {
         neg = true;
-        i += 1;
+        i = i.wrapping_add(1);
     }
     let mut v: i64 = 0;
-    while i < to && d[i] >= b'0' && d[i] <= b'9' && v < 1000000000 {
-        v = v * 10 + (d[i] - b'0') as i64;
-        i += 1;
+    for _ in 0..9 {
+        let c = byte_at(d, i);
+        if i < to && c >= b'0' && c <= b'9' {
+            v = v.wrapping_mul(10).wrapping_add((c - b'0') as i64);
+            i = i.wrapping_add(1);
+        } else {
+            break;
+        }
     }
-    if neg { -v } else { v }
+    if neg { v.wrapping_neg() } else { v }
 }
