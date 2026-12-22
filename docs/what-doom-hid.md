@@ -4,7 +4,7 @@ Generated from `data/ub-sites.jsonl` by `tools/what_doom_hid.py` (do not edit by
 Chocolate Doom 3.1.1 relies on undefined or implementation-defined C behaviour that the Rattle port had to make
 explicit; see `tools/rl-ub-site.schema.json` for the fields.
 
-**10 ledger entries**, covering **493 Rattle call sites** (`covers`, cross-checked against the
+**14 ledger entries**, covering **763 Rattle call sites** (`covers`, cross-checked against the
 sources by `tests/test_ub_ledger.py`).
 
 ## By kind and semantics
@@ -13,27 +13,29 @@ sources by `tests/test_ub_ledger.py`).
 |---|---|---|---|
 | IDB-CAST | wrapping | 2 | 0 |
 | IDB-DIV | saturating | 1 | 0 |
-| OTHER | other | 1 | 0 |
+| OTHER | other | 2 | 0 |
 | UB-ABS | wrapping | 1 | 10 |
 | UB-OOB | other | 1 | 0 |
 | UB-SHIFT | proved-in-range | 1 | 0 |
+| UB-SHIFT | wrapping | 1 | 0 |
 | UB-SOV | other | 1 | 0 |
-| UB-SOV | wrapping | 2 | 483 |
+| UB-SOV | wrapping | 2 | 753 |
+| UB-UNINIT | zero-init | 2 | 0 |
 
 ## By subsystem
 
 | subsystem | entries |
 |---|---|
 | fixed | 6 |
-| play | 2 |
-| render | 2 |
+| play | 5 |
+| render | 3 |
 
 ## Oracle impact
 
 | oracle_impact | entries |
 |---|---|
 | needed-for-hash | 1 |
-| none | 4 |
+| none | 8 |
 | unknown | 5 |
 
 `needed-for-hash` means that any other choice changes the 70-frame hash; `unknown` means no reachable input on the
@@ -51,12 +53,12 @@ C, `src/doom/r_draw.c:139`:
   140 	
 ```
 
-Rattle, `crates/render/src/view.rt:426`:
+Rattle, `crates/render/src/view.rt:451`:
 
 ```rust
-  425                     }
-  426                     // Past the end of the block (RL-UB-0008): the zone allocator puts the next block's 40-byte
-  427                     // header there (whose pointers' top bytes, at 15 and 31, are 0 on x86-64), then that block's
+  450                     }
+  451                     // Past the end of the block (RL-UB-0008): the zone allocator puts the next block's 40-byte
+  452                     // header there (whose pointers' top bytes, at 15 and 31, are 0 on x86-64), then that block's
 ```
 
 The read runs past the 512-byte zone block of STEP6's composite. With Chocolate Doom's z_zone.c the next 40 bytes are the following block's header (the read bytes 15 and 31 are pointer top bytes, 0 on x86-64) and then that block's data, which is the next composite generated in the same frame. Emulating exactly that makes all 70 view windows pixel-equal; reads the model cannot place count as stray_reads. Without the emulation 25 pixels of row 99 differ in frames 2-16, and so does the BMP hash.
@@ -117,12 +119,12 @@ C, `src/doom/p_inter.c:830`:
   831 
 ```
 
-Rattle, `crates/play/src/lib.rt:2904`:
+Rattle, `crates/play/src/lib.rt:4351`:
 
 ```rust
- 2903                     let mass = info(t.mtype, 18);
- 2904                     let mut thrust = if mass != 0 { damage.wrapping_mul(FRACUNIT >> 3).wrapping_mul(100).wrapping_div(mass) } else { 0 };
- 2905                     if damage < 40 && damage > t.health && t.z.wrapping_sub(inf.z) > 64 * FRACUNIT && self.world.rng.p_random() & 1 != 0 {
+ 4350                     let mass = info(t.mtype, 18);
+ 4351                     let mut thrust = if mass != 0 { damage.wrapping_mul(FRACUNIT >> 3).wrapping_mul(100).wrapping_div(mass) } else { 0 };
+ 4352                     if damage < 40 && damage > t.health && t.z.wrapping_sub(inf.z) > 64 * FRACUNIT && self.world.rng.p_random() & 1 != 0 {
 ```
 
 INT_MIN / -1 overflows (UB in C, SIGFPE on x86-64 idiv); the port's wrapping_div returns INT_MIN instead. Division by zero is guarded as in C's callers (mass 0 → no thrust in the port; stop > start in R_StoreWallRange). Not reached on the demo.
@@ -139,12 +141,12 @@ C, `src/doom/r_plane.c:292`:
   293 	if (pl->top[x] != 0xff)
 ```
 
-Rattle, `crates/render/src/view.rt:749`:
+Rattle, `crates/render/src/view.rt:810`:
 
 ```rust
-  748         // C: for (x = intrl; x <= intrh; x++) if (top[x] != 0xff) break; then `x > intrh` means none was found.
-  749         // The search stops at intrh itself, so it never computes INT_MAX + 1 (RL-T032).
-  750         let mut x = intrl;
+  809         // C: for (x = intrl; x <= intrh; x++) if (top[x] != 0xff) break; then `x > intrh` means none was found.
+  810         // The search stops at intrh itself, so it never computes INT_MAX + 1 (RL-T032).
+  811         let mut x = intrl;
 ```
 
 With intrh = INT_MAX the C loop's x++ overflows (UB) and need not end. Making R_RenderBSPNode's call chain #[total] (RL-T032) needed a measure, so the search stops at intrh itself; same result for every reachable input. Two other loops were bounded for the same reason: draw_column stops at row 199 (put ignores rows past the screen) and R_AddSprites' thing list is cut after mobjs.len() steps (a cyclic list would not end in C).

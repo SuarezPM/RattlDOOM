@@ -45,8 +45,8 @@ def call_sites(path: Path = LEDGER, root: Path = HERE.parent) -> dict[str, list[
     return out
 
 
-# Which entry covers a call, by operation (RL-T021): abs → RL-UB-0003, div → RL-UB-0009, the rest → RL-UB-0007.
-COVER_BY_OP = {"abs": "RL-UB-0003", "div": "RL-UB-0009", "add": "RL-UB-0007", "sub": "RL-UB-0007", "mul": "RL-UB-0007",
+# Which entry covers a call, by operation (RL-T021): abs → RL-UB-0003, div and rem → RL-UB-0009, the rest → RL-UB-0007.
+COVER_BY_OP = {"abs": "RL-UB-0003", "div": "RL-UB-0009", "rem": "RL-UB-0009", "add": "RL-UB-0007", "sub": "RL-UB-0007", "mul": "RL-UB-0007",
                "neg": "RL-UB-0007"}
 
 

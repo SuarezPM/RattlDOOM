@@ -38,3 +38,18 @@ def test_every_wrapping_call_site_has_a_site_id():
     missing = [s for s, ids in ub_ledger.call_sites().items() if not ids]
     assert ub_ledger.call_sites(), "no call sites found"
     assert not missing, missing[:10]
+
+
+def test_each_entry_points_at_code_that_shows_it():
+    """An entry's own line must still be the one it describes: code moves, and `refresh` only recomputes `covers`."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    marks = {"RL-UB-0001": "trunc_i32", "RL-UB-0002": "trunc_i32", "RL-UB-0003": "wrapping_abs", "RL-UB-0004": "wrapping_abs",
+             "RL-UB-0005": "* 65536", "RL-UB-0006": ">> 16", "RL-UB-0007": "wrapping_sub", "RL-UB-0008": "RL-UB-0008",
+             "RL-UB-0009": "wrapping_div", "RL-UB-0010": "INT_MAX", "RL-UB-0011": "R_GenerateComposite",
+             "RL-UB-0012": "32 * FRACUNIT", "RL-UB-0013": "topcountdown", "RL-UB-0014": "explode_missile"}
+    for line in (root / "data/ub-sites.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        at = r["rattle_location"]
+        assert marks[r["site_id"]] in (root / at["file"]).read_text().splitlines()[at["line"] - 1], r["site_id"]
