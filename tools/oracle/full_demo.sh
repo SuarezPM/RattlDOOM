@@ -2,10 +2,12 @@
 # RL-T042: run the instrumented Chocolate Doom 3.1.1 (work/choco-instr4, logging-only patch) on one whole demo lump of
 # freedoom1.wad, natively, with run.sh's environment and config. Writes into OUT: trace.jsonl (+ .tics.jsonl, .setup.json,
 # .vbuf), frames.sha256 (one line per frame: index sha256), messages, status. BMPs are hashed and deleted.
-# Usage: tools/oracle/full_demo.sh DEMO1|DEMO2|DEMO3|DEMO4 OUT [BIN]
+# Usage: [setarch -R] tools/oracle/full_demo.sh DEMO1|DEMO2|DEMO3|DEMO4 OUT [BIN]
+# Run under `setarch -R` (ASLR off) for an address-independent run: with ASLR, a few frames change by 1–2 pixels
+# between runs (notes/FINDINGS.md F-10).
 set -euo pipefail
 . "$(dirname "$0")/../env.sh"
-D=$1; OUT=$2; BIN=${3:-$rl/work/choco-instr4/chocolate-doom}
+D=$1; OUT=$2; BIN=${3:-$rl/work/choco-instr5/chocolate-doom}
 DOOM=$RATTLE_ROOT/x86-model/x86-examples/doom
 rm -rf "$OUT" && mkdir -p "$OUT/run" && cd "$OUT/run"
 python3 -I - "$WAD" "$D" <<'PY'

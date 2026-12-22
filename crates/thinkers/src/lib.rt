@@ -112,6 +112,14 @@ impl Thinkers {
         at32(&self.tag, id)
     }
 
+    /// A change of `function` without a removal: a plat or ceiling put in stasis (function NULL) or woken.
+    #[total]
+    pub fn set_kind(&mut self, id: usize, kind: u32) {
+        if id != CAP && at32(&self.kind, id) != REMOVED {
+            put32(&mut self.kind, id, kind);
+        }
+    }
+
     #[total]
     pub fn is_removed(&self, id: usize) -> bool {
         id != CAP && at32(&self.kind, id) == REMOVED

@@ -93,7 +93,7 @@ diff -ruN a/src/doom/r_data.c b/src/doom/r_data.c
 +}
 diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 --- a/src/doom/rl_trace.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/doom/rl_trace.c	2026-12-22 09:29:01.922655332 -0300
++++ b/src/doom/rl_trace.c	2026-12-22 09:44:31.375970724 -0300
 @@ -0,0 +1,298 @@
 +// Rattloom oracle instrumentation (logging only). Active only when the environment variable RL_TRACE names a file.
 +// Writes one JSON object per line: tic records (end of G_Ticker) and frame records (end of D_Display), and once,
@@ -272,10 +272,10 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +            if (kind == 3) { glow_t *l = (glow_t *) t; H(SecIx(l->sector)); H(l->minlight); H(l->maxlight); H(l->direction); }
 +            if (kind == 4) { fireflicker_t *l = (fireflicker_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); }
 +            if (kind == 5) { vldoor_t *d = (vldoor_t *) t; H(SecIx(d->sector)); H(d->type); H(d->topheight); H(d->speed); H(d->direction); H(d->topwait); H(d->topcountdown); }
-+            // v5: movers.
-+            if (kind == 6) { floormove_t *f = (floormove_t *) t; H(SecIx(f->sector)); H(f->type); H(f->crush); H(f->direction); H(f->newspecial); H(f->texture); H(f->floordestheight); H(f->speed); }
-+            if (kind == 7) { plat_t *q = (plat_t *) t; H(SecIx(q->sector)); H(q->speed); H(q->low); H(q->high); H(q->wait); H(q->count); H(q->status); H(q->oldstatus); H(q->crush); H(q->tag); H(q->type); }
-+            if (kind == 8) { ceiling_t *c = (ceiling_t *) t; H(SecIx(c->sector)); H(c->type); H(c->bottomheight); H(c->topheight); H(c->speed); H(c->crush); H(c->direction); H(c->tag); H(c->olddirection); }
++            // v5: movers, only the fields their EV_ functions always set (Z_Malloc does not clear the rest).
++            if (kind == 6) { floormove_t *f = (floormove_t *) t; H(SecIx(f->sector)); H(f->type); H(f->crush); H(f->direction); H(f->floordestheight); H(f->speed); }
++            if (kind == 7) { plat_t *q = (plat_t *) t; H(SecIx(q->sector)); H(q->speed); H(q->high); H(q->wait); H(q->status); H(q->crush); H(q->tag); H(q->type); }
++            if (kind == 8) { ceiling_t *c = (ceiling_t *) t; H(SecIx(c->sector)); H(c->type); H(c->speed); H(c->crush); H(c->direction); H(c->tag); }
 +        }
 +    }
 +    *mobjh = h; *count = n; *mobjs = nm;

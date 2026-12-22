@@ -5,7 +5,7 @@
 
 use level::Level;
 use game::Step;
-use world::{World, K_DOOR, K_FIREFLICKER, K_GLOW, K_LIGHTFLASH, K_MOBJ, K_STROBE};
+use world::{World, K_CEILING, K_DOOR, K_FIREFLICKER, K_FLOOR, K_GLOW, K_LIGHTFLASH, K_MOBJ, K_PLAT, K_STROBE};
 
 fn number(out: &mut Vec<u8>, value: i64) {
     if value < 0 {
@@ -84,6 +84,17 @@ fn hashes(l: &Level, w: &World) -> (i64, i64, u64, u64) {
             let d = w.doors[tag];
             a = h(a, 5); a = h(a, d.sector as i32); a = h(a, d.dtype); a = h(a, d.topheight); a = h(a, d.speed); a = h(a, d.direction);
             a = h(a, d.topwait); a = h(a, d.topcountdown);
+        } else if kind == K_FLOOR {
+            let f = w.floors[tag];
+            a = h(a, 6); a = h(a, f.sector as i32); a = h(a, f.ftype); a = h(a, f.crush); a = h(a, f.direction); a = h(a, f.floordestheight); a = h(a, f.speed);
+        } else if kind == K_PLAT {
+            let q = w.plats[tag];
+            a = h(a, 7); a = h(a, q.sector as i32); a = h(a, q.speed); a = h(a, q.high); a = h(a, q.wait); a = h(a, q.status); a = h(a, q.crush); a = h(a, q.tag); a = h(a, q.ptype);
+        } else if kind == K_CEILING {
+            let c = w.ceilings[tag];
+            a = h(a, 8); a = h(a, c.sector as i32); a = h(a, c.ctype); a = h(a, c.speed); a = h(a, c.crush); a = h(a, c.direction); a = h(a, c.tag);
+        } else if kind == world::K_PLAT_STASIS || kind == world::K_CEILING_STASIS {
+            a = h(a, 99);
         } else {
             let g = w.lights[tag];
             if kind == K_LIGHTFLASH {
@@ -101,6 +112,34 @@ fn hashes(l: &Level, w: &World) -> (i64, i64, u64, u64) {
         cur = w.thinkers.next_of(cur);
     }
     (n, nm, m, a)
+}
+
+/// The oracle's v5 sectors_fnv and player_fnv.
+fn sector_player(g: &play::Game) -> (u64, u64) {
+    let mut sh = BASIS;
+    let mut k = 0;
+    while k < g.level.sectors.len() {
+        let s = g.level.sectors[k];
+        sh = h(sh, s.floorheight); sh = h(sh, s.ceilingheight); sh = h(sh, s.lightlevel as i32); sh = h(sh, s.special as i32);
+        sh = h(sh, s.floorpic as i32); sh = h(sh, s.ceilingpic as i32);
+        sh = h(sh, if g.world.has_specialdata(k) { 1 } else { 0 });
+        k += 1;
+    }
+    let p = &g.player;
+    let mut ph = BASIS;
+    ph = h(ph, p.health); ph = h(ph, p.armorpoints); ph = h(ph, p.armortype);
+    let mut k = 0;
+    while k < 6 { ph = h(ph, p.powers[k]); k += 1; }
+    let mut k = 0;
+    while k < 6 { ph = h(ph, if p.cards[k] { 1 } else { 0 }); k += 1; }
+    ph = h(ph, if p.backpack { 1 } else { 0 });
+    let mut k = 0;
+    while k < 9 { ph = h(ph, if p.weaponowned[k] { 1 } else { 0 }); k += 1; }
+    let mut k = 0;
+    while k < 4 { ph = h(ph, p.ammo[k]); ph = h(ph, p.maxammo[k]); k += 1; }
+    ph = h(ph, p.killcount); ph = h(ph, p.itemcount); ph = h(ph, p.secretcount); ph = h(ph, p.damagecount); ph = h(ph, p.bonuscount);
+    ph = h(ph, p.pendingweapon as i32); ph = h(ph, g.extralight); ph = h(ph, p.fixedcolormap);
+    (sh, ph)
 }
 
 fn word(input: &Vec<u8>, at: usize) -> usize {
@@ -189,7 +228,15 @@ fn main() -> u8 {
         number(&mut out, g.viewx as i64);
         field(&mut out, b"y", g.viewy as i64);
         field(&mut out, b"angle", g.viewangle as i64);
-        text(&mut out, b"},\"t\":{\"leveltime\":");
+        let (sh, ph) = sector_player(g);
+        text(&mut out, b"},\"t\":{\"sectors_fnv\":\"");
+        hex(&mut out, sh);
+        text(&mut out, b"\",\"player_fnv\":\"");
+        hex(&mut out, ph);
+        text(&mut out, b"\"");
+        field(&mut out, b"gamestate", 0);
+        field(&mut out, b"gamemap", g.gamemap as i64);
+        text(&mut out, b",\"leveltime\":");
         number(&mut out, g.leveltime as i64);
         text(&mut out, b",\"thinker_fnv\":\"");
         hex(&mut out, a);

@@ -5,6 +5,8 @@
 // the first tic where the port is incomplete instead of a silent divergence.
 #![targets("x86_64-linux")]
 
+pub mod spec;
+
 use fixed::{fixed_div, fixed_mul};
 use info::{Action, MOBJINFO, STATES};
 use level::{Level, NONE, NULL_ADDRESS};
@@ -42,9 +44,12 @@ const BT_SPECIAL: u8 = 128;
 const MF_SHOOTABLE: i32 = 4;
 const MF_DROPPED: i32 = 131072;
 const MF_COUNTITEM: i32 = 8388608;
+const MF_COUNTKILL: i32 = 4194304;
 /// Player messages: MSG_BASE + sprite for a pickup, MSG_MEDINEED for a medikit taken under 25 %.
 pub const MSG_BASE: i32 = 1000;
 pub const MSG_MEDINEED: i32 = 999;
+/// Locked-door messages: + 0, 1, 2 PD_BLUEO, PD_YELLOWO, PD_REDO; + 3, 4, 5 PD_BLUEK, PD_YELLOWK, PD_REDK.
+pub const MSG_LOCKED_BASE: i32 = 2000;
 const MF_AMBUSH: i32 = 32;
 const MF_JUSTATTACKED: i32 = 128;
 const MF_NOGRAVITY: i32 = 512;
@@ -53,7 +58,6 @@ const MF_FLOAT: i32 = 16384;
 const MF_MISSILE: i32 = 65536;
 const MF_SHADOW: i32 = 262144;
 const MF_INFLOAT: i32 = 2097152;
-const MF_COUNTKILL: i32 = 4194304;
 const MF_SKULLFLY: i32 = 16777216;
 const ML_TWOSIDED: i16 = 4;
 
@@ -177,6 +181,21 @@ pub struct Game {
     pub intercepts: Vec<Intercept>,
     pub skyflatnum: i32,
     pub extralight: i32,
+    /// gamemap of the level being played.
+    pub gamemap: i32,
+    /// G_ExitLevel / G_SecretExitLevel: gameaction 1 (ga_completed), secretexit.
+    pub gameaction: i32,
+    pub secretexit: bool,
+    /// p_map.c's nofit and crushchange for P_ChangeSector.
+    pub nofit: bool,
+    pub crushchange: i32,
+    /// buttonlist[MAXBUTTONS].
+    pub buttons: Vec<spec::Button>,
+    /// switchlist[] (texture numbers, in pairs) and textureheight[].
+    pub switchlist: Vec<i32>,
+    pub textureheight: Vec<i32>,
+    /// linespeciallist[]: the lines with special 48 (P_SpawnSpecials), scrolled by P_UpdateSpecials.
+    pub scrollers: Vec<usize>,
     pub st_randomnumber: i32,
     /// P_SlideMove's slidemo, bestslidefrac and bestslideline.
     pub slide_mo: usize,
@@ -1270,12 +1289,9 @@ impl Game {
                 let ld = self.spechit[k];
                 if ld < self.level.lines.len() {
                     let l = self.level.lines[ld];
-                    let door = l.special == 1 || l.special == 32 || l.special == 33 || l.special == 34;
-                    if door && l.flags & 32 == 0 {
+                    let _ = l;
+                    if self.use_special_line(i, ld, 0) {
                         good = true;
-                        if self.unsupported.is_none() {
-                            self.unsupported = Some(Action::BrainAwake);
-                        }
                     }
                 }
             }
@@ -1903,6 +1919,19 @@ impl Game {
         thing.flags & 2 == 0
     }
 
+    /// netgame: more than one player in the demo.
+    fn netgame(&self) -> bool {
+        let mut n = 0;
+        let mut k = 0;
+        while k < 4 {
+            if self.world.playeringame[k] {
+                n += 1;
+            }
+            k += 1;
+        }
+        n > 1
+    }
+
     /// P_GiveAmmo (clipammo 10, 4, 20, 1; doubled on skills 0 and 4).
     #[never_panics]
     fn give_ammo(&mut self, ammo: usize, num: i32) -> bool {
@@ -2345,9 +2374,7 @@ impl Game {
                 let side = self.point_on_line_side(x, y, ld);
                 let oldside = self.point_on_line_side(oldx, oldy, ld);
                 if side != oldside && ld < self.level.lines.len() && self.level.lines[ld].special != 0 {
-                    if self.unsupported.is_none() {
-                        self.unsupported = Some(Action::KeenDie);
-                    }
+                    self.cross_special_line(ld, oldside, i);
                 }
             }
         }
@@ -2419,34 +2446,6 @@ impl Game {
         }
     }
 
-    /// T_VerticalDoor's waiting states (0 and 2); a moving door is not ported yet.
-    #[total]
-    fn door_thinker(&mut self, tag: usize) {
-        if tag >= self.world.doors.len() {
-            return;
-        }
-        let mut d: Door = self.world.doors[tag];
-        if d.direction == 0 {
-            d.topcountdown = d.topcountdown.wrapping_sub(1);
-            if d.topcountdown == 0 {
-                if d.dtype == 0 || d.dtype == 5 {
-                    d.direction = -1;
-                } else if d.dtype == 1 {
-                    d.direction = 1;
-                }
-            }
-        } else if d.direction == 2 {
-            d.topcountdown = d.topcountdown.wrapping_sub(1);
-            if d.topcountdown == 0 && d.dtype == 4 {
-                d.direction = 1;
-                d.dtype = 0;
-            }
-        } else if self.unsupported.is_none() {
-            self.unsupported = Some(Action::CloseShotgun2);
-        }
-        self.world.doors[tag] = d;
-    }
-
     /// P_RunThinkers.
     #[never_panics]
     fn run_thinkers(&mut self) {
@@ -2457,7 +2456,14 @@ impl Game {
             if kind == K_MOBJ {
                 self.mobj_thinker(tag, cur);
             } else if kind == K_DOOR {
-                self.door_thinker(tag);
+                self.t_vertical_door(tag);
+            } else if kind == world::K_FLOOR {
+                self.t_move_floor(tag);
+            } else if kind == world::K_PLAT {
+                self.t_plat_raise(tag);
+            } else if kind == world::K_CEILING {
+                self.t_move_ceiling(tag);
+            } else if kind == world::K_PLAT_STASIS || kind == world::K_CEILING_STASIS {
             } else {
                 self.light_thinker(kind, tag);
             }
@@ -3264,7 +3270,7 @@ impl Game {
         let mut mapy = yt1;
         for _ in 0..64 {
             self.block_lines_intercepts(mapx, mapy);
-            if mode != 2 {
+            if mode != 2 && mode != 3 {
                 self.block_things_intercepts(mapx, mapy);
             }
             if mapx == xt2 && mapy == yt2 {
@@ -3293,7 +3299,15 @@ impl Game {
                 return;
             }
             let it = self.intercepts[k];
-            let go = if mode == 1 { self.shoot_traverse(it) } else if mode == 2 { self.slide_traverse(it) } else { self.aim_traverse(it) };
+            let go = if mode == 1 {
+                self.shoot_traverse(it)
+            } else if mode == 2 {
+                self.slide_traverse(it)
+            } else if mode == 3 {
+                if it.isaline { self.use_traverse(it.index) } else { true }
+            } else {
+                self.aim_traverse(it)
+            };
             if !go {
                 return;
             }
@@ -3522,9 +3536,9 @@ impl Game {
                 return false;
             }
             let li = self.level.lines[it.index];
-            // P_ShootSpecialLine acts only on specials 24, 46 and 47, which are not ported yet.
-            if (li.special == 24 || li.special == 46 || li.special == 47) && self.unsupported.is_none() {
-                self.unsupported = Some(Action::LoadShotgun2);
+            if li.special != 0 {
+                let shooter = self.shot.thing;
+                self.shoot_special_line(shooter, it.index);
             }
             let mut hit = false;
             if li.flags & ML_TWOSIDED == 0 {
@@ -3621,12 +3635,25 @@ impl Game {
         t.flags = t.flags | 1048576 | 1024;
         t.height = t.height >> 2;
         self.put_mobj(target, t);
-        // killcount is not part of the trace; frags are multiplayer.
+        // Kills count for the player that made them, else (single player) for players[0]; frags are deathmatch.
+        let by_player = source >= 0 && match self.mobj(source as usize) {
+            Some(m) => m.player >= 0,
+            None => false,
+        };
+        if t.flags & MF_COUNTKILL != 0 && (by_player || !self.netgame()) {
+            self.player.killcount = self.player.killcount.wrapping_add(1);
+        }
         if t.player >= 0 {
-            if self.unsupported.is_none() {
-                self.unsupported = Some(Action::PlayerScream);
+            match self.mobj(target) {
+                Some(mut m) => {
+                    m.flags = m.flags & !2;
+                    self.put_mobj(target, m);
+                }
+                None => {}
             }
-            return;
+            self.player.playerstate = 1;
+            let down = weapon(self.player.readyweapon, 2);
+            self.set_psprite(0, down);
         }
         let xdeath = info(t.mtype, 13);
         let death = info(t.mtype, 12);
@@ -3973,21 +4000,24 @@ impl Game {
         };
         let sec = self.sector_of(&mo);
         if sec >= 0 && (sec as usize) < self.level.sectors.len() && self.level.sectors[sec as usize].special != 0 {
-            if self.unsupported.is_none() {
-                self.unsupported = Some(Action::Hoof);
-            }
+            self.player_in_special_sector();
         }
         if self.player.cmd.buttons & BT_SPECIAL != 0 {
             self.player.cmd.buttons = 0;
         }
-        if self.player.cmd.buttons & BT_CHANGE != 0 && self.unsupported.is_none() {
-            self.unsupported = Some(Action::Lower);
+        if self.player.cmd.buttons & BT_CHANGE != 0 {
+            // gamemode retail: no super shotgun; plasma and BFG allowed.
+            let mut nw = ((self.player.cmd.buttons & 56) >> 3) as usize;
+            if nw == 0 && self.player.weaponowned[7] && !(self.player.readyweapon == 7 && self.player.powers[1] != 0) {
+                nw = 7;
+            }
+            if nw < 9 && self.player.weaponowned[nw] && nw != self.player.readyweapon {
+                self.player.pendingweapon = nw;
+            }
         }
         if self.player.cmd.buttons & BT_USE != 0 {
             if !self.player.usedown {
-                if self.unsupported.is_none() {
-                    self.unsupported = Some(Action::OpenShotgun2);
-                }
+                self.use_lines();
                 self.player.usedown = true;
             }
         } else {
@@ -4081,6 +4111,7 @@ impl Game {
         }
         self.player_think();
         self.run_thinkers();
+        self.update_specials();
         self.leveltime = self.leveltime.wrapping_add(1);
         // ST_Ticker: st_randomnumber = M_Random(); the face (crates/hud) reads it.
         self.st_randomnumber = self.world.rng.m_random() as i32;
@@ -4121,6 +4152,16 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         }
         _ => -1,
     };
+    let (texnames, textureheight) = spec::init_textures(bytes, wad);
+    let switchlist = spec::init_switch_list(&texnames);
+    let mut scrollers = Vec::new();
+    let mut li = 0;
+    while li < level.lines.len() {
+        if level.lines[li].special == 48 {
+            scrollers.push(li);
+        }
+        li += 1;
+    }
     let none = Psp { state: 0, tics: 0, sx: 0, sy: 0 };
     let mut game = Game {
         level,
@@ -4181,6 +4222,15 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         intercepts: Vec::new(),
         skyflatnum: skyflatnum,
         extralight: 0,
+        gamemap: map as i32,
+        gameaction: 0,
+        secretexit: false,
+        nofit: false,
+        crushchange: 0,
+        buttons: spec::no_buttons(),
+        switchlist,
+        textureheight,
+        scrollers,
         st_randomnumber: 0,
         slide_mo: 0,
         slide_best: 0,

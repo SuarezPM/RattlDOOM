@@ -19,6 +19,15 @@ pub const K_STROBE: u32 = 3;
 pub const K_GLOW: u32 = 4;
 pub const K_FIREFLICKER: u32 = 5;
 pub const K_DOOR: u32 = 6;
+pub const K_FLOOR: u32 = 7;
+pub const K_PLAT: u32 = 8;
+pub const K_CEILING: u32 = 9;
+/// A plat or ceiling in stasis: its thinker stays in the list with function NULL, so it is not run.
+pub const K_PLAT_STASIS: u32 = 10;
+pub const K_CEILING_STASIS: u32 = 11;
+/// MAXPLATS and MAXCEILINGS.
+pub const MAXPLATS: usize = 30;
+pub const MAXCEILINGS: usize = 30;
 
 /// ONFLOORZ and ONCEILINGZ of p_local.h.
 pub const ONFLOORZ: i32 = -2147483648;
@@ -118,12 +127,68 @@ pub struct Door {
     pub topcountdown: i32,
 }
 
+/// floormove_t. `ftype` is floor_e (lowerFloor 0 … raiseFloor512 12, donutRaise 11, lowerAndChange 6).
+#[derive(Clone, Copy, Drop)]
+pub struct Floor {
+    pub ftype: i32,
+    pub crush: i32,
+    pub sector: usize,
+    pub direction: i32,
+    pub newspecial: i32,
+    pub texture: i32,
+    pub floordestheight: i32,
+    pub speed: i32,
+}
+
+/// plat_t. `status`: up 0, down 1, waiting 2, in_stasis 3. `ptype`: perpetualRaise 0, downWaitUpStay 1,
+/// raiseAndChange 2, raiseToNearestAndChange 3, blazeDWUS 4.
+#[derive(Clone, Copy, Drop)]
+pub struct Plat {
+    pub sector: usize,
+    pub speed: i32,
+    pub low: i32,
+    pub high: i32,
+    pub wait: i32,
+    pub count: i32,
+    pub status: i32,
+    pub oldstatus: i32,
+    pub crush: i32,
+    pub tag: i32,
+    pub ptype: i32,
+    /// Its thinker slot.
+    pub thinker: usize,
+}
+
+/// ceiling_t. `ctype`: lowerToFloor 0, raiseToHighest 1, lowerAndCrush 2, crushAndRaise 3, fastCrushAndRaise 4,
+/// silentCrushAndRaise 5.
+#[derive(Clone, Copy, Drop)]
+pub struct Ceiling {
+    pub ctype: i32,
+    pub sector: usize,
+    pub bottomheight: i32,
+    pub topheight: i32,
+    pub speed: i32,
+    pub crush: i32,
+    pub direction: i32,
+    pub tag: i32,
+    pub olddirection: i32,
+    pub thinker: usize,
+}
+
 #[derive(Drop)]
 pub struct World {
     pub thinkers: Thinkers,
     pub mobjs: Vec<Mobj>,
     pub lights: Vec<Light>,
     pub doors: Vec<Door>,
+    pub floors: Vec<Floor>,
+    pub plats: Vec<Plat>,
+    pub ceilings: Vec<Ceiling>,
+    /// activeplats[] and activeceilings[]: indices into `plats` and `ceilings`, or -1.
+    pub activeplats: [i32; 30],
+    pub activeceilings: [i32; 30],
+    /// sector->specialdata per sector: (thinker kind, index into its Vec), or kind 0 for NULL.
+    pub specialdata: Vec<(u32, usize)>,
     pub rng: Rng,
     pub totalkills: i32,
     pub totalitems: i32,
@@ -222,6 +287,12 @@ impl World {
             mobjs: Vec::new(),
             lights: Vec::new(),
             doors: Vec::new(),
+            floors: Vec::new(),
+            plats: Vec::new(),
+            ceilings: Vec::new(),
+            activeplats: [-1; 30],
+            activeceilings: [-1; 30],
+            specialdata: Vec::new(),
             rng: Rng::new(),
             totalkills: 0,
             totalitems: 0,
@@ -247,8 +318,10 @@ impl World {
             }
         }
         self.thinglist = Vec::new();
+        self.specialdata = Vec::new();
         for _ in 0..level.sectors.len() {
             self.thinglist.push(-1);
+            self.specialdata.push((0, 0));
         }
     }
 
@@ -600,7 +673,7 @@ impl World {
     }
 
     #[total]
-    fn add_light(&mut self, kind: u32, light: Light) {
+    pub fn add_light(&mut self, kind: u32, light: Light) {
         if self.lights.len() < 4294967295 {
             let index = self.lights.len() as u32;
             self.lights.push(light);
@@ -608,13 +681,64 @@ impl World {
         }
     }
 
+    /// P_AddThinker for a door, with sector->specialdata = door.
     #[total]
-    fn add_door(&mut self, door: Door) {
+    pub fn add_door(&mut self, door: Door) {
         if self.doors.len() < 4294967295 {
-            let index = self.doors.len() as u32;
+            let index = self.doors.len();
             self.doors.push(door);
-            self.thinkers.add(K_DOOR, index);
+            self.thinkers.add(K_DOOR, index as u32);
+            self.set_specialdata(door.sector, K_DOOR, index);
         }
+    }
+
+    #[total]
+    pub fn add_floor(&mut self, floor: Floor) {
+        if self.floors.len() < 4294967295 {
+            let index = self.floors.len();
+            self.floors.push(floor);
+            self.thinkers.add(K_FLOOR, index as u32);
+            self.set_specialdata(floor.sector, K_FLOOR, index);
+        }
+    }
+
+    /// P_AddThinker for a plat; P_AddActivePlat is the caller's.
+    #[total]
+    pub fn add_plat(&mut self, plat: Plat) -> Option<usize> {
+        if self.plats.len() >= 4294967295 {
+            return None;
+        }
+        let index = self.plats.len();
+        let mut p = plat;
+        p.thinker = self.thinkers.add(K_PLAT, index as u32);
+        self.plats.push(p);
+        self.set_specialdata(p.sector, K_PLAT, index);
+        Some(index)
+    }
+
+    #[total]
+    pub fn add_ceiling(&mut self, ceiling: Ceiling) -> Option<usize> {
+        if self.ceilings.len() >= 4294967295 {
+            return None;
+        }
+        let index = self.ceilings.len();
+        let mut c = ceiling;
+        c.thinker = self.thinkers.add(K_CEILING, index as u32);
+        self.ceilings.push(c);
+        self.set_specialdata(c.sector, K_CEILING, index);
+        Some(index)
+    }
+
+    #[total]
+    pub fn set_specialdata(&mut self, sector: usize, kind: u32, index: usize) {
+        if sector < self.specialdata.len() {
+            self.specialdata[sector] = (kind, index);
+        }
+    }
+
+    #[total]
+    pub fn has_specialdata(&self, sector: usize) -> bool {
+        sector < self.specialdata.len() && self.specialdata[sector].0 != 0
     }
 }
 
