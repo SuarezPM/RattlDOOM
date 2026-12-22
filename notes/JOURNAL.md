@@ -66,3 +66,19 @@
   - Decision D-RL-11: z_movement and check_thing go from #[total] to #[never_panics]. They now reach the C state machine (missile explosion, damage), which can cycle, and the port already marks that machine #[never_panics]. Termination there would be false.
   - Regression found by the oracle, not by the proofs: the mechanical rewrite turned `self.level.lines[line].special = x` into `self.line_r(line).special = x`, a write to a temporary copy. It is safe, so it proved, but W1 triggers then never cleared. Fixed; the state is equal on all four demos again. This goes into paper material (proofs vs oracle, F-2).
   - `bazel build //crates/... //app:rattloom` exit 0 with 0 goals (before the fix). Proved rebuild after the fix running (see STATUS-RL).
+- RL-T049 M1 gate closed (2026-12-22).
+  - Fresh verdict 01MAF2E12VAZ5VEP8YBBWGX9BH: build exit 0 from nothing in 419 s, no axioms, hash fe6663a5…bcf8.
+  - Claim RL-C14 (PROVED). RL-T042…T049 ticked. The campaign session was told it can relaunch TR-T028.
+  - RL-T047 note: no Freedoom demo reaches an exit, so G_DoCompleted and the intermission move to M2, where live play needs them.
+- RL-T050 M2, first slice (F-25).
+  - live/ (`rattlive`): the demo-stream loop.
+  - frame::palette (#[total]).
+  - tools/live/shim.c (SDL2, keyboard or seeded bot, writes the .lmp).
+  - tools/live/pipe_test.py (live vs batch frames).
+  - Oracle scripts (full_demo.sh, ubuntu_demo.sh, demo_diff.sh, demo_frames.sh) accept a .lmp path as well as a lump name.
+  - bot1 (600 tics) state-equal and 599/599 frames identical to the official binary.
+  - Next for M2:
+    - G_DoLoadLevel on death (ga_loadlevel);
+    - G_DoCompleted → intermission (WI_Ticker/WI_Drawer) → G_DoWorldDone (next map, G_PlayerFinishLevel), with the wipe's M_Random calls at each gamestate change;
+    - long bot sessions that die and exit, checked against the oracle;
+    - menus (m_menu) last.

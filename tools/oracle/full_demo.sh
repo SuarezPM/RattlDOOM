@@ -3,21 +3,22 @@
 # freedoom1.wad, natively, with run.sh's environment and config. Writes into OUT: trace.jsonl (+ .tics.jsonl, .setup.json,
 # .vbuf), frames.sha256 (one line per frame: index sha256), messages, status. BMPs are hashed and deleted.
 # KEEP=1 keeps the BMPs in OUT/bmp/N.bmp (SDL frame order).
-# Usage: [setarch -R] tools/oracle/full_demo.sh DEMO1|DEMO2|DEMO3|DEMO4 OUT [BIN]
+# Usage: [setarch -R] tools/oracle/full_demo.sh DEMO1|DEMO2|DEMO3|DEMO4|FILE.lmp OUT [BIN]
 # Run under `setarch -R` (ASLR off) for an address-independent run: with ASLR, a few frames change by 1–2 pixels
 # between runs (notes/FINDINGS.md F-10).
 set -euo pipefail
 . "$(dirname "$0")/../env.sh"
-D=$1; OUT=$2; BIN=${3:-$rl/work/choco-instr6/chocolate-doom}
+D=$1; [ -f "$D" ] && D=$(cd "$(dirname "$D")" && pwd)/$(basename "$D"); OUT=$2; BIN=${3:-$rl/work/choco-instr6/chocolate-doom}
 DOOM=$RATTLE_ROOT/x86-model/x86-examples/doom
 rm -rf "$OUT" && mkdir -p "$OUT/run" && cd "$OUT/run"
-python3 -I - "$WAD" "$D" <<'PY'
+if [ -f "$D" ]; then cp "$D" demo.lmp; else python3 -I - "$WAD" "$D" <<'PY'
 import struct, sys
 w = open(sys.argv[1], 'rb').read(); n, off = struct.unpack('<II', w[4:12])
 for i in range(n):
     p, sz, name = struct.unpack('<II8s', w[off + 16 * i:off + 16 * i + 16])
     if name.rstrip(b'\0').decode() == sys.argv[2]: open('demo.lmp', 'wb').write(w[p:p + sz])
 PY
+fi
 status=0
 env -i HOME=. SDL_VIDEODRIVER=offscreen SDL_VIDEO_OFFSCREEN_SAVE_FRAMES=1 SDL_FRAMEBUFFER_ACCELERATION=0 SDL_NO_SIGNAL_HANDLERS=1 \
   RL_TRACE="$OUT/trace.jsonl" ${RL_TRACE_MOBJS:+RL_TRACE_MOBJS=$RL_TRACE_MOBJS} \

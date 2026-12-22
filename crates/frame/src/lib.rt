@@ -70,3 +70,15 @@ pub fn bmp(screen: &[u8], playpal: &[u8], palette: usize) -> Vec<u8> {
     }
     out
 }
+
+/// The 768 bytes of RGB that `bmp` puts on screen for palette `palette` (gamma 0, then the VGA's six bits): what
+/// the live shim (RL-T050) shows for a frame of palette indices.
+#[total]
+pub fn palette(playpal: &[u8], palette: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let base = if palette < 14 { palette * 768 } else { 0 };
+    for k in 0..768 {
+        out.push(level(playpal, base + k));
+    }
+    out
+}

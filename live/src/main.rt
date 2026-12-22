@@ -1,0 +1,197 @@
+//! RattlDOOM live: `rattlive WAD`, a game played as its demo arrives on standard input (see live/BUILD.bazel).
+//! It promises nothing about its I/O; the claims are in the crates.
+#![targets("x86_64-linux")]
+
+use game::Step;
+
+fn shown(g: &play::Game) -> hud::Shown {
+    let p = &g.player;
+    let w = p.readyweapon;
+    let ready = if w == 0 || w == 7 { 5 } else if w == 2 || w == 8 { 1 } else if w == 4 { 3 } else if w == 5 || w == 6 { 2 } else { 0 };
+    hud::Shown {
+        health: p.health,
+        armor: p.armorpoints,
+        ammo: p.ammo,
+        maxammo: p.maxammo,
+        ready_ammo: ready,
+        weaponowned: p.weaponowned,
+        cards: p.cards,
+        attackdown: p.attackdown,
+        damagecount: p.damagecount,
+        bonuscount: p.bonuscount,
+        godmode: p.cheats & 2 != 0 || p.powers[0] != 0,
+        attacker_angle: g.face_attacker_angle(),
+        angle: if p.mo < g.world.mobjs.len() { g.world.mobjs[p.mo].angle } else { 0 },
+    }
+}
+
+#[unconfined]
+fn fail(message: &str) -> u8 {
+    let _ = std::io::write_all(2, message.as_bytes());
+    1
+}
+
+/// Fills `buffer` from standard input; false at end of input or on an error.
+#[unconfined]
+#[partial]
+fn read_exact(buffer: &mut [u8]) -> bool {
+    let mut got = 0;
+    while got < buffer.len() {
+        match std::io::read(0, &mut buffer[got..]) {
+            Ok(0) => return false,
+            Ok(n) => got = got + n,
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    let mut args = match std::env::try_args() {
+        Ok(a) => a,
+        Err(_) => return fail("usage: rattlive WAD < DEMO-STREAM\n"),
+    };
+    let _ = args.next();
+    let wadpath = match args.next() {
+        Some(w) => w,
+        None => return fail("usage: rattlive WAD < DEMO-STREAM\n"),
+    };
+    let bytes = match std::fs::read(wadpath) {
+        Ok(b) => b,
+        Err(_) => return fail("cannot read the WAD\n"),
+    };
+    let mut header = [0u8; 13];
+    if !read_exact(&mut header) {
+        return fail("no demo header on standard input\n");
+    }
+    let mut demo = Vec::new();
+    for &b in &header {
+        demo.push(b);
+    }
+    let wad = match wad::parse(&bytes) {
+        Some(w) => w,
+        None => return fail("bad WAD\n"),
+    };
+    let data = match render::init(&bytes, &wad) {
+        Some(d) => d,
+        None => return fail("bad graphics\n"),
+    };
+    let playpal = match wad::check_num_for_name(&wad, b"PLAYPAL") {
+        Some(l) => match render::lump_range(&bytes, &wad, l) {
+            Some((at, len)) if at <= bytes.len() && len <= bytes.len() - at => &bytes[at..at + len],
+            Some(_) => return fail("bad PLAYPAL\n"),
+            None => return fail("bad PLAYPAL\n"),
+        },
+        None => return fail("no PLAYPAL\n"),
+    };
+    let mut sky = 0;
+    let mut t = 0;
+    while t < data.textures.len() {
+        if wad::same_name(&data.textures[t].name, &sky_name(&demo)) {
+            sky = t;
+            break;
+        }
+        t += 1;
+    }
+    let mut d = match game::start(&bytes, &wad, demo) {
+        Some(d) => d,
+        None => return fail("cannot start the game\n"),
+    };
+    let mut view = render::view::new(&data, d.game.skyflatnum, sky);
+    let mut face = hud::new_face(d.game.player.weaponowned);
+    let mut bar = hud::new_bar(&bytes, &wad, if d.game.netgame() { 0 } else { -1 });
+    let mut messages = hud::new_messages();
+    let mut st_starts = 0u32;
+    let mut players: usize = 0;
+    let mut k = 0;
+    while k < 4 {
+        if header[9 + k] != 0 {
+            players = players.wrapping_add(1);
+        }
+        k += 1;
+    }
+    // Whether the frame due before the next tic was written (game::Demo's own flag, which it keeps private).
+    let mut drawn = false;
+    let mut ended = false;
+    loop {
+        if !(d.gametic >= 2 && !drawn) && !ended {
+            // A tic is due: one ticcmd per player in game, or the marker at end of input.
+            let mut k = 0;
+            while k < players {
+                let mut cmd = [0u8; 4];
+                if read_exact(&mut cmd) && cmd[0] != 128 {
+                    for &b in &cmd {
+                        d.game.demo.push(b);
+                    }
+                } else {
+                    d.game.demo.push(128);
+                    ended = true;
+                    break;
+                }
+                k += 1;
+            }
+        }
+        match d.step() {
+            Step::Frame(_, _) => {
+                drawn = true;
+                let g = &d.game;
+                if g.player.mo >= g.world.mobjs.len() {
+                    return fail("no player\n");
+                }
+                let p = g.world.mobjs[g.player.mo];
+                if p.subsector >= g.level.subsectors.len() {
+                    return fail("bad subsector\n");
+                }
+                view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.player.extralight, g.player.fixedcolormap);
+                let ps = [
+                    (g.player.psprites[0].state, g.player.psprites[0].sx, g.player.psprites[0].sy),
+                    (g.player.psprites[1].state, g.player.psprites[1].sx, g.player.psprites[1].sy),
+                ];
+                let sec = g.level.subsectors[p.subsector].sector;
+                let light = if sec >= 0 && (sec as usize) < g.level.sectors.len() {
+                    g.level.sectors[sec as usize].lightlevel as i32
+                } else {
+                    0
+                };
+                view.animtime = g.leveltime.wrapping_sub(1);
+                view.render(&bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
+                let s = shown(g);
+                bar.draw(&mut view.screen, &bytes, &wad, &s, &face, false);
+                messages.draw(&mut view.screen, &bytes, &wad);
+                let pal = frame::palette_index(g.player.damagecount, g.player.bonuscount, g.player.powers[1], g.player.powers[3]);
+                if std::io::write_all(1, &frame::palette(playpal, pal)).is_err() {
+                    return 0;
+                }
+                if std::io::write_all(1, &view.screen).is_err() {
+                    return 0;
+                }
+            }
+            Step::Tic(_) => {
+                drawn = false;
+                let s = shown(&d.game);
+                if d.game.st_starts != st_starts {
+                    st_starts = d.game.st_starts;
+                    bar.st_start();
+                    face.st_start(d.game.player.weaponowned);
+                    messages.hu_start();
+                }
+                face.update(&s, d.game.st_randomnumber);
+                face.end_tic(d.game.player.health);
+                let code = d.game.player.message;
+                let text = if code != 0 { hud::message_text(&bytes, &wad, code) } else { None };
+                d.game.player.message = 0;
+                messages.tick(text);
+            }
+            Step::Ended(_) => return 0,
+        }
+    }
+}
+
+/// G_InitNew's sky for gamemode retail: SKY1 to SKY4 by the demo's episode (header byte 2), set once per game
+/// (vanilla's "sky never changes" behaviour).
+fn sky_name(demo: &Vec<u8>) -> [u8; 4] {
+    let e = if demo.len() > 2 && demo[2] >= 1 && demo[2] <= 4 { demo[2] } else { 1 };
+    [b'S', b'K', b'Y', b'0' + e]
+}

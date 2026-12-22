@@ -1,0 +1,34 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# RL-T050 (M2): `rattlive WAD` plays a game whose demo arrives on standard input as it is made: the 13-byte header,
+# then one 4-byte ticcmd per tic, the marker 0x80 or end of input to stop. After each tic from the second on it writes
+# the frame D_Display would show: 768 bytes of palette, then 320x200 palette indices. The trusted shim
+# (tools/live/shim.c) owns the window, the keyboard and the clock, and saves the same bytes as a .lmp that Chocolate
+# Doom replays. The game logic is the proved crates'; only this loop and the shim are outside the verdict.
+rattle_binary(
+    name = "rattlive",
+    deps = [
+        "//crates/frame",
+        "//crates/game",
+        "//crates/hud",
+        "//crates/play",
+        "//crates/render",
+        "//crates/wad",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_binary(
+    name = "rattlive.unproved",
+    proved = False,
+    o3 = True,
+    deps = [
+        "//crates/frame",
+        "//crates/game",
+        "//crates/hud",
+        "//crates/play",
+        "//crates/render",
+        "//crates/wad",
+        "@rattle//library/std",
+    ],
+)

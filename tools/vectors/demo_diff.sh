@@ -1,10 +1,10 @@
 #!/bin/bash
 # RL-T043: build tools/vectors/playmain.rt (unproved driver) over crates/play, run a whole demo lump of freedoom1.wad,
 # and compare each tic with the full-demo oracle of tools/oracle/full_demo.sh (ORACLE/trace.jsonl, .tics.jsonl).
-# Prints the first divergence per field and the first unsupported action. Usage: tools/vectors/demo_diff.sh WORKDIR DEMOn ORACLE [TICS]
+# Prints the first divergence per field and the first unsupported action. Usage: tools/vectors/demo_diff.sh WORKDIR DEMOn|FILE.lmp ORACLE [TICS]
 set -euo pipefail
 . "$(dirname "$0")/../env.sh"; here=$rl/tools/vectors
-W=$1; D=$2; O=$(cd "$3" && pwd); N=${4:-$(grep -c '"k":"tic"' "$O/trace.jsonl")}; mkdir -p $W; cd $W
+W=$1; D=$2; [ -f "$D" ] && D=$(cd "$(dirname "$D")" && pwd)/$(basename "$D"); O=$(cd "$3" && pwd); N=${4:-$(grep -c '"k":"tic"' "$O/trace.jsonl")}; mkdir -p $W; cd $W
 R=$RATTLE_ROOT/rattle; B=$R/bazel-bin/library; args=(); earlier=""
 for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlier"); earlier="$earlier,$c"; done
 "$R/build/rattle" build --crate-name playmain --output playmain --unproved --library-crates core,os,access,heap,global,alloc,std "${args[@]}" \
@@ -21,6 +21,8 @@ w=open(sys.argv[1],"rb").read(); n=int(sys.argv[2]); cnt,off=struct.unpack("<II"
 for i in range(cnt):
     p,sz,name=struct.unpack("<II8s",w[off+16*i:off+16*i+16])
     if name.rstrip(b"\0").decode()==sys.argv[3]: demo=w[p:p+sz]
+import os
+if os.path.isfile(sys.argv[3]): demo=open(sys.argv[3],"rb").read()
 mw=[int(x) for x in sys.argv[4].split(",")] if len(sys.argv)>4 and sys.argv[4] else [1,0]
 sys.stdout.buffer.write(struct.pack("<I",len(w))+w+struct.pack("<I",len(demo))+demo+struct.pack("<I",n)+struct.pack("<II",mw[0],mw[1]))' "$wadfile" "$N" "$D" "${MOBJS:-}" > input.bin
 status=0; ./playmain < input.bin > play.got 2> play.err || status=$?
