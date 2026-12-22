@@ -5,6 +5,7 @@
 // the first tic where the port is incomplete instead of a silent divergence.
 #![targets("x86_64-linux")]
 
+pub mod inter;
 pub mod spec;
 
 use fixed::{fixed_div, fixed_mul};
@@ -56,7 +57,7 @@ const MF_NOGRAVITY: i32 = 512;
 const MF_NOCLIP: i32 = 4096;
 const MF_FLOAT: i32 = 16384;
 const MF_MISSILE: i32 = 65536;
-const MF_SHADOW: i32 = 262144;
+pub(crate) const MF_SHADOW: i32 = 262144;
 const MF_INFLOAT: i32 = 2097152;
 const MF_SKULLFLY: i32 = 16777216;
 const ML_TWOSIDED: i16 = 4;
@@ -131,6 +132,8 @@ pub struct Player {
     pub itemcount: i32,
     pub killcount: i32,
     pub secretcount: i32,
+    /// Whether the player has been to the episode's secret level (G_DoCompleted, G_WorldDone).
+    pub didsecret: bool,
     /// The mobj that last damaged the player, or -1.
     pub attacker: i32,
     /// The last pickup message: 0 none, else MSG_* (see `touch_special`); drawn by the HUD.
@@ -183,7 +186,11 @@ pub struct Game {
     pub tm: Tm,
     pub spechit: Vec<usize>,
     /// Whether the level's first frame (and its melt wipe) has been drawn.
-    pub wiped: bool,
+    /// gamestate (inter::GS_LEVEL, GS_INTERMISSION) and D_Display's wipegamestate (-1 forces a wipe).
+    pub gamestate: i32,
+    pub wipegamestate: i32,
+    /// The intermission's state (crates/play/src/inter.rt).
+    pub inter: inter::Inter,
     /// Per sector: validcount, soundtraversed and soundtarget (a mobj index or -1) of P_RecursiveSound.
     pub sector_validcount: Vec<i32>,
     pub soundtraversed: Vec<i32>,
@@ -1104,7 +1111,8 @@ impl Game {
             while x <= xh {
                 let w = self.level.bmapwidth;
                 if x >= 0 && y >= 0 && x < w && y < self.level.bmapheight && w <= 32767 {
-                    let k = (y as usize) * (w as usize) + (x as usize);
+                    // y·w + x < 2^31·2^15: cannot wrap (F-29: wrapping_* where overflow cannot happen).
+                    let k = (y as usize).wrapping_mul(w as usize).wrapping_add(x as usize);
                     let mut cur = if k < self.world.blocklinks.len() { self.world.blocklinks[k] } else { -1 };
                     while cur >= 0 {
                         let ti = cur as usize;
@@ -4635,11 +4643,12 @@ impl Game {
             }
             None => {}
         }
-        if !self.wiped {
+        // D_Display: a gamestate change wipes the screen; wipe_initMelt draws 320 M_Random values.
+        if self.gamestate != self.wipegamestate {
             for _ in 0..320 {
                 self.world.rng.m_random();
             }
-            self.wiped = true;
+            self.wipegamestate = self.gamestate;
         }
     }
 
@@ -4671,9 +4680,29 @@ impl Game {
             }
             k += 1;
         }
-        if self.gameaction == 2 && !self.load_level(bytes, wad) {
-            self.demo_ended = true;
-            return;
+        // G_Ticker's game actions, which may follow one another (a level load clears the action).
+        for _ in 0..4 {
+            let a = self.gameaction;
+            if a == inter::GA_LOADLEVEL {
+                if !self.load_level(bytes, wad) {
+                    self.demo_ended = true;
+                    return;
+                }
+            } else if a == inter::GA_COMPLETED {
+                self.do_completed();
+                if self.demo_ended {
+                    return;
+                }
+            } else if a == inter::GA_WORLDDONE {
+                if !self.do_world_done(bytes, wad) {
+                    self.demo_ended = true;
+                    return;
+                }
+            } else if a == inter::GA_VICTORY {
+                // F_StartFinale is not ported: the game stops at the end of the episode.
+                self.demo_ended = true;
+                return;
+            }
         }
         let mut k = 0;
         while k < 4 {
@@ -4686,6 +4715,10 @@ impl Game {
                 }
             }
             k += 1;
+        }
+        if self.gamestate == inter::GS_INTERMISSION {
+            self.inter_ticker();
+            return;
         }
         let mut k = 0;
         while k < 4 {
@@ -4775,7 +4808,9 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         unsupported: None,
         tm: Tm { thing: 0, flags: 0, x: 0, y: 0, bbox: [0; 4], floorz: 0, ceilingz: 0, dropoffz: 0, ceilingline: -1, floatok: false, opentop: 0, openbottom: 0, openrange: 0, lowfloor: 0 },
         spechit: Vec::new(),
-        wiped: false,
+        gamestate: 0,
+        wipegamestate: -1,
+        inter: inter::no_inter(),
         sector_validcount: Vec::new(),
         soundtraversed: Vec::new(),
         soundtarget: Vec::new(),
@@ -4876,7 +4911,11 @@ impl Game {
         self.leveltime = 0;
         self.junk_tag = 0;
         self.gameaction = 0;
-        self.wiped = false;
+        // G_DoLoadLevel: a reload from GS_LEVEL forces a wipe; coming from the intermission the gamestate change does.
+        if self.wipegamestate == inter::GS_LEVEL {
+            self.wipegamestate = -1;
+        }
+        self.gamestate = inter::GS_LEVEL;
         let mut k = 0;
         while k < 4 {
             if self.world.playeringame[k] && self.world.player_mo[k] >= 0 {
@@ -4952,6 +4991,7 @@ fn new_player(mo: usize) -> Player {
         itemcount: 0,
         killcount: 0,
         secretcount: 0,
+        didsecret: false,
         message: 0,
         attacker: -1,
     }

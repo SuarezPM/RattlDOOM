@@ -252,7 +252,7 @@ fn main() -> u8 {
         text(&mut out, b"\",\"player_fnv\":\"");
         hex(&mut out, ph);
         text(&mut out, b"\"");
-        field(&mut out, b"gamestate", 0);
+        field(&mut out, b"gamestate", g.gamestate as i64);
         field(&mut out, b"gamemap", g.gamemap as i64);
         text(&mut out, b",\"leveltime\":");
         number(&mut out, g.leveltime as i64);

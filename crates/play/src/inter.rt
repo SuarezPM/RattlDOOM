@@ -1,0 +1,523 @@
+// Level completion and the intermission's ticker: g_game.c G_DoCompleted, G_PlayerFinishLevel, G_WorldDone,
+// G_DoWorldDone, and wi_stuff.c's single-player state machine (WI_Start, WI_Ticker and what they call), Chocolate
+// Doom 3.1.1, GPL-2.0-or-later, for gamemode retail (Freedoom: Phase 1). The animated backgrounds matter to the
+// game state even though they only draw: their timers draw M_Random. Drawing is in crates/hud.
+use crate::{Game, MF_SHADOW};
+
+/// gameaction values (g_game.c gameaction_t, the ones this port runs).
+pub const GA_COMPLETED: i32 = 1;
+pub const GA_LOADLEVEL: i32 = 2;
+pub const GA_WORLDDONE: i32 = 3;
+pub const GA_VICTORY: i32 = 4;
+
+/// gamestate_t: GS_LEVEL, GS_INTERMISSION.
+pub const GS_LEVEL: i32 = 0;
+pub const GS_INTERMISSION: i32 = 1;
+
+/// wi_stuff.c stateenum_t.
+pub const STAT_COUNT: i32 = 0;
+pub const SHOW_NEXT_LOC: i32 = 1;
+pub const NO_STATE: i32 = 2;
+
+const ANIM_ALWAYS: i32 = 0;
+const ANIM_RANDOM: i32 = 1;
+const ANIM_LEVEL: i32 = 2;
+const TICRATE: i32 = 35;
+const SHOWNEXTLOCDELAY: i32 = 4;
+const BT_ATTACK: u8 = 1;
+const BT_USE: u8 = 2;
+/// sounds.h: sfx_pistol, sfx_sgcock, sfx_barexp. S_StartSound(NULL, …) draws one M_Random for the pitch.
+const SFX_PISTOL: i32 = 1;
+const SFX_SGCOCK: i32 = 3;
+const SFX_BAREXP: i32 = 82;
+
+/// anim_t without its patches: kind, period, frame count, location, data1 (the level an ANIM_LEVEL waits for),
+/// data2, and the timers.
+#[derive(Clone, Copy, Drop)]
+pub struct Anim {
+    pub kind: i32,
+    pub period: i32,
+    pub nanims: i32,
+    pub x: i32,
+    pub y: i32,
+    pub data1: i32,
+    pub data2: i32,
+    pub nexttic: i32,
+    pub ctr: i32,
+}
+
+/// wbstartstruct_t (the console player's row) and wi_stuff.c's statics for one intermission.
+#[derive(Clone, Copy, Drop)]
+pub struct Inter {
+    pub epsd: i32,
+    pub didsecret: bool,
+    pub last: i32,
+    pub next: i32,
+    pub maxkills: i32,
+    pub maxitems: i32,
+    pub maxsecret: i32,
+    pub partime: i32,
+    pub skills: i32,
+    pub sitems: i32,
+    pub ssecret: i32,
+    pub stime: i32,
+    pub state: i32,
+    pub acceleratestage: i32,
+    pub bcnt: i32,
+    pub cnt: i32,
+    pub sp_state: i32,
+    pub cnt_kills: i32,
+    pub cnt_items: i32,
+    pub cnt_secret: i32,
+    pub cnt_time: i32,
+    pub cnt_par: i32,
+    pub cnt_pause: i32,
+    pub snl_pointeron: bool,
+    pub anims: [Anim; 10],
+    pub nanims: usize,
+}
+
+#[total]
+fn anim(kind: i32, period: i32, nanims: i32, x: i32, y: i32, data1: i32) -> Anim {
+    Anim { kind, period, nanims, x, y, data1, data2: 0, nexttic: 0, ctr: 0 }
+}
+
+/// epsd0animinfo, epsd1animinfo, epsd2animinfo (TICRATE/3 = 11, TICRATE/4 = 8), padded to ten.
+#[total]
+fn anims_of(epsd: i32) -> ([Anim; 10], usize) {
+    let none = anim(ANIM_ALWAYS, 1, 0, 0, 0, 0);
+    if epsd == 0 {
+        ([
+            anim(ANIM_ALWAYS, 11, 3, 224, 104, 0),
+            anim(ANIM_ALWAYS, 11, 3, 184, 160, 0),
+            anim(ANIM_ALWAYS, 11, 3, 112, 136, 0),
+            anim(ANIM_ALWAYS, 11, 3, 72, 112, 0),
+            anim(ANIM_ALWAYS, 11, 3, 88, 96, 0),
+            anim(ANIM_ALWAYS, 11, 3, 64, 48, 0),
+            anim(ANIM_ALWAYS, 11, 3, 192, 40, 0),
+            anim(ANIM_ALWAYS, 11, 3, 136, 16, 0),
+            anim(ANIM_ALWAYS, 11, 3, 80, 16, 0),
+            anim(ANIM_ALWAYS, 11, 3, 64, 24, 0),
+        ], 10)
+    } else if epsd == 1 {
+        ([
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 1),
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 2),
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 3),
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 4),
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 5),
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 6),
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 7),
+            anim(ANIM_LEVEL, 11, 3, 192, 144, 8),
+            anim(ANIM_LEVEL, 11, 1, 128, 136, 8),
+            none,
+        ], 9)
+    } else if epsd == 2 {
+        ([
+            anim(ANIM_ALWAYS, 11, 3, 104, 168, 0),
+            anim(ANIM_ALWAYS, 11, 3, 40, 136, 0),
+            anim(ANIM_ALWAYS, 11, 3, 160, 96, 0),
+            anim(ANIM_ALWAYS, 11, 3, 104, 80, 0),
+            anim(ANIM_ALWAYS, 11, 3, 120, 32, 0),
+            anim(ANIM_ALWAYS, 8, 3, 40, 0, 0),
+            none,
+            none,
+            none,
+            none,
+        ], 6)
+    } else {
+        ([none; 10], 0)
+    }
+}
+
+/// An intermission that has not started.
+#[total]
+pub fn no_inter() -> Inter {
+    let (anims, nanims) = anims_of(0);
+    Inter {
+        epsd: 0,
+        didsecret: false,
+        last: 0,
+        next: 0,
+        maxkills: 1,
+        maxitems: 1,
+        maxsecret: 1,
+        partime: 0,
+        skills: 0,
+        sitems: 0,
+        ssecret: 0,
+        stime: 0,
+        state: STAT_COUNT,
+        acceleratestage: 0,
+        bcnt: 0,
+        cnt: 0,
+        sp_state: 1,
+        cnt_kills: -1,
+        cnt_items: -1,
+        cnt_secret: -1,
+        cnt_time: -1,
+        cnt_par: -1,
+        cnt_pause: TICRATE,
+        snl_pointeron: false,
+        anims,
+        nanims,
+    }
+}
+
+/// g_game.c pars (episodes 1–3 of Doom 1) and cpars (Doom II, which episode 4 overflows into).
+static PARS: [[i32; 10]; 4] = [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 30, 75, 120, 90, 165, 180, 180, 30, 165],
+    [0, 90, 90, 90, 120, 90, 360, 240, 30, 170],
+    [0, 90, 45, 90, 150, 90, 90, 165, 30, 135],
+];
+static CPARS: [i32; 32] = [
+    30, 90, 120, 120, 90, 150, 120, 120, 270, 90, 210, 150, 150, 150, 210, 150, 420, 150, 210, 150, 240, 150, 180,
+    150, 150, 300, 330, 420, 300, 180, 120, 30,
+];
+
+/// (a * 100) / b as C computes it for the percentages (b is at least 1 after WI_initVariables).
+#[total]
+fn percent(a: i32, b: i32) -> i32 {
+    if b == 0 { 0 } else { a.wrapping_mul(100).wrapping_div(b) }
+}
+
+impl Game {
+    /// G_PlayerFinishLevel: take away powers and keys, cancel invisibility, gun flashes, goggles and palette.
+    #[never_panics]
+    fn player_finish_level(&mut self) {
+        self.player.powers = [0; 6];
+        self.player.cards = [false; 6];
+        let mo = self.player.mo;
+        match self.mobj(mo) {
+            Some(mut m) => {
+                m.flags = m.flags & !MF_SHADOW;
+                self.put_mobj(mo, m);
+            }
+            None => {}
+        }
+        self.player.extralight = 0;
+        self.player.fixedcolormap = 0;
+        self.player.damagecount = 0;
+        self.player.bonuscount = 0;
+    }
+
+    /// G_DoCompleted for gamemode retail, then WI_Start's single-player half (WI_initVariables, WI_initStats).
+    /// E?M8 ends the episode (ga_victory); a netgame's intermission is not ported and ends the game.
+    #[never_panics]
+    pub fn do_completed(&mut self) {
+        self.gameaction = 0;
+        let mut k = 0;
+        while k < 4 {
+            if self.world.playeringame[k] {
+                self.select(k);
+                self.player_finish_level();
+            }
+            k += 1;
+        }
+        self.select(self.consoleplayer);
+        if self.gamemap == 8 {
+            self.gameaction = GA_VICTORY;
+            return;
+        }
+        if self.gamemap == 9 {
+            let mut k = 0;
+            while k < 4 {
+                self.select(k);
+                self.player.didsecret = true;
+                k += 1;
+            }
+            self.select(self.consoleplayer);
+        }
+        if self.netgame() {
+            self.demo_ended = true;
+            return;
+        }
+        let me = self.player_of(self.consoleplayer);
+        let mut w = self.inter;
+        w.didsecret = me.didsecret;
+        w.epsd = self.gameepisode.wrapping_sub(1);
+        w.last = self.gamemap.wrapping_sub(1);
+        if self.secretexit {
+            w.next = 8;
+        } else if self.gamemap == 9 {
+            if self.gameepisode == 1 {
+                w.next = 3;
+            } else if self.gameepisode == 2 {
+                w.next = 5;
+            } else if self.gameepisode == 3 {
+                w.next = 6;
+            } else if self.gameepisode == 4 {
+                w.next = 2;
+            }
+        } else {
+            w.next = self.gamemap;
+        }
+        w.maxkills = self.world.totalkills;
+        w.maxitems = self.world.totalitems;
+        w.maxsecret = self.world.totalsecret;
+        let map = if self.gamemap >= 0 && self.gamemap < 10 { self.gamemap as usize } else { 0 };
+        let ep = if self.gameepisode >= 0 && self.gameepisode < 4 { self.gameepisode as usize } else { 4 };
+        w.partime = TICRATE.wrapping_mul(if ep < 4 { PARS[ep][map] } else { CPARS[map] });
+        w.skills = me.killcount;
+        w.sitems = me.itemcount;
+        w.ssecret = me.secretcount;
+        w.stime = self.leveltime;
+        self.gamestate = GS_INTERMISSION;
+        // WI_initVariables (gameversion exe_ultimate keeps episode 4 as epsd 3).
+        w.acceleratestage = 0;
+        w.cnt = 0;
+        w.bcnt = 0;
+        if w.maxkills == 0 {
+            w.maxkills = 1;
+        }
+        if w.maxitems == 0 {
+            w.maxitems = 1;
+        }
+        if w.maxsecret == 0 {
+            w.maxsecret = 1;
+        }
+        let (anims, nanims) = anims_of(w.epsd);
+        w.anims = anims;
+        w.nanims = nanims;
+        self.inter = w;
+        // WI_initStats.
+        self.inter.state = STAT_COUNT;
+        self.inter.acceleratestage = 0;
+        self.inter.sp_state = 1;
+        self.inter.cnt_kills = -1;
+        self.inter.cnt_items = -1;
+        self.inter.cnt_secret = -1;
+        self.inter.cnt_time = -1;
+        self.inter.cnt_par = -1;
+        self.inter.cnt_pause = TICRATE;
+        self.init_animated_back();
+    }
+
+    /// WI_initAnimatedBack.
+    #[never_panics]
+    fn init_animated_back(&mut self) {
+        if self.inter.epsd > 2 {
+            return;
+        }
+        let mut i = 0;
+        while i < self.inter.nanims && i < 10 {
+            let mut a = self.inter.anims[i];
+            a.ctr = -1;
+            if a.kind == ANIM_ALWAYS {
+                let r = self.world.rng.m_random() as i32;
+                a.nexttic = self.inter.bcnt.wrapping_add(1).wrapping_add(if a.period > 0 { r % a.period } else { 0 });
+            } else if a.kind == ANIM_RANDOM {
+                let r = self.world.rng.m_random() as i32;
+                a.nexttic = self.inter.bcnt.wrapping_add(1).wrapping_add(a.data2).wrapping_add(if a.data1 > 0 { r % a.data1 } else { 0 });
+            } else if a.kind == ANIM_LEVEL {
+                a.nexttic = self.inter.bcnt.wrapping_add(1);
+            }
+            self.inter.anims[i] = a;
+            i += 1;
+        }
+    }
+
+    /// WI_updateAnimatedBack.
+    #[never_panics]
+    fn update_animated_back(&mut self) {
+        if self.inter.epsd > 2 {
+            return;
+        }
+        let bcnt = self.inter.bcnt;
+        let mut i = 0;
+        while i < self.inter.nanims && i < 10 {
+            let mut a = self.inter.anims[i];
+            if bcnt == a.nexttic {
+                if a.kind == ANIM_ALWAYS {
+                    a.ctr = a.ctr.wrapping_add(1);
+                    if a.ctr >= a.nanims {
+                        a.ctr = 0;
+                    }
+                    a.nexttic = bcnt.wrapping_add(a.period);
+                } else if a.kind == ANIM_RANDOM {
+                    a.ctr = a.ctr.wrapping_add(1);
+                    if a.ctr == a.nanims {
+                        a.ctr = -1;
+                        let r = self.world.rng.m_random() as i32;
+                        a.nexttic = bcnt.wrapping_add(a.data2).wrapping_add(if a.data1 > 0 { r % a.data1 } else { 0 });
+                    } else {
+                        a.nexttic = bcnt.wrapping_add(a.period);
+                    }
+                } else if a.kind == ANIM_LEVEL {
+                    if !(self.inter.state == STAT_COUNT && i == 7) && self.inter.next == a.data1 {
+                        a.ctr = a.ctr.wrapping_add(1);
+                        if a.ctr == a.nanims {
+                            a.ctr = a.ctr.wrapping_sub(1);
+                        }
+                        a.nexttic = bcnt.wrapping_add(a.period);
+                    }
+                }
+            }
+            self.inter.anims[i] = a;
+            i += 1;
+        }
+    }
+
+    /// WI_checkForAccelerate: a fresh press of fire or use by any player speeds the screen on.
+    #[never_panics]
+    fn check_for_accelerate(&mut self) {
+        let mut k = 0;
+        while k < 4 {
+            if self.world.playeringame[k] {
+                self.select(k);
+                if self.player.cmd.buttons & BT_ATTACK != 0 {
+                    if !self.player.attackdown {
+                        self.inter.acceleratestage = 1;
+                    }
+                    self.player.attackdown = true;
+                } else {
+                    self.player.attackdown = false;
+                }
+                if self.player.cmd.buttons & BT_USE != 0 {
+                    if !self.player.usedown {
+                        self.inter.acceleratestage = 1;
+                    }
+                    self.player.usedown = true;
+                } else {
+                    self.player.usedown = false;
+                }
+            }
+            k += 1;
+        }
+        self.select(self.consoleplayer);
+    }
+
+    /// WI_Ticker for a single-player game.
+    #[never_panics]
+    pub fn inter_ticker(&mut self) {
+        self.inter.bcnt = self.inter.bcnt.wrapping_add(1);
+        self.check_for_accelerate();
+        if self.inter.state == STAT_COUNT {
+            self.update_stats();
+        } else if self.inter.state == SHOW_NEXT_LOC {
+            self.update_animated_back();
+            self.inter.cnt = self.inter.cnt.wrapping_sub(1);
+            if self.inter.cnt == 0 || self.inter.acceleratestage != 0 {
+                self.init_no_state();
+            } else {
+                self.inter.snl_pointeron = (self.inter.cnt & 31) < 20;
+            }
+        } else if self.inter.state == NO_STATE {
+            self.update_animated_back();
+            self.inter.cnt = self.inter.cnt.wrapping_sub(1);
+            if self.inter.cnt == 0 {
+                // G_WorldDone.
+                self.gameaction = GA_WORLDDONE;
+                if self.secretexit {
+                    self.select(self.consoleplayer);
+                    self.player.didsecret = true;
+                }
+            }
+        }
+    }
+
+    /// WI_initNoState.
+    #[total]
+    fn init_no_state(&mut self) {
+        self.inter.state = NO_STATE;
+        self.inter.acceleratestage = 0;
+        self.inter.cnt = 10;
+    }
+
+    /// WI_updateStats. Its sounds matter: S_StartSound draws M_Random for the pitch even with sound off.
+    #[never_panics]
+    fn update_stats(&mut self) {
+        self.update_animated_back();
+        let w = self.inter;
+        let kills = percent(w.skills, w.maxkills);
+        let items = percent(w.sitems, w.maxitems);
+        let secret = percent(w.ssecret, w.maxsecret);
+        let time = w.stime / TICRATE;
+        let par = w.partime / TICRATE;
+        if w.acceleratestage != 0 && w.sp_state != 10 {
+            self.inter.acceleratestage = 0;
+            self.inter.cnt_kills = kills;
+            self.inter.cnt_items = items;
+            self.inter.cnt_secret = secret;
+            self.inter.cnt_time = time;
+            self.inter.cnt_par = par;
+            self.start_sound(None, false, SFX_BAREXP);
+            self.inter.sp_state = 10;
+        }
+        let tick_sound = self.inter.bcnt & 3 == 0;
+        let s = self.inter.sp_state;
+        if s == 2 {
+            self.inter.cnt_kills = self.inter.cnt_kills.wrapping_add(2);
+            if tick_sound {
+                self.start_sound(None, false, SFX_PISTOL);
+            }
+            if self.inter.cnt_kills >= kills {
+                self.inter.cnt_kills = kills;
+                self.start_sound(None, false, SFX_BAREXP);
+                self.inter.sp_state = s.wrapping_add(1);
+            }
+        } else if s == 4 {
+            self.inter.cnt_items = self.inter.cnt_items.wrapping_add(2);
+            if tick_sound {
+                self.start_sound(None, false, SFX_PISTOL);
+            }
+            if self.inter.cnt_items >= items {
+                self.inter.cnt_items = items;
+                self.start_sound(None, false, SFX_BAREXP);
+                self.inter.sp_state = s.wrapping_add(1);
+            }
+        } else if s == 6 {
+            self.inter.cnt_secret = self.inter.cnt_secret.wrapping_add(2);
+            if tick_sound {
+                self.start_sound(None, false, SFX_PISTOL);
+            }
+            if self.inter.cnt_secret >= secret {
+                self.inter.cnt_secret = secret;
+                self.start_sound(None, false, SFX_BAREXP);
+                self.inter.sp_state = s.wrapping_add(1);
+            }
+        } else if s == 8 {
+            if tick_sound {
+                self.start_sound(None, false, SFX_PISTOL);
+            }
+            self.inter.cnt_time = self.inter.cnt_time.wrapping_add(3);
+            if self.inter.cnt_time >= time {
+                self.inter.cnt_time = time;
+            }
+            self.inter.cnt_par = self.inter.cnt_par.wrapping_add(3);
+            if self.inter.cnt_par >= par {
+                self.inter.cnt_par = par;
+                if self.inter.cnt_time >= time {
+                    self.start_sound(None, false, SFX_BAREXP);
+                    self.inter.sp_state = s.wrapping_add(1);
+                }
+            }
+        } else if s == 10 {
+            if self.inter.acceleratestage != 0 {
+                self.start_sound(None, false, SFX_SGCOCK);
+                // WI_initShowNextLoc.
+                self.inter.state = SHOW_NEXT_LOC;
+                self.inter.acceleratestage = 0;
+                self.inter.cnt = SHOWNEXTLOCDELAY * TICRATE;
+                self.init_animated_back();
+            }
+        } else if s & 1 != 0 {
+            self.inter.cnt_pause = self.inter.cnt_pause.wrapping_sub(1);
+            if self.inter.cnt_pause == 0 {
+                self.inter.sp_state = s.wrapping_add(1);
+                self.inter.cnt_pause = TICRATE;
+            }
+        }
+    }
+
+    /// G_DoWorldDone: the next map (wminfo.next + 1), loaded as G_DoLoadLevel does.
+    #[never_panics]
+    pub fn do_world_done(&mut self, bytes: &[u8], wad: &wad::Wad) -> bool {
+        self.gamestate = GS_LEVEL;
+        self.gamemap = self.inter.next.wrapping_add(1);
+        let ok = self.load_level(bytes, wad);
+        self.gameaction = 0;
+        ok
+    }
+}

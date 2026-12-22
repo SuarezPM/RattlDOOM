@@ -58,6 +58,12 @@ fn main() -> u8 {
         Some(w) => w,
         None => return fail("usage: rattlive WAD < DEMO-STREAM\n"),
     };
+    // `--pos`: after each frame, also the console player's x, y, angle, health, then gamestate and gamemap, six
+    // little-endian 32-bit words, for test drivers that steer (tools/live/route.py). The shim does not ask for them.
+    let pos = match args.next() {
+        Some(a) => a.as_bytes() == b"--pos",
+        None => false,
+    };
     let bytes = match std::fs::read(wadpath) {
         Ok(b) => b,
         Err(_) => return fail("cannot read the WAD\n"),
@@ -166,6 +172,19 @@ fn main() -> u8 {
                 }
                 if std::io::write_all(1, &view.screen).is_err() {
                     return 0;
+                }
+                if pos {
+                    let g = &d.game;
+                    let m = g.world.mobjs[g.player.mo];
+                    let mut t = Vec::new();
+                    for w in [m.x.to_le_bytes(), m.y.to_le_bytes(), m.angle.to_le_bytes(), g.player.health.to_le_bytes(), g.gamestate.to_le_bytes(), g.gamemap.to_le_bytes()] {
+                        for b in w {
+                            t.push(b);
+                        }
+                    }
+                    if std::io::write_all(1, &t).is_err() {
+                        return 0;
+                    }
                 }
             }
             Step::Tic(_) => {
