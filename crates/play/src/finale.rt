@@ -1,0 +1,76 @@
+// The end of an episode: f_finale.c F_StartFinale and F_Ticker for gamemode retail, Chocolate Doom 3.1.1,
+// GPL-2.0-or-later, and the sounds F_BunnyScroll starts while it draws. Drawing is in crates/hud. The texts are the
+// IWAD's own (its DEHACKED [STRINGS] E1TEXT to E4TEXT); an IWAD without them shows none.
+use crate::Game;
+
+/// gamestate_t GS_FINALE.
+pub const GS_FINALE: i32 = 2;
+
+const TEXTSPEED: i32 = 3;
+const TEXTWAIT: i32 = 250;
+
+/// finalestage (false: the text, true: the art screen), finalecount, finaletext and F_BunnyScroll's laststage.
+#[derive(Drop)]
+pub struct Finale {
+    pub art: bool,
+    pub count: i32,
+    pub text: Vec<u8>,
+    laststage: i32,
+}
+
+#[total]
+pub fn no_finale() -> Finale {
+    Finale { art: false, count: 0, text: Vec::new(), laststage: 0 }
+}
+
+impl Game {
+    /// F_StartFinale.
+    #[never_panics]
+    pub fn start_finale(&mut self, bytes: &[u8], wad: &wad::Wad) {
+        self.gameaction = 0;
+        self.gamestate = GS_FINALE;
+        let e = if self.gameepisode >= 1 && self.gameepisode <= 4 { self.gameepisode as u8 } else { 1 };
+        self.finale.text = match world::bex_string(bytes, wad, &[b'E', b'0' + e, b'T', b'E', b'X', b'T']) {
+            Some(t) => t,
+            None => Vec::new(),
+        };
+        self.finale.art = false;
+        self.finale.count = 0;
+    }
+
+    /// F_Ticker: when the text has been up long enough, the art screen, with a wipe.
+    #[never_panics]
+    pub fn finale_ticker(&mut self) {
+        self.finale.count = self.finale.count.wrapping_add(1);
+        let n = if self.finale.text.len() < 100000 { self.finale.text.len() as i32 } else { 100000 };
+        if !self.finale.art && self.finale.count > n.wrapping_mul(TEXTSPEED).wrapping_add(TEXTWAIT) {
+            self.finale.count = 0;
+            self.finale.art = true;
+            self.wipegamestate = -1;
+        }
+    }
+
+    /// F_BunnyScroll's pistol shots as "THE END" is hit: C starts them while drawing, and each draws M_Random.
+    #[total]
+    pub fn finale_sounds(&mut self) {
+        if self.gamestate != GS_FINALE || !self.finale.art || self.gameepisode != 3 || self.finale.count < 1130 {
+            return;
+        }
+        if self.finale.count < 1180 {
+            self.finale.laststage = 0;
+            return;
+        }
+        let stage = end_stage(self.finale.count);
+        if stage > self.finale.laststage {
+            self.start_sound(None, false, 1);
+            self.finale.laststage = stage;
+        }
+    }
+}
+
+/// Which of END0 to END6 shows from count 1180 on.
+#[total]
+pub fn end_stage(count: i32) -> i32 {
+    let s = count.wrapping_sub(1180) / 5;
+    if s > 6 { 6 } else { s }
+}

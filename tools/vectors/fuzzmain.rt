@@ -100,7 +100,7 @@ fn play(bytes: &[u8], wad: &wad::Wad, data: &render::RData, sky: usize, demo: Ve
                 if d.game.st_starts != st_starts {
                     st_starts = d.game.st_starts;
                     bar.st_start();
-                    face.st_start(d.game.player.weaponowned);
+                    face.st_start(d.game.st_weapons);
                     messages.hu_start();
                 }
                 face.update(&s, d.game.st_randomnumber);

@@ -5,6 +5,7 @@
 // the first tic where the port is incomplete instead of a silent divergence.
 #![targets("x86_64-linux")]
 
+pub mod finale;
 pub mod inter;
 pub mod spec;
 
@@ -168,6 +169,9 @@ pub struct Game {
     pub bodyqueslot: i32,
     /// Counts P_SpawnPlayer for the console player after the start, each of which calls ST_Start and HU_Start.
     pub st_starts: u32,
+    /// The console player's weapons at that moment (ST_initData's oldweaponsowned): one picked up in the same tic
+    /// still makes the face grin.
+    pub st_weapons: [bool; 9],
     pub leveltime: i32,
     pub onground: bool,
     /// viewx, viewy and viewangle, which R_PointToAngle2 also sets.
@@ -191,6 +195,8 @@ pub struct Game {
     pub wipegamestate: i32,
     /// The intermission's state (crates/play/src/inter.rt).
     pub inter: inter::Inter,
+    /// The end of the episode (crates/play/src/finale.rt).
+    pub finale: finale::Finale,
     /// Per sector: validcount, soundtraversed and soundtarget (a mobj index or -1) of P_RecursiveSound.
     pub sector_validcount: Vec<i32>,
     pub soundtraversed: Vec<i32>,
@@ -2409,6 +2415,7 @@ impl Game {
         self.setup_psprites();
         if pn == self.consoleplayer {
             self.st_starts = self.st_starts.wrapping_add(1);
+            self.st_weapons = self.player.weaponowned;
         }
     }
 
@@ -4712,6 +4719,7 @@ impl Game {
             }
             None => {}
         }
+        self.finale_sounds();
         // D_Display: a gamestate change wipes the screen; wipe_initMelt draws 320 M_Random values.
         if self.gamestate != self.wipegamestate {
             for _ in 0..320 {
@@ -4768,9 +4776,7 @@ impl Game {
                     return;
                 }
             } else if a == inter::GA_VICTORY {
-                // F_StartFinale is not ported: the game stops at the end of the episode.
-                self.demo_ended = true;
-                return;
+                self.start_finale(bytes, wad);
             }
         }
         let mut k = 0;
@@ -4787,6 +4793,10 @@ impl Game {
         }
         if self.gamestate == inter::GS_INTERMISSION {
             self.inter_ticker();
+            return;
+        }
+        if self.gamestate == finale::GS_FINALE {
+            self.finale_ticker();
             return;
         }
         let mut k = 0;
@@ -4861,6 +4871,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         bodyque: [-1; 32],
         bodyqueslot: 0,
         st_starts: 0,
+        st_weapons: [true, true, false, false, false, false, false, false, false],
         consoleplayer: if demo[8] < 4 { demo[8] as usize } else { 0 },
         leveltime: 0,
         onground: false,
@@ -4880,6 +4891,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         gamestate: 0,
         wipegamestate: -1,
         inter: inter::no_inter(),
+        finale: finale::no_finale(),
         sector_validcount: Vec::new(),
         soundtraversed: Vec::new(),
         soundtarget: Vec::new(),
@@ -5017,6 +5029,7 @@ impl Game {
                 self.setup_psprites();
                 if k == self.consoleplayer {
                     self.st_starts = self.st_starts.wrapping_add(1);
+                    self.st_weapons = self.player.weaponowned;
                 }
             }
             k += 1;

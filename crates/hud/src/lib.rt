@@ -3,10 +3,12 @@
 // background copy first; drawing the background and every widget each frame gives the same pixels.
 #![targets("x86_64-linux")]
 
+pub mod finale;
 pub mod inter;
 pub mod menu;
 
 use render::lump_range;
+use world::bex_string;
 use wad::{Wad, check_num_for_name};
 
 const ST_Y: i32 = 168;
@@ -316,78 +318,6 @@ pub fn message_text(bytes: &[u8], wad: &Wad, code: i32) -> Option<Vec<u8>> {
             Some(v)
         }
     }
-}
-
-/// DEH_BEXStrParseLine over the IWAD's DEHACKED lump: the value of `NAME = value` in its [STRINGS] section,
-/// spaces trimmed around both sides. As DEH_ReadLine's extended strings: `\n` is a line feed, and a backslash at the
-/// end of a line joins the next one, whose indentation is dropped.
-#[never_panics]
-fn bex_string(bytes: &[u8], wad: &Wad, name: &[u8]) -> Option<Vec<u8>> {
-    let lump = check_num_for_name(wad, b"DEHACKED")?;
-    let d = level::lump_bytes(bytes, wad, lump)?;
-    let mut in_strings = false;
-    let mut start = 0;
-    for e in 0..d.len().wrapping_add(1) {
-        if e < d.len() && world::byte_at(&d, e) != b'\n' {
-            continue;
-        }
-        let a = world::skip_spaces(&d, start, e);
-        let b = world::trim_end(&d, a, e);
-        start = e.wrapping_add(1);
-        if b <= a {
-            continue;
-        }
-        if world::byte_at(&d, a) == b'[' {
-            in_strings = b - a >= 9 && world::eq_at(&d, a, a.wrapping_add(9), b"[STRINGS]");
-        } else if in_strings && world::byte_at(&d, a) != b'#' {
-            let eq = world::find_eq(&d, a, b);
-            if eq < b {
-                let ke = world::trim_end(&d, a, eq);
-                if world::eq_at(&d, a, ke, name) {
-                    let vs = world::skip_spaces(&d, eq.wrapping_add(1), b);
-                    let mut v = Vec::new();
-                    let mut k = vs;
-                    let mut joined = false;
-                    for _ in vs..d.len() {
-                        if k >= d.len() {
-                            break;
-                        }
-                        let mut c = world::byte_at(&d, k);
-                        k = k.wrapping_add(1);
-                        if c == b'\\' {
-                            c = if k < d.len() { world::byte_at(&d, k) } else { b'\n' };
-                            k = k.wrapping_add(1);
-                            if c == b'n' {
-                                v.push(b'\n');
-                                continue;
-                            }
-                            if c == b'\n' {
-                                joined = true;
-                                continue;
-                            }
-                        }
-                        if joined && (c == b' ' || c == b'\t' || c == b'\r') {
-                            continue;
-                        }
-                        joined = false;
-                        if c == b'\n' {
-                            break;
-                        }
-                        v.push(c);
-                    }
-                    for _ in 0..v.len() {
-                        let n = v.len();
-                        if n == 0 || (v[n - 1] != b' ' && v[n - 1] != b'\r' && v[n - 1] != b'\t') {
-                            break;
-                        }
-                        v.pop();
-                    }
-                    return Some(v);
-                }
-            }
-        }
-    }
-    None
 }
 
 /// V_DrawPatch of the patch lump named `name` at (x, y), offsets applied, into a 320×200 screen.

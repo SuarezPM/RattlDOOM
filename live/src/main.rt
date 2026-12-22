@@ -242,6 +242,8 @@ fn main() -> u8 {
                 let g = &d.game;
                 if g.gamestate == play::inter::GS_INTERMISSION {
                     hud::inter::draw(&mut view.screen, &bytes, &wad, &g.inter);
+                } else if g.gamestate == play::finale::GS_FINALE {
+                    hud::finale::draw(&mut view.screen, &bytes, &wad, g.gameepisode, &g.finale);
                 } else {
                     if g.player.mo >= g.world.mobjs.len() {
                         return fail("no player\n");
@@ -291,15 +293,15 @@ fn main() -> u8 {
             }
             Step::Tic(_) => {
                 drawn = false;
-                if d.game.gamestate == play::inter::GS_INTERMISSION {
-                    // G_Ticker runs WI_Ticker alone: no ST_Ticker, no HU_Ticker.
+                if d.game.gamestate != play::inter::GS_LEVEL {
+                    // G_Ticker runs WI_Ticker or F_Ticker alone: no ST_Ticker, no HU_Ticker.
                     continue;
                 }
                 let s = shown(&d.game);
                 if d.game.st_starts != st_starts {
                     st_starts = d.game.st_starts;
                     bar.st_start();
-                    face.st_start(d.game.player.weaponowned);
+                    face.st_start(d.game.st_weapons);
                     messages.hu_start();
                 }
                 face.update(&s, d.game.st_randomnumber);

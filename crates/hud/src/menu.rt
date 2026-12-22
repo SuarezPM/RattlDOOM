@@ -3,8 +3,9 @@
 // do nothing when chosen (not ported). The menu never touches the game: no sound, so no M_Random (C's menu sounds
 // draw it), and a session's demo holds tics only.
 use wad::Wad;
+use world::bex_string;
 
-use crate::{bex_string, draw_patch, patch_box, patch_width};
+use crate::{draw_patch, patch_box, patch_width};
 
 /// Keys, as doomkeys.h numbers them.
 pub const KEY_UP: u8 = 173;
@@ -306,7 +307,7 @@ impl Menu {
 
 /// The STCFN lump of a character in M_WriteText, or None for the 4-pixel gap.
 #[total]
-fn glyph(c: u8) -> Option<[u8; 8]> {
+pub fn glyph(c: u8) -> Option<[u8; 8]> {
     let u = if c >= b'a' && c <= b'z' { c - 32 } else { c };
     if u < b'!' || u > b'_' {
         return None;

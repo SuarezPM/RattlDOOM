@@ -1,0 +1,103 @@
+// The end of an episode, drawn: f_finale.c F_TextWrite, F_ArtScreenDrawer and F_BunnyScroll for gamemode retail,
+// Chocolate Doom 3.1.1, GPL-2.0-or-later. The state is play::finale::Finale.
+use play::finale::{Finale, end_stage};
+use wad::{Wad, check_num_for_name};
+use world::bex_string;
+
+use crate::{draw_patch, menu::glyph, patch_width};
+
+/// F_Drawer.
+#[never_panics]
+pub fn draw(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, episode: i32, f: &Finale) {
+    if !f.art {
+        text_write(screen, bytes, wad, episode, f);
+    } else if episode == 3 {
+        bunny_scroll(screen, bytes, wad, f.count);
+    } else if episode == 1 {
+        draw_patch(screen, bytes, wad, b"CREDIT", 0, 0);
+    } else if episode == 2 {
+        draw_patch(screen, bytes, wad, b"VICTORY2", 0, 0);
+    } else if episode == 4 {
+        draw_patch(screen, bytes, wad, b"ENDPIC", 0, 0);
+    }
+}
+
+/// F_TextWrite: the episode's flat over the whole screen, and the text so far, a character every three tics.
+#[never_panics]
+fn text_write(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, episode: i32, f: &Finale) {
+    let (name, flat): (&[u8], &[u8]) = if episode == 2 {
+        (b"BGFLATE2", b"SFLR6_1")
+    } else if episode == 3 {
+        (b"BGFLATE3", b"MFLR8_4")
+    } else if episode == 4 {
+        (b"BGFLATE4", b"MFLR8_3")
+    } else {
+        (b"BGFLATE1", b"FLOOR4_8")
+    };
+    let lump = match bex_string(bytes, wad, name) {
+        Some(n) => check_num_for_name(wad, &n),
+        None => check_num_for_name(wad, flat),
+    };
+    let at = match lump {
+        Some(l) => match render::lump_range(bytes, wad, l) {
+            Some((a, _)) => a,
+            None => bytes.len(),
+        },
+        None => bytes.len(),
+    };
+    let mut d = 0;
+    while d < screen.len() {
+        let src = at.wrapping_add(((d / 320) % 64).wrapping_mul(64)).wrapping_add((d % 320) % 64);
+        screen[d] = if src < bytes.len() { bytes[src] } else { 0 };
+        d += 1;
+    }
+    let count = f.count.wrapping_sub(10) / 3;
+    let mut x: i32 = 10;
+    let mut y: i32 = 10;
+    let mut left = count;
+    for &c in &f.text {
+        if left <= 0 {
+            break;
+        }
+        left = left.wrapping_sub(1);
+        if c == b'\n' {
+            x = 10;
+            y = y.wrapping_add(11);
+            continue;
+        }
+        match glyph(c) {
+            Some(g) => {
+                let w = patch_width(bytes, wad, &g);
+                if x.wrapping_add(w) > 320 {
+                    break;
+                }
+                draw_patch(screen, bytes, wad, &g, x, y);
+                x = x.wrapping_add(w);
+            }
+            None => {
+                x = x.wrapping_add(4);
+            }
+        }
+    }
+}
+
+/// F_BunnyScroll: the view slides from PFUB1 to PFUB2, then END0 to END6. F_DrawPatchCol ignores the patches' offsets and
+/// clips nothing; drawing the two whole patches side by side gives the same for the full-screen patches it is used on.
+#[never_panics]
+fn bunny_scroll(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, count: i32) {
+    let mut scrolled = 320i32.wrapping_sub(count.wrapping_sub(230) / 2);
+    if scrolled > 320 {
+        scrolled = 320;
+    }
+    if scrolled < 0 {
+        scrolled = 0;
+    }
+    draw_patch(screen, bytes, wad, b"PFUB2", 0i32.wrapping_sub(scrolled), 0);
+    draw_patch(screen, bytes, wad, b"PFUB1", 320i32.wrapping_sub(scrolled), 0);
+    if count < 1130 {
+        return;
+    }
+    let stage = if count < 1180 { 0 } else { end_stage(count) };
+    let digit = if stage >= 0 && stage < 7 { b'0' + stage as u8 } else { b'0' };
+    draw_patch(screen, bytes, wad, &[b'E', b'N', b'D', digit], 108, 68);
+}

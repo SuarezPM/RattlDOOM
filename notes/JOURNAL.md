@@ -91,3 +91,4 @@
   - Nightmare ported; missile second half-step, blast margin and map 8 sound fixed. 108 bot sessions equal to C, claim RL-C15.
   - Proofs 01MAF8476X4NPV61VMMFSCCAMR; state 01MAF85YDMYWDWZBMN72SEKG9E; frames 01MAF86495BECZ27PX2YQEVDY0.
   - Next: the owner's keyboard session, F_StartFinale, then paper v2.
+- RL-T050 episode ends (F-36 to F-38): play::finale, hud::finale, world::bex_string (moved from hud); exit_wad.py, exits.sh, vbuf_diff.py. 72 exit sessions equal in state and frames, claim RL-C16. Proofs 01MAFA2AMSVE3N43FDCAWFHE75, state regression 01MAFA9ZG7R3H2MKJ5Z3JCJM5R, frames 01MAFAA4S39A576D0R1E3N528Z. Next: owner keyboard session closes RL-T050; paper v2 (RL-T052) started.
