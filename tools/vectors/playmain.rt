@@ -188,7 +188,7 @@ fn main() -> u8 {
         if t >= tics {
             break;
         }
-        match d.step() {
+        match d.step(bytes, &wad) {
             Step::Frame(i, gt) => {
                 text(&mut out, b"{\"k\":\"frame\"");
                 field(&mut out, b"index", i as i64);

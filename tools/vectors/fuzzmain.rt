@@ -73,7 +73,7 @@ fn play(bytes: &[u8], wad: &wad::Wad, data: &render::RData, sky: usize, demo: Ve
     let mut face = hud::new_face(d.game.player.weaponowned);
     let mut bar = hud::new_bar(bytes, wad, if d.game.netgame() { 0 } else { -1 });
     loop {
-        match d.step() {
+        match d.step(bytes, wad) {
             Step::Frame(_, _) => {
                 let g = &d.game;
                 if g.player.mo >= g.world.mobjs.len() {

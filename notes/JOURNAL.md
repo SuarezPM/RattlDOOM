@@ -82,3 +82,4 @@
     - G_DoCompleted → intermission (WI_Ticker/WI_Drawer) → G_DoWorldDone (next map, G_PlayerFinishLevel), with the wipe's M_Random calls at each gamestate change;
     - long bot sessions that die and exit, checked against the oracle;
     - menus (m_menu) last.
+- RL-T050 death reload (F-28): Game::load_level; tick/step take the WAD (every driver updated); world::setup takes the RNG indices; demo_frames.sh aligns as a subsequence over wipe frames. Regression 01MAF4MFZDZWZ996838KB7M83Z (4 demos + 2 bot sessions equal), proofs 01MAF4MFZ6ESGZ86KTMQ5RTDZA exit 0. Bot quirk: seed|1 makes seeds 2k and 2k+1 the same session (harmless, noted). Next: G_DoCompleted → intermission → next map; menus.

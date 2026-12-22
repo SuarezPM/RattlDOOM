@@ -4662,14 +4662,18 @@ impl Game {
 
     /// G_Ticker for a level in demo playback: the ticcmd, P_Ticker, then ST_Ticker's one M_Random.
     #[never_panics]
-    pub fn tick(&mut self) {
-        // G_Ticker: player reborns first.
+    pub fn tick(&mut self, bytes: &[u8], wad: &wad::Wad) {
+        // G_Ticker: player reborns first, then the game action they set (single player: ga_loadlevel).
         let mut k = 0;
         while k < 4 {
             if self.world.playeringame[k] && self.player_of(k).playerstate == 2 {
                 self.do_reborn(k);
             }
             k += 1;
+        }
+        if self.gameaction == 2 && !self.load_level(bytes, wad) {
+            self.demo_ended = true;
+            return;
         }
         let mut k = 0;
         while k < 4 {
@@ -4720,7 +4724,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         None => return None,
     };
     let playeringame = [demo[9] != 0, demo[10] != 0, demo[11] != 0, demo[12] != 0];
-    let (level, world) = match world::setup(bytes, wad, marker, skill, playeringame) {
+    let (level, world) = match world::setup(bytes, wad, marker, skill, playeringame, 0, 0) {
         Some(lw) => lw,
         None => return None,
     };
@@ -4815,6 +4819,103 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
     }
     game.select(game.consoleplayer);
     Some(game)
+}
+
+impl Game {
+    /// G_DoLoadLevel for gameaction ga_loadlevel (and later G_DoWorldDone): the level of gameepisode/gamemap again,
+    /// with P_SetupLevel's resets (kill, item and secret counts to 0, leveltime 0, body queue slot 0) and the RNG
+    /// carried on (only G_InitNew clears it). Dead players become PST_REBORN, so P_SpawnPlayer gives them
+    /// G_PlayerReborn's fresh player; the others keep theirs with P_SpawnPlayer's resets. The gamestate change forces
+    /// a wipe, whose melt draws 320 M_Random values at the next display. False if the level cannot be loaded.
+    #[never_panics]
+    pub fn load_level(&mut self, bytes: &[u8], wad: &wad::Wad) -> bool {
+        let episode = self.gameepisode;
+        let map = self.gamemap;
+        if episode < 0 || episode > 9 || map < 0 || map > 9 {
+            return false;
+        }
+        let name = [b'E', b'0' + episode as u8, b'M', b'0' + map as u8];
+        let marker = match wad::check_num_for_name(wad, &name) {
+            Some(i) => i,
+            None => return false,
+        };
+        let (rndindex, prndindex) = (self.world.rng.rndindex, self.world.rng.prndindex);
+        let (level, world) = match world::setup(bytes, wad, marker, self.world.skill, self.world.playeringame, rndindex, prndindex) {
+            Some(lw) => lw,
+            None => return false,
+        };
+        let mut scrollers = Vec::new();
+        let mut li = 0;
+        while li < level.lines.len() {
+            if level.lines[li].special == 48 {
+                scrollers.push(li);
+            }
+            li += 1;
+        }
+        let nlines = level.lines.len();
+        let nsectors = level.sectors.len();
+        self.level = level;
+        self.world = world;
+        self.scrollers = scrollers;
+        self.buttons = spec::no_buttons();
+        self.line_validcount = Vec::new();
+        for _ in 0..nlines {
+            self.line_validcount.push(0);
+        }
+        self.sector_validcount = Vec::new();
+        self.soundtraversed = Vec::new();
+        self.soundtarget = Vec::new();
+        for _ in 0..nsectors {
+            self.sector_validcount.push(0);
+            self.soundtraversed.push(0);
+            self.soundtarget.push(-1);
+        }
+        self.spechit = Vec::new();
+        self.intercepts = Vec::new();
+        self.bodyqueslot = 0;
+        self.leveltime = 0;
+        self.junk_tag = 0;
+        self.gameaction = 0;
+        self.wiped = false;
+        let mut k = 0;
+        while k < 4 {
+            if self.world.playeringame[k] && self.world.player_mo[k] >= 0 {
+                self.select(k);
+                let mo = ux(self.world.player_mo[k]);
+                if self.player.playerstate == 1 || self.player.playerstate == 2 {
+                    self.player = new_player(mo);
+                } else {
+                    // P_SpawnPlayer on a living player: its mobj, health copied over, and the per-level resets.
+                    self.player.mo = mo;
+                    self.player.playerstate = 0;
+                    self.player.refire = 0;
+                    self.player.message = 0;
+                    self.player.damagecount = 0;
+                    self.player.bonuscount = 0;
+                    self.player.extralight = 0;
+                    self.player.fixedcolormap = 0;
+                    self.player.viewheight = VIEWHEIGHT;
+                    match self.mobj(mo) {
+                        Some(mut m) => {
+                            m.health = self.player.health;
+                            self.put_mobj(mo, m);
+                        }
+                        None => {}
+                    }
+                }
+                self.player.killcount = 0;
+                self.player.itemcount = 0;
+                self.player.secretcount = 0;
+                self.setup_psprites();
+                if k == self.consoleplayer {
+                    self.st_starts = self.st_starts.wrapping_add(1);
+                }
+            }
+            k += 1;
+        }
+        self.select(self.consoleplayer);
+        true
+    }
 }
 
 #[never_panics]

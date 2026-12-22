@@ -836,10 +836,10 @@ fn lowest_ceiling_surrounding(level: &Level, s: usize) -> i32 {
     height
 }
 
-/// P_SetupLevel from the loads on: things, then specials. `map` is the marker lump; the RNG starts cleared,
-/// as G_InitNew leaves it.
+/// P_SetupLevel from the loads on: things, then specials. `map` is the marker lump; the RNG starts at the given
+/// indices (0, 0 after G_InitNew; where the last level left them on a reload or the next map).
 #[total]
-pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame: [bool; 4]) -> Option<(Level, World)> {
+pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame: [bool; 4], rndindex: u8, prndindex: u8) -> Option<(Level, World)> {
     let mut level = match level::load(bytes, wad, map) {
         Some(l) => l,
         None => return None,
@@ -852,6 +852,9 @@ pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame:
         None => return None,
     };
     let mut world = World::new(skill, playeringame);
+    // The RNG carries on across levels (only G_InitNew clears it): P_SpawnMapThing's P_Random calls continue it.
+    world.rng.rndindex = rndindex;
+    world.rng.prndindex = prndindex;
     world.states = deh_states(bytes, wad);
     world.size_lists(&level);
     if !world.load_things(&level, &things) {

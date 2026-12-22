@@ -20,11 +20,20 @@ status=0; "$APP" "$WAD" demo.lmp 2> messages || status=$?
 echo "exit $status: $(tr -d '\n' < messages)"
 ls | grep -E '^[0-9]+\.bmp$' | sort -n | while read -r f; do printf '%s %s\n' "${f%.bmp}" "$(sha256sum < "$f" | cut -c1-64)"; done > frames.sha256
 python3 -I - frames.sha256 "$O/frames.sha256" <<'PY'
+# The oracle's SDL frames include each wipe's melt frames (41 at the first level start, about 36 at each later
+# gamestate change), which the port does not draw. Align as a subsequence: each port frame is looked for in order
+# within the next 64 oracle frames; oracle frames passed over are counted as wipe frames, port frames not found differ.
 import sys
 got = [l.split() for l in open(sys.argv[1])]; want = [l.split() for l in open(sys.argv[2])]
-n = len(got); w = want[-n:] if n else []
-bad = [(g[0], int(w[k][0])) for k, g in enumerate(got) if k >= len(w) or g[1] != w[k][1]]
-print("port frames", n, "oracle frames", len(want), "compared (aligned on the last)", len(w))
-print("frames equal", n - len(bad), "differ", len(bad), "first differing (port index, oracle index):", bad[:10])
-sys.exit(0 if n == len(want) - 41 and not bad else 1)
+j = 0; skipped = 0; bad = []
+for g in got:
+    k = next((k for k in range(j, min(j + 64, len(want))) if want[k][1] == g[1]), None)
+    if k is None:
+        bad.append((g[0], int(want[j][0]) if j < len(want) else None)); j += 1
+    else:
+        skipped += k - j; j = k + 1
+skipped += len(want) - j
+print("port frames", len(got), "oracle frames", len(want), "oracle frames passed over (wipes)", skipped)
+print("frames equal", len(got) - len(bad), "differ", len(bad), "first differing (port index, oracle index):", bad[:10])
+sys.exit(0 if got and not bad else 1)
 PY

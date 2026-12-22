@@ -39,7 +39,7 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Demo> {
 impl Demo {
     /// The next step: a frame (from the third tic on, one before each tic), else a tic.
     #[never_panics]
-    pub fn step(&mut self) -> Step {
+    pub fn step(&mut self, bytes: &[u8], wad: &wad::Wad) -> Step {
         if self.over {
             return Step::Ended(self.gametic);
         }
@@ -49,7 +49,7 @@ impl Demo {
             self.game.display();
             return Step::Frame(self.frames, self.gametic);
         }
-        self.game.tick();
+        self.game.tick(bytes, wad);
         if self.game.demo_ended {
             self.over = true;
             return Step::Ended(self.gametic);

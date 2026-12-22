@@ -237,7 +237,7 @@ fn main() -> u8 {
     // The demo's header: skill, then (after the episode, map and four options) which players are in the game.
     let k = k + 1;
     let skill = if k < input.len() { input[k] as i32 } else { 2 };
-    let (l, w) = match world::setup(bytes, &wad, map, skill, [true, false, false, false]) {
+    let (l, w) = match world::setup(bytes, &wad, map, skill, [true, false, false, false], 0, 0) {
         Some(lw) => lw,
         None => return 4,
     };
