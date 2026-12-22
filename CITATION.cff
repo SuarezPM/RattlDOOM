@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this software or its report, please cite it as below."
+title: "RattlDOOM"
+type: software
+authors:
+  - name: "OWNER NAME PENDING"
+license: GPL-2.0-or-later
+repository-code: "https://github.com/SuarezPM/RattlDOOM"
+preferred-citation:
+  type: report
+  title: "Proved, and Wrong: Porting Doom to Rattle, a Systems Language with Proofs"
+  authors:
+    - name: "OWNER NAME PENDING"
+  year: 2026

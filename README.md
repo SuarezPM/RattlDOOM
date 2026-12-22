@@ -1,191 +1,119 @@
 # RattlDOOM
 
-**Doom, rewritten in [Rattle](https://github.com/anthropics/rattle) and proved: no panics, no undefined behaviour, the
-BSP walk terminates. Every pixel matches the C original.**
+**Doom, ported to [Rattle](https://github.com/anthropics/rattle), a language that only builds a program together with its
+proofs. No panics and no undefined behaviour, for any level. The same game as the C original, tic by tic.**
 
 ![RattlDOOM: Chocolate Doom 3.1.1 in C on the left, the proved Rattle port on the right, the same frame](media/hero.png)
 
-Rattle's repository ships a Doom test: Ubuntu's Chocolate Doom, run on Anthropic's formal x86-64 model, plays the first
-two seconds of a recorded Freedoom game and writes 70 frames whose SHA-256 is pinned. RattlDOOM is a new program that
-does the same job, written in Rattle with its proofs:
+| | |
+|---|---|
+| Proofs | every function of the game, renderer and interface is free of panics and undefined behaviour; `bazel build` from nothing: exit 0, no axioms, 492 s |
+| Same game state as C | every traced field on every tic: 4 recorded demos (23 384 tics), 5 sessions with deaths and exits (13 258), random play on all 36 maps (162 000), exits and endings (108 000) |
+| Same frames as C | 23 287 of the demos' 23 380 are byte-identical to the official Chocolate Doom binary; the other 93 differ only in pixels that C reads from memory it never wrote |
+| Cost of the proofs at run time | 1.72 times the processor time of the same source without proofs; still about 20 times faster than the game needs |
 
-| | Chocolate Doom 3.1.1 (C) | RattlDOOM (Rattle) |
-|---|---|---|
-| 70 frames, SHA-256 | `fe6663a5…14ab6bcf8` | `fe6663a5…14ab6bcf8`, byte-identical |
-| exit status, "timed 71 gametics" | 255 | 255 |
-| on Anthropic's formal x86 model (`x86-run`) | ≈ 250 M steps | 1 196 325 203 steps, same frames |
-| `bazel build` verdict, from nothing | n/a | exit 0, no axioms, 330 s (Rattle's library re-proved too) |
-| native timedemo (median of 10) | 1.198 s¹ | 0.088 s proved, 0.060 s unproved O3 |
+The equality with C is tested, not proved. The report in `paper/`, *Proved, and Wrong*, is about that difference: six
+errors in the game's behaviour were in builds that the prover had accepted.
 
-¹ The C figure includes the dynamic loader, 49 shared libraries and SDL; it is not a like-for-like speed comparison.
+## Play
 
-Video, 70 s: attached to the [latest release](../../releases/latest) (`rattldoom.mp4`; regenerate with `tools/media/make_media.sh`). The terminal output in it is real.
+```bash
+tools/live/play.sh            # title page and menus
+tools/live/play.sh -skill 2   # straight into E1M1
+```
 
-<p align="center"><img src="media/side-by-side.gif" alt="The 70 frames, C and Rattle side by side, with a per-pixel diff that stays black" width="720"></p>
+Arrows move and turn, Shift runs, Alt or comma and period side-step, Ctrl fires, Space opens doors and presses switches
+(once: a second press turns a moving door back), 1-7 choose a weapon, Esc opens the menu. It needs SDL2, a C compiler and
+the build requirements below. Every session is saved as a `.lmp` demo that Chocolate Doom replays.
+
+The window, keyboard and clock are a small C program outside the proofs (`tools/live/shim.c`). The proved program reads one
+input record per tic and writes one frame.
+
+**Not ported:** sound output, the automap, saved games, the options menu, and the statistics screen of network games.
 
 ## What is proved
 
-The verdict is that `bazel build //crates/... //app:rattloom` exits 0. Rattle then gives every crate a proof that
-the program meets its contracts. There are no `axioms`, no `proved = False`, and no `unproved` functions in the release
-target.
+- **Safety.** The game, play, render and HUD code is `#[never_panics]` or `#[total]`, with nothing assumed about the level.
+  Only the two `main` programs, which do the input and output, are outside.
+- **Termination** of the BSP walk and its whole call chain.
+- **Functional contracts** for fixed-point arithmetic, the random number generator, the lookup tables and the WAD directory.
 
-- **Safety, everywhere.** Every function of the game, play, render and HUD code is `#[never_panics]` or `#[total]`
-  (only `main`, which reads the files and writes the frames, is `#[unconfined]`):
-  no out-of-bounds index, overflow, division by zero or unchecked cast. Nothing is assumed about the level: a malformed
-  WAD is refused by a proved validator (`level::load_checked`) or played safely.
-- **Termination.** `R_RenderBSPNode` and its whole call chain are `#[total]`: the BSP walk ends, and visits the
-  viewer's side first.
-- **Functional contracts** pinned to independent specifications:
-  - fixed-point `FixedMul` and `FixedDiv` over ℤ, with C's wrap and saturation made explicit;
-  - `P_Random` and `M_Random`, which walk `rndtable`;
-  - the lookup tables, proved equal to the C binary's runtime dump;
-  - the WAD directory, proved byte-exact against a little-endian spec.
-
-Every contract was also checked against a planted bug in its body, and the build refused each one.
+There are no `axioms` and no `proved = False` in the release targets. `//app:rattloom.unproved` and
+`//live:rattlive.unproved` are the same sources without proofs, for performance comparisons.
 
 | crate | .rt lines | .antt lines | proof time (s) |
 |---|---:|---:|---:|
-| play | 3 318 | 6 | 15.2 |
-| render | 2 728 | 95 | 16.5 |
-| tables | 1 431 | 1 067 | 111.2 |
-| info | 1 206 | 0 | 95.3 |
-| level | 924 | 95 | 8.6 |
-| world | 729 | 6 | 29.1 |
-| hud | 322 | 6 | 31.8 |
-| thinkers | 233 | 24 | 235.4 |
-| app | 145 | 6 | 26.3 |
-| wad | 134 | 117 | 91.0 |
-| game, frame, random, fixed | 265 | 72 | 60.8 |
-| **total** | **11 435** | **1 494** | **721** |
+| play | 7986 | 6 | 62.1 |
+| render | 2881 | 95 | 70.2 |
+| tables | 1431 | 1067 | 148.8 |
+| hud | 1328 | 6 | 60.3 |
+| info | 1206 | 0 | 23.9 |
+| world | 1113 | 6 | 186.9 |
+| level | 924 | 95 | 280.5 |
+| live | 324 | 6 | 32.8 |
+| thinkers | 241 | 24 | 166.8 |
+| app | 198 | 6 | 15.1 |
+| wad | 134 | 117 | 12.9 |
+| game | 96 | 6 | 13.7 |
+| frame | 84 | 22 | 7.8 |
+| random | 53 | 6 | 10.6 |
+| fixed | 44 | 38 | 22.0 |
+| **total** | **18043** | **1500** | **1114** |
 
-Most of the proof is done by Rattle's default tactic. The 1 494 lines of AnTT are mostly generated table
-specifications (1 067), loop invariants and a handful of lemmas. Source: `data/tiers.jsonl`, from run
-`01MACPR5KX1504N1AP88AEJ3TW`.
+Source: `data/tiers.jsonl`, run `01MAFAMTHJN96BKV94AJ6B6B2W`.
 
 ## What Doom hid
 
-Matching C pixel for pixel means reproducing behaviour that C leaves undefined. The port records each such case in
-a ledger (`data/ub-sites.jsonl`, generated report in [docs/what-doom-hid.md](docs/what-doom-hid.md)). It has
-**10 entries, covering 493 call sites**:
+Matching C means reproducing behaviour that C leaves undefined. The ledger `data/ub-sites.jsonl` has 14 entries
+([readable version](docs/what-doom-hid.md)). One of them shortens the reach of Doom's explosions: a margin of 32 units is
+lost to an overflow, and an exact port has to lose it too.
 
-- **Signed overflow.** It is all over the fixed-point code (483 sites), now written as `wrapping_*`.
-- **`abs(INT_MIN)`.**
-- **Division corner case.** An `INT_MIN / 0` slips past `FixedDiv`'s guard; C would trap, and the port saturates.
-- **Negative left shifts.**
-- **Loops that need not end in C.** Each one is now bounded.
-- **A real buffer over-read (RL-UB-0008).** One wall texture, the 32×16 composite `STEP6`, is read past the end
-  of its zone block. The bytes Doom draws there belong to the next allocation. Without reproducing them, frames 2–16
-  differ by 25 pixels, so this is the one entry the hash depends on. The port reads those bytes explicitly and
-  proves the access in bounds.
+## Build and check
 
-## How it was checked
-
-The C program is the oracle. The pinned Chocolate Doom 3.1.1 was rebuilt with a logging-only patch
-(`tools/oracle/instrument.patch`), and its 70 frames stay unchanged. It dumps:
-
-- every tic's game state;
-- the level after setup;
-- the renderer's tables;
-- each frame's raw 320×200 buffer.
-
-The port was compared against that trace subsystem by subsystem:
-
-1. level loading: 20/20 fields;
-2. the 71 tics of game logic: every field, every tic;
-3. the 3-D view: 70/70 frames;
-4. the status bar;
-5. the final BMP hash.
-
-Beyond the oracle:
-
-- **Fuzzing:** 10 000 mutated E1M1 maps ran with 0 crashes and 0 hangs; 11 hand-broken maps were refused with
-  specific errors.
-- **Long demos:** Freedoom's four full demos (55 918 tics on four maps) play to their ends and exit 255 with no fault
-  (run `01MAD7BV8T2P58MHF9ENCB8F3Y`, `tools/vectors/longdemos.sh`). Past the 71 oracle-checked tics they desync, so they
-  test safety, not fidelity.
-- **Formal x86 model:** the proved executable runs on the formal x86 model.
-- **Clean rebuild:** a from-nothing build (fresh output base, fresh AnTT cache, no disk cache) reproduces the verdict.
-
-## Scope, honestly
-
-RattlDOOM ports the code paths that this demo exercises. That is level E1M6 of Freedoom Phase 1 for 71 tics: the
-player walks forward and fires at a zombie. It covers:
-
-- the WAD and level loaders;
-- the thinkers;
-- player movement;
-- the monster actions met in those tics, plus damage, doors and lights;
-- the whole software renderer: BSP, walls, visplanes, sky, sprites, masked textures and the fuzz effect;
-- the status bar and the palette.
-
-It does not yet cover sound, menus, input, saving or the remaining monster actions. An action that is not ported
-sets a flag and does nothing, so longer demos desync after the verified window. It is an exact, proved replica of
-what the oracle checks. It is not yet a full game.
-
-## Build and reproduce
-
-You need:
-
-- a checkout of [anthropics/rattle](https://github.com/anthropics/rattle) at `3237c1496` (Dec 17 2026), as
-  `../../rattle` from here, or edit the path in `MODULE.bazel`;
-- Bazel 9.3.1 (see `.bazelversion`);
-- Rattle's library built once with `--output_groups=+code //library/...`.
+You need a checkout of [anthropics/rattle](https://github.com/anthropics/rattle) at `3237c1496` as `../../rattle` from here
+(or edit `MODULE.bazel`), Bazel 9.3.1, and Rattle's library built once with `--output_groups=+code //library/...`.
 
 ```bash
-bazel build //crates/... //app:rattloom      # the verdict: exit 0
-RATTLE_ROOT=/path/to/rattle tools/vectors/app.sh /tmp/rl   # plays the demo, prints the frame hash
+bazel build //crates/... //app:rattloom //live:rattlive    # the verdict: exit 0
+RATTLE_ROOT=/path/to/rattle tools/vectors/app.sh /tmp/rl    # 70 frames, SHA-256 fe6663a5…14ab6bcf8
 ```
 
-`tools/vectors/app.sh` cuts the 71-tic demo out of `freedoom1.wad`, exactly as Rattle's
-`x86-model/x86-examples/doom/run.sh` does. That script fetches Freedoom with a pinned SHA-256.
-
-To run on the formal x86 model, use `tools/model_run.sh OUT`, after building `x86-run` in Rattle's checkout. It takes
-about an hour.
-
-Other tools:
-
-| Tool | What it does |
+| Claim | Command |
 |---|---|
-| `tools/fresh_verdict.sh` | from-nothing rebuild |
-| `tools/perf.py` | timedemo |
-| `tools/fuzz_maps.py` | map fuzzing |
-| `tools/vectors/*.sh` | subsystem-by-subsystem comparisons against the C oracle |
+| all proofs from nothing | `tools/fresh_verdict.sh DIR` |
+| the C oracle, from pinned source | `tools/oracle/build_instrumented.sh`, `tools/oracle/full_demo.sh` |
+| state equal on a demo | `tools/vectors/demo_diff.sh DIR DEMO1 ORACLE` |
+| frames equal to the official binary | `tools/oracle/ubuntu_demo.sh`, `tools/vectors/demo_frames.sh` |
+| random play on 36 maps | `tools/live/maps.sh 1500 7001` |
+| exits, intermissions, endings | `tools/live/exit_wad.py`, `tools/live/exits.sh 52 1500 900` |
+| menus | `tools/live/menu_test.py` |
+| cost of the proofs | `tools/perf_long.py` |
+
+Every number has an entry in `paper/claims.jsonl` with the recorded runs behind it.
 
 ## How it was made
 
-An AI agent, Claude, wrote RattlDOOM inside an autonomous research program on Rattle, under the direction of its
-owner, [@SuarezPM](https://github.com/SuarezPM). It took about 30 hours of calendar time from an empty repository to
-the identical hash, alongside three other projects. Every step is a ledgered run, with run ids cited in
-`paper/claims.jsonl`. The same program found and reported a Rattle compiler bug
-([anthropics/rattle#1595](https://github.com/anthropics/rattle/issues/1595)). The technical report is in `paper/`.
+[@SuarezPM](https://github.com/SuarezPM) set the goals and limits, designed and coordinated the agent workflows, and read
+part of the code and proofs. Claude (Opus 5.5 and 5.6, by Anthropic) did the technical work: the port, the proofs, the
+tests and a draft of the report. The code has not had a line-by-line human review; the build and the comparison with C are
+what vouch for it. See the report's section on AI use.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `crates/` | the port: fixed, random, tables, info, wad, level, thinkers, world, play, game, render, hud, frame |
-| `app/` | the release program, `//app:rattloom`; `//app:rattloom.unproved` is the same code at O3 without proofs |
-| `oracle/` | the C program's trace: setup, tics and frame buffers |
-| `tools/` | oracle, comparison, fuzzing, performance and report scripts |
-| `data/`, `figures/`, `paper/` | measured data, generated tables, the report and its claims |
+| `crates/` | the port |
+| `app/`, `live/` | the program that plays demos, and the one you play |
+| `tools/`, `oracle/` | the C oracle, comparisons, play, measurements |
+| `data/`, `figures/`, `notes/`, `paper/` | measured data, generated tables, findings, the report and its claims |
 
 ## License and trademarks
 
-GPL-2.0-or-later, like Chocolate Doom and id Software's 1997 source release (see `LICENSE` and `NOTICE`). No game
-data is included. Tests use [Freedoom](https://freedoom.github.io/) (BSD-3-Clause).
+GPL-2.0-or-later, like Chocolate Doom and id Software's 1997 source release (see `LICENSE` and `NOTICE`). No game data is
+included; tests use [Freedoom](https://freedoom.github.io/) (BSD-3-Clause).
 
-RattlDOOM is an independent project. **It is not affiliated with or endorsed by id Software, ZeniMax, Bethesda,
-Microsoft or Anthropic.** DOOM is a trademark of its owners, and Rattle is Anthropic's project.
+RattlDOOM is an independent project. **It is not affiliated with or endorsed by id Software, ZeniMax, Bethesda, Microsoft
+or Anthropic.** DOOM is a trademark of its owners, and Rattle is Anthropic's project. The code keeps its original internal
+name, `rattloom`, in crate names, targets and paths.
 
-The code keeps its original internal name, `rattloom`, in crate names, Bazel targets and paths.
-
-## Cite
-
-```bibtex
-@techreport{rattldoom2026,
-  title  = {RattlDOOM: Porting Doom to Rattle, a Systems Language with Proofs},
-  author = {SuarezPM and Claude},
-  year   = {2026},
-  note   = {Technical report, https://github.com/SuarezPM/RattlDOOM}
-}
-```
+To cite it, see `CITATION.cff`.

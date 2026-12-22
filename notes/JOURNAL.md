@@ -100,3 +100,4 @@
   - Final from-nothing verdict 01MAFAMTHJN96BKV94AJ6B6B2W (492 s, no axioms, hash equal): RL-C20. Whole-demo cost of proofs 1.72x (01MAFB460QY4ZTQQ2VCFXEXBET): RL-C21; the older 1.45x was a 71-tic run.
   - Close related work found: Philipp 2026 (arXiv:2607.14340), Ioannidis et al. ICFP 2026, room and (Lean)DOOM.
   - Open: what the owner reviewed (AI use section), author name, venue, arXiv endorsement.
+- RL-T052: owner's decisions (preprint only, real name to be given, no arXiv endorsement: Zenodo first; AI use section in the owner's terms). README rewritten for the full game, Claude no longer named as an author, CITATION.cff and .zenodo.json added. Launch copy and media still describe v1.

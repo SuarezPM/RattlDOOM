@@ -10,9 +10,9 @@
 \sloppy
 \title{Proved, and Wrong: Porting Doom to Rattle, a Systems Language with Proofs}
 \subtitle{An experience report on \RD, 18{,}000 lines of proved game code checked against C tic by tic}
-\author{SuarezPM}
+\author{\pending{author name}}
 \affiliation{\institution{Independent}\country{}}
-\renewcommand{\shortauthors}{SuarezPM}
+\renewcommand{\shortauthors}{}
 
 \begin{abstract}
 A program can be proved safe and still be the wrong program. We measure that gap on a complete, familiar piece of
@@ -23,8 +23,8 @@ then compare it with the C program, tic by tic and pixel by pixel. Over four rec
 play on all 36 maps (270{,}000 tics), every traced field of the game's state is equal on every tic. Getting there exposed
 six errors in builds that the prover had accepted. Four of them also survived the recorded demos and fell only to random
 play. The opposite check paid too: matching C forced us to name 14 kinds of undefined or implementation-defined behaviour,
-including an overflow that shortens the reach of Doom's explosions. The port, its proofs and its tests were written by an
-AI agent; we describe how its work was checked and what those checks missed.
+including an overflow that shortens the reach of Doom's explosions. The port, its proofs and its tests were written by
+AI agents; we describe how its work was checked and what those checks missed.
 \end{abstract}
 \maketitle
 
@@ -219,7 +219,7 @@ Three observations follow.
 \item \textbf{Four demos were not enough.} The blast radius, the missile, map 8 and the hardest skill all survived
   23{,}384 tics of exact agreement. A random player found them in the first runs over all maps, in minutes. After the
   fixes we ran a further round with seeds chosen afterwards, and it found nothing.
-\item \textbf{Two of the eight were improvements.} The agent, reading the C, wrote what it meant: a margin of 32
+\item \textbf{Two of the eight were improvements.} The model, reading the C, wrote what it meant: a margin of 32
   units, a loop that stops when the missile has exploded. The same happened in the renderer, where the port had repaired
   a clipping error of the original and matched 1{,}434 fewer frames for it.
 \item \textbf{State is not enough either.} The missing grin left every traced field equal. Only the picture showed it.
@@ -298,24 +298,27 @@ C to Rust: programs whose output must match bit for bit are easier to get right,
 pass~\cite{actor}.
 
 \section{AI use}\label{sec:ai}
-An AI agent did the technical work reported here: Claude Opus 5.5 and, for the last commits, Claude Opus 5.6, both by
-Anthropic, running in Claude Code with a shell on one Linux machine. It chose the design, instrumented the C program, wrote
-the port, the specifications, the proofs, the test drivers and the analysis scripts, found and fixed the errors of
-Table~\ref{tab:wrong}, searched the literature and drafted this text. The author set the goal and the constraints
-and decided what is published. \pending{author to state exactly what they reviewed, and how}
+The author set the goals, the limits and the results to reach, designed and coordinated the agent workflows, and carried out
+the research with them. The author has read part of the code and of the proofs, not all of either. Readers should weigh
+the code accordingly: what vouches for it is the build and the comparison with C, not a line-by-line human review.
 
-Four constraints were fixed in advance. The agent could not weaken a contract, add an axiom or mark code as unproved to make
+Agents did the technical work under that direction: Claude Opus 5.5 and, for the last commits, Claude Opus 5.6, both by
+Anthropic, running in Claude Code with a shell on one Linux machine. They made the technical decisions, instrumented the C
+program, wrote the port, the specifications, the proofs, the test drivers and the analysis scripts, found and fixed the
+errors of Table~\ref{tab:wrong}, searched the literature and drafted this text.
+
+Four constraints were fixed in advance. An agent could not weaken a contract, add an axiom or mark code as unproved to make
 a build pass. Every measurement ran through a tool that records its command, inputs, output and exit status. Each contract
 and each comparison had to reject a planted defect. Nothing was published without the author's approval.
 
-The agent's own errors were ordinary, and some reached its reports before it caught them:
+The agents' own errors were ordinary, and some reached their reports before they were caught:
 \begin{itemize}
 \item a rewrite by regular expression that turned an assignment into an assignment to a copy;
 \item a comparison script that took an empty result for a success;
 \item a missing file in two commits, which left the main program not building at those points;
 \item a list of errors ``accepted by the prover'' that included two never given to it, corrected on rereading.
 \end{itemize}
-The agent also wrote both the port and the tools that judge it. \S\ref{sec:threats} returns to that.
+The agents also wrote both the port and the tools that judge it. \S\ref{sec:threats} returns to that.
 
 \section{Threats to validity}\label{sec:threats}
 \begin{itemize}
@@ -324,10 +327,10 @@ The agent also wrote both the port and the tools that judge it. \S\ref{sec:threa
   WAD, Freedoom: Phase~1, and the interactive build has so far been driven by programs, not by people.
 \item \textbf{What the trace sees.} A field that the instrumentation does not log could differ unnoticed until it affects
   one that is logged, or a pixel.
-\item \textbf{One author of code and tests.} The same agent read the C, wrote the port and wrote the comparison. A
+\item \textbf{One author of code and tests.} The same model read the C, wrote the port and wrote the comparison. A
   misreading could enter both. The oracle limits this, since it is the C program itself and the frame comparison uses a
-  binary we did not build, but the choice of traced fields was the agent's.
-\item \textbf{One project.} We report one port, by one agent, to one language, with no control. The counts in
+  binary we did not build, but the model also chose the traced fields.
+\item \textbf{One project.} We report one port, by agents of one model family, to one language, with no control. The counts in
   Table~\ref{tab:wrong} show that such errors occur; they say nothing about how often.
 \item \textbf{Tuning.} The errors of Table~\ref{tab:wrong} were found and fixed on the same sessions that now pass. Only the
   third round over the maps used seeds chosen after the last of those fixes, and the exit sessions came later still.
