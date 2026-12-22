@@ -42,3 +42,10 @@
   - New tools: ubuntu_demo.sh (in bwrap), demo_render.sh (vbuf compare with a per-pixel stray mask), pixel_sources.py (column source per pixel), frame_report.py.
   - Bugs found along the way: the test drivers passed armor 0 to the HUD; the port had "fixed" R_DrawColumnInCache.
   - Next: DEMO2–DEMO4 need co-op multiplayer (F-9) and the episode sky (SKY2–SKY4, still hardcoded to SKY1 in the drivers).
+- Co-op multiplayer (RL-T044…T047 for DEMO2–4).
+  - Game keeps the active player in `player` and the others in `others[4]`. `select(pn)` swaps, and it wraps the mobj thinker, damage, pickups and kills.
+  - consoleplayer is the sound listener; the ticcmds are read and P_PlayerThink runs per player; P_LookForPlayers is generic.
+  - Netgame rules (F-19), G_DoReborn, G_CheckSpot, G_PlayerReborn.
+  - Oracle v6/v7: player field values (`pv`); an optional per-mobj window (RL_TRACE_MOBJS); a door hash without uninitialised fields (F-20).
+  - **All four Freedoom demos have game state equal to Chocolate Doom on every tic: 7117 + 7089 + 6042 + 3136 = 23 384 tics** (runs 01MAEZTB2V8EGC0NA8V2MPK4NP, 01MAEZTCS0SVMMMHAD5K3VKPPT, 01MAEZTEBANNA8BC27QG30WC7G, 01MAEZTGBP6AG465G3J5VFNX38).
+  - Next: DEMO2–4 frames (other players' colour translation, episode skies, the netgame face background).

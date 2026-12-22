@@ -122,7 +122,7 @@ fn main() -> u8 {
             Step::Frame(i, _) => {
                 let g = &d.game;
                 let p = g.world.mobjs[g.player.mo];
-                view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.extralight, g.player.fixedcolormap);
+                view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.player.extralight, g.player.fixedcolormap);
                 let ps = [
                     (g.player.psprites[0].state, g.player.psprites[0].sx, g.player.psprites[0].sy),
                     (g.player.psprites[1].state, g.player.psprites[1].sx, g.player.psprites[1].sy),

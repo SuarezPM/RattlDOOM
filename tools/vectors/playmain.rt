@@ -82,8 +82,7 @@ fn hashes(l: &Level, w: &World) -> (i64, i64, u64, u64) {
             a = h(a, p.x as i32); a = h(a, p.y as i32); a = h(a, p.angle as i32); a = h(a, p.kind as i32); a = h(a, p.options as i32);
         } else if kind == K_DOOR {
             let d = w.doors[tag];
-            a = h(a, 5); a = h(a, d.sector as i32); a = h(a, d.dtype); a = h(a, d.topheight); a = h(a, d.speed); a = h(a, d.direction);
-            a = h(a, d.topwait); a = h(a, d.topcountdown);
+            a = h(a, 5); a = h(a, d.sector as i32); a = h(a, d.dtype); a = h(a, d.speed); a = h(a, d.direction);
         } else if kind == K_FLOOR {
             let f = w.floors[tag];
             a = h(a, 6); a = h(a, f.sector as i32); a = h(a, f.ftype); a = h(a, f.crush); a = h(a, f.direction); a = h(a, f.floordestheight); a = h(a, f.speed);
@@ -138,7 +137,7 @@ fn sector_player(g: &play::Game) -> (u64, u64) {
     let mut k = 0;
     while k < 4 { ph = h(ph, p.ammo[k]); ph = h(ph, p.maxammo[k]); k += 1; }
     ph = h(ph, p.killcount); ph = h(ph, p.itemcount); ph = h(ph, p.secretcount); ph = h(ph, p.damagecount); ph = h(ph, p.bonuscount);
-    ph = h(ph, p.pendingweapon as i32); ph = h(ph, g.extralight); ph = h(ph, p.fixedcolormap);
+    ph = h(ph, p.pendingweapon as i32); ph = h(ph, g.player.extralight); ph = h(ph, p.fixedcolormap);
     (sh, ph)
 }
 
@@ -172,6 +171,8 @@ fn main() -> u8 {
         k += 1;
     }
     let tics = word(&input, 8 + wlen + dlen);
+    let mfrom = if input.len() >= 20 + wlen + dlen { word(&input, 12 + wlen + dlen) } else { 1 };
+    let mto = if input.len() >= 20 + wlen + dlen { word(&input, 16 + wlen + dlen) } else { 0 };
     let wad = match wad::parse(bytes) {
         Some(w) => w,
         None => return 2,
@@ -229,7 +230,24 @@ fn main() -> u8 {
         field(&mut out, b"y", g.viewy as i64);
         field(&mut out, b"angle", g.viewangle as i64);
         let (sh, ph) = sector_player(g);
-        text(&mut out, b"},\"t\":{\"sectors_fnv\":\"");
+        let pl = &g.player;
+        text(&mut out, b"},\"t\":{\"pv\":[");
+        let mut pv: Vec<i64> = Vec::new();
+        pv.push(pl.health as i64); pv.push(pl.armorpoints as i64); pv.push(pl.armortype as i64);
+        for k in 0..6 { pv.push(pl.powers[k] as i64); }
+        for k in 0..6 { pv.push(if pl.cards[k] { 1 } else { 0 }); }
+        pv.push(if pl.backpack { 1 } else { 0 });
+        for k in 0..9 { pv.push(if pl.weaponowned[k] { 1 } else { 0 }); }
+        for k in 0..4 { pv.push(pl.ammo[k] as i64); pv.push(pl.maxammo[k] as i64); }
+        pv.push(pl.killcount as i64); pv.push(pl.itemcount as i64); pv.push(pl.secretcount as i64); pv.push(pl.damagecount as i64);
+        pv.push(pl.bonuscount as i64); pv.push(pl.pendingweapon as i64); pv.push(g.player.extralight as i64); pv.push(pl.fixedcolormap as i64);
+        let mut k = 0;
+        while k < pv.len() {
+            if k > 0 { out.push(b','); }
+            number(&mut out, pv[k]);
+            k += 1;
+        }
+        text(&mut out, b"],\"sectors_fnv\":\"");
         hex(&mut out, sh);
         text(&mut out, b"\",\"player_fnv\":\"");
         hex(&mut out, ph);
@@ -256,6 +274,32 @@ fn main() -> u8 {
             None => text(&mut out, b"false"),
         }
         text(&mut out, b"}\n");
+        if t >= mfrom && t <= mto {
+            text(&mut out, b"{\"k\":\"mobjs\",\"gametic\":");
+            number(&mut out, t as i64);
+            text(&mut out, b",\"m\":[");
+            let mut first = true;
+            let mut cur = g.world.thinkers.first();
+            while cur != thinkers::CAP {
+                if g.world.thinkers.kind_of(cur) == K_MOBJ {
+                    let o = g.world.mobjs[g.world.thinkers.tag_of(cur) as usize];
+                    if !first { out.push(b','); }
+                    first = false;
+                    let v: [i64; 14] = [o.mtype as i64, o.x as i64, o.y as i64, o.z as i64, o.angle as i64, o.state as i64, o.tics as i64,
+                        o.health as i64, o.flags as i64, o.momx as i64, o.momy as i64, o.movedir as i64, o.movecount as i64, o.reactiontime as i64];
+                    out.push(b'[');
+                    let mut k = 0;
+                    while k < 14 {
+                        if k > 0 { out.push(b','); }
+                        number(&mut out, v[k]);
+                        k += 1;
+                    }
+                    out.push(b']');
+                }
+                cur = g.world.thinkers.next_of(cur);
+            }
+            text(&mut out, b"]}\n");
+        }
         t += 1;
     }
     let _ = std::io::write(1, &out);

@@ -93,8 +93,8 @@ diff -ruN a/src/doom/r_data.c b/src/doom/r_data.c
 +}
 diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 --- a/src/doom/rl_trace.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/doom/rl_trace.c	2026-12-22 09:44:31.375970724 -0300
-@@ -0,0 +1,298 @@
++++ b/src/doom/rl_trace.c	2026-12-22 10:39:13.287291233 -0300
+@@ -0,0 +1,328 @@
 +// Rattloom oracle instrumentation (logging only). Active only when the environment variable RL_TRACE names a file.
 +// Writes one JSON object per line: tic records (end of G_Ticker) and frame records (end of D_Display), and once,
 +// a table dump to "$RL_TRACE.tables.json". Never changes game state.
@@ -271,7 +271,7 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +            if (kind == 2) { strobe_t *l = (strobe_t *) t; H(SecIx(l->sector)); H(l->count); H(l->minlight); H(l->maxlight); H(l->darktime); H(l->brighttime); }
 +            if (kind == 3) { glow_t *l = (glow_t *) t; H(SecIx(l->sector)); H(l->minlight); H(l->maxlight); H(l->direction); }
 +            if (kind == 4) { fireflicker_t *l = (fireflicker_t *) t; H(SecIx(l->sector)); H(l->count); H(l->maxlight); H(l->minlight); }
-+            if (kind == 5) { vldoor_t *d = (vldoor_t *) t; H(SecIx(d->sector)); H(d->type); H(d->topheight); H(d->speed); H(d->direction); H(d->topwait); H(d->topcountdown); }
++            if (kind == 5) { vldoor_t *d = (vldoor_t *) t; H(SecIx(d->sector)); H(d->type); H(d->speed); H(d->direction); } // v7: topheight, topwait, topcountdown are not always initialised (EV_VerticalDoor, P_SpawnDoorCloseIn30)
 +            // v5: movers, only the fields their EV_ functions always set (Z_Malloc does not clear the rest).
 +            if (kind == 6) { floormove_t *f = (floormove_t *) t; H(SecIx(f->sector)); H(f->type); H(f->crush); H(f->direction); H(f->floordestheight); H(f->speed); }
 +            if (kind == 7) { plat_t *q = (plat_t *) t; H(SecIx(q->sector)); H(q->speed); H(q->high); H(q->wait); H(q->status); H(q->crush); H(q->tag); H(q->type); }
@@ -357,8 +357,30 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +}
 +
 +// Per tic, beside trace.jsonl: the full thinker hash and more of the player, in "$RL_TRACE.tics.jsonl".
++// v6: with RL_TRACE_MOBJS=FROM,TO, every mobj thinker's fields for gametics FROM..TO in "$RL_TRACE.mobjs.jsonl".
++static void RL_TraceMobjs(void)
++{
++    static FILE *f; static int from = -1, to = -2;
++    const char *p = getenv("RL_TRACE"); const char *r = getenv("RL_TRACE_MOBJS");
++    if (!p || !r) return;
++    if (from == -1) { if (sscanf(r, "%d,%d", &from, &to) != 2) { from = 0; to = -1; } }
++    if (gametic < from || gametic > to) return;
++    if (!f) { char name[4096]; snprintf(name, sizeof name, "%s.mobjs.jsonl", p); f = fopen(name, "w"); if (!f) return; }
++    int n = 0;
++    fprintf(f, "{\"gametic\":%d,\"m\":[", gametic);
++    for (thinker_t *t = thinkercap.next; t != &thinkercap; t = t->next)
++    {
++        if (t->function.acp1 != (actionf_p1) P_MobjThinker) continue;
++        mobj_t *m = (mobj_t *) t;
++        fprintf(f, "%s[%d,%d,%d,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d]", n++ ? "," : "", m->type, m->x, m->y, m->z, m->angle,
++                (int) (m->state - states), m->tics, m->health, m->flags, m->momx, m->momy, m->movedir, m->movecount, m->reactiontime);
++    }
++    fprintf(f, "]}\n");
++}
++
 +void RL_TraceTic2(void)
 +{
++    RL_TraceMobjs();
 +    static FILE *f;
 +    const char *p = getenv("RL_TRACE");
 +    if (!p || !*p) return;
@@ -386,7 +408,15 @@ diff -ruN a/src/doom/rl_trace.c b/src/doom/rl_trace.c
 +    HP(pl->health); HP(pl->armorpoints); HP(pl->armortype); for (int k = 0; k < 6; k++) HP(pl->powers[k]); for (int k = 0; k < 6; k++) HP(pl->cards[k]);
 +    HP(pl->backpack); for (int k = 0; k < 9; k++) HP(pl->weaponowned[k]); for (int k = 0; k < 4; k++) { HP(pl->ammo[k]); HP(pl->maxammo[k]); }
 +    HP(pl->killcount); HP(pl->itemcount); HP(pl->secretcount); HP(pl->damagecount); HP(pl->bonuscount); HP(pl->pendingweapon); HP(pl->extralight); HP(pl->fixedcolormap);
-+    fprintf(f, "{\"sectors_fnv\":\"%016llx\",\"player_fnv\":\"%016llx\",\"gamestate\":%d,\"gamemap\":%d,", (unsigned long long) sh, (unsigned long long) ph, gamestate, gamemap);
++    // v6: the player_fnv inputs themselves, in hash order.
++    fprintf(f, "{\"pv\":[%d,%d,%d", pl->health, pl->armorpoints, pl->armortype);
++    for (int k = 0; k < 6; k++) fprintf(f, ",%d", pl->powers[k]);
++    for (int k = 0; k < 6; k++) fprintf(f, ",%d", pl->cards[k]);
++    fprintf(f, ",%d", pl->backpack);
++    for (int k = 0; k < 9; k++) fprintf(f, ",%d", pl->weaponowned[k]);
++    for (int k = 0; k < 4; k++) fprintf(f, ",%d,%d", pl->ammo[k], pl->maxammo[k]);
++    fprintf(f, ",%d,%d,%d,%d,%d,%d,%d,%d],", pl->killcount, pl->itemcount, pl->secretcount, pl->damagecount, pl->bonuscount, pl->pendingweapon, pl->extralight, pl->fixedcolormap);
++    fprintf(f, "\"sectors_fnv\":\"%016llx\",\"player_fnv\":\"%016llx\",\"gamestate\":%d,\"gamemap\":%d,", (unsigned long long) sh, (unsigned long long) ph, gamestate, gamemap);
 +    fprintf(f, "\"gametic\":%d,\"leveltime\":%d,\"thinker_fnv\":\"%016llx\",\"viewz\":%d,\"viewheight\":%d,\"deltaviewheight\":%d,\"bob\":%d,\"momz\":%d,\"readyweapon\":%d,\"psp0\":%d,\"psp0sx\":%d,\"psp0sy\":%d}\n",
 +            gametic, leveltime, (unsigned long long) rl_h, pl->viewz, pl->viewheight, pl->deltaviewheight, pl->bob,
 +            pl->mo ? pl->mo->momz : 0, pl->readyweapon, pl->psprites[0].state ? (int) (pl->psprites[0].state - states) : -1,

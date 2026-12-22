@@ -8,7 +8,7 @@
 # between runs (notes/FINDINGS.md F-10).
 set -euo pipefail
 . "$(dirname "$0")/../env.sh"
-D=$1; OUT=$2; BIN=${3:-$rl/work/choco-instr5/chocolate-doom}
+D=$1; OUT=$2; BIN=${3:-$rl/work/choco-instr6/chocolate-doom}
 DOOM=$RATTLE_ROOT/x86-model/x86-examples/doom
 rm -rf "$OUT" && mkdir -p "$OUT/run" && cd "$OUT/run"
 python3 -I - "$WAD" "$D" <<'PY'
@@ -20,7 +20,7 @@ for i in range(n):
 PY
 status=0
 env -i HOME=. SDL_VIDEODRIVER=offscreen SDL_VIDEO_OFFSCREEN_SAVE_FRAMES=1 SDL_FRAMEBUFFER_ACCELERATION=0 SDL_NO_SIGNAL_HANDLERS=1 \
-  RL_TRACE="$OUT/trace.jsonl" \
+  RL_TRACE="$OUT/trace.jsonl" ${RL_TRACE_MOBJS:+RL_TRACE_MOBJS=$RL_TRACE_MOBJS} \
   "$BIN" -iwad "$WAD" -mmap -nosound -nogui -geometry 320x200 -config "$DOOM/doom.cfg" -extraconfig "$DOOM/doom.cfg" -timedemo demo \
   > "$OUT/messages" 2>&1 || status=$?
 echo "$status" > "$OUT/status"

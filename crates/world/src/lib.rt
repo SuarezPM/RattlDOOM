@@ -546,7 +546,14 @@ impl World {
             self.playerstartsingame[p] = true;
             return self.spawn_player(level, mthing);
         }
-        if mthing.options & 16 != 0 {
+        // MTF_NOTSINGLE: only in a netgame (more than one player).
+        let mut n = 0;
+        for k in 0..4 {
+            if self.playeringame[k] {
+                n += 1;
+            }
+        }
+        if mthing.options & 16 != 0 && n <= 1 {
             return true;
         }
         let bit: i16 = if self.skill == 0 {

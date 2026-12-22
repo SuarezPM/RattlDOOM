@@ -21,7 +21,8 @@ w=open(sys.argv[1],"rb").read(); n=int(sys.argv[2]); cnt,off=struct.unpack("<II"
 for i in range(cnt):
     p,sz,name=struct.unpack("<II8s",w[off+16*i:off+16*i+16])
     if name.rstrip(b"\0").decode()==sys.argv[3]: demo=w[p:p+sz]
-sys.stdout.buffer.write(struct.pack("<I",len(w))+w+struct.pack("<I",len(demo))+demo+struct.pack("<I",n))' "$wadfile" "$N" "$D" > input.bin
+mw=[int(x) for x in sys.argv[4].split(",")] if len(sys.argv)>4 and sys.argv[4] else [1,0]
+sys.stdout.buffer.write(struct.pack("<I",len(w))+w+struct.pack("<I",len(demo))+demo+struct.pack("<I",n)+struct.pack("<II",mw[0],mw[1]))' "$wadfile" "$N" "$D" "${MOBJS:-}" > input.bin
 status=0; ./playmain < input.bin > play.got 2> play.err || status=$?
 echo "exit status $status; stderr: $(cat play.err)"
 python3 -I -c '
