@@ -2,14 +2,19 @@
  *
  *   shim RATTLIVE WAD OUT.lmp [-skill N] [-episode E] [-map M] [-bot SEED TICS] [-scale K]
  *
- * It starts RATTLIVE WAD as a child, owns the window, the keyboard and the 35 Hz clock, builds one ticcmd per tic as
- * g_game.c G_BuildTiccmd does (vanilla key bindings, run with shift, strafe with alt, slow turn for the first six
- * tics), and sends the 13-byte demo header and then the ticcmds to the child; the child answers each tic from the
- * second on with a frame (768 bytes of palette, 320x200 palette indices). Every byte sent is also written to
- * OUT.lmp, with the 0x80 marker at the end, so the session replays in Chocolate Doom with -playdemo.
+ * It owns the window, the keyboard and the 35 Hz clock. The game is a child process, `RATTLIVE WAD --menu`: the shim
+ * builds one ticcmd per tic as g_game.c G_BuildTiccmd does (vanilla key bindings, run with shift, strafe with alt,
+ * slow turn for the first six tics) and sends the 13-byte demo header and then the ticcmds; the child answers each
+ * tic from the second on with a frame (768 bytes of palette, 320x200 palette indices, 4 of menu status). Header and
+ * ticcmds are also written to OUT.lmp, with the 0x80 marker at the end, so the session replays in Chocolate Doom with
+ * -playdemo.
  *
- * -bot SEED TICS replaces the keyboard with a seeded walker for TICS tics (no window needed with SDL's dummy video
- * driver), for tests that record a session and replay it in the oracle. The game logic is all in the child.
+ * Without -skill, -episode, -map or -bot it starts at the title page (`RATTLIVE WAD --title`). Escape opens the menu:
+ * the game waits, and the shim sends key records and frame requests instead of ticcmds; none of them goes into the
+ * demo. A new game from the menu starts a new child and a new file (OUT-2.lmp, OUT-3.lmp, ...).
+ *
+ * -bot SEED TICS replaces the keyboard with a seeded walker for TICS tics, at full speed. -keys "FRAME:KEY,..." posts
+ * key presses (doomkeys.h numbers) at those frames, for tests of the menu path without a person.
  */
 #include <SDL2/SDL.h>
 #include <errno.h>
@@ -24,7 +29,7 @@
 
 #define W 320
 #define H 200
-#define FRAME (768 + W * H)
+#define FRAME (768 + W * H + 4)   /* + menu showing, action, skill, episode */
 
 static int write_all(int fd, const void *p, size_t n) {
     const uint8_t *b = p;
@@ -109,92 +114,188 @@ static void bot_keys(uint8_t *keys, int tic) {
     memcpy(keys, held, SDL_NUM_SCANCODES);
 }
 
-int main(int argc, char **argv) {
-    if (argc < 4) {
-        fprintf(stderr, "usage: shim RATTLIVE WAD OUT.lmp [-skill N] [-episode E] [-map M] [-bot SEED TICS] [-scale K]\n");
-        return 2;
-    }
-    int skill = 2, episode = 1, map = 1, scale = 3, bot = 0, bottics = 0;
-    for (int i = 4; i < argc; i++) {
-        if (!strcmp(argv[i], "-skill") && i + 1 < argc) skill = atoi(argv[++i]) - 1;
-        else if (!strcmp(argv[i], "-episode") && i + 1 < argc) episode = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "-map") && i + 1 < argc) map = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "-scale") && i + 1 < argc) scale = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "-bot") && i + 2 < argc) { bot = 1; bot_state = (uint32_t)strtoul(argv[++i], 0, 0) | 1; bottics = atoi(argv[++i]); }
-    }
-    int to_child[2], from_child[2];
-    if (pipe(to_child) || pipe(from_child)) { perror("pipe"); return 1; }
-    pid_t pid = fork();
+/* The child. */
+static pid_t pid;
+static int to_child, from_child;
+
+static int start_child(const char *live, const char *wad, const char *mode) {
+    int a[2], b[2];
+    if (pipe(a) || pipe(b)) { perror("pipe"); return -1; }
+    pid = fork();
     if (pid == 0) {
-        dup2(to_child[0], 0); dup2(from_child[1], 1);
-        close(to_child[1]); close(from_child[0]);
-        execl(argv[1], argv[1], argv[2], (char *)0);
+        dup2(a[0], 0); dup2(b[1], 1);
+        close(a[0]); close(a[1]); close(b[0]); close(b[1]);
+        execl(live, live, wad, mode, (char *)0);
         perror("exec"); _exit(127);
     }
-    close(to_child[0]); close(from_child[1]);
-    signal(SIGPIPE, SIG_IGN);
-    FILE *lmp = fopen(argv[3], "wb");
-    if (!lmp) { perror(argv[3]); return 1; }
+    close(a[0]); close(b[1]);
+    to_child = a[1]; from_child = b[0];
+    return pid < 0 ? -1 : 0;
+}
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    SDL_Window *win = SDL_CreateWindow("RattlDOOM", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * scale, H * scale * 6 / 5, 0);
-    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, 0) : 0;
-    SDL_Texture *tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H) : 0;
-    if (!tex) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+static int end_child(void) {
+    int status = 0;
+    close(to_child); close(from_child);
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+}
 
-    uint8_t header[13] = {109, (uint8_t)skill, (uint8_t)episode, (uint8_t)map, 0, 0, 0, 0, 0, 1, 0, 0, 0};
-    write_all(to_child[1], header, 13);
-    fwrite(header, 1, 13, lmp);
+/* The window. */
+static SDL_Renderer *ren;
+static SDL_Texture *tex;
+static uint8_t frame[FRAME];
 
-    static uint8_t frame[FRAME];
+/* Reads one frame from the child and shows it. */
+static int show_frame(void) {
     static uint32_t argb[W * H];
+    if (read_all(from_child, frame, FRAME)) return -1;
+    for (int i = 0; i < W * H; i++) {
+        const uint8_t *p = frame + 3 * frame[768 + i];
+        argb[i] = 0xff000000u | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+    }
+    SDL_UpdateTexture(tex, 0, argb, W * 4);
+    SDL_RenderClear(ren);
+    SDL_RenderCopy(ren, tex, 0, 0);
+    SDL_RenderPresent(ren);
+    return 0;
+}
+
+/* The keys pressed since the last call, as doomkeys.h numbers; -1 if the window was closed. */
+static const char *script;
+static int frames;
+static int pressed(uint8_t *keys, int max) {
+    SDL_Event e;
+    int n = 0, t, k, len;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) return -1;
+        if (e.type != SDL_KEYDOWN || n >= max) continue;
+        int s = e.key.keysym.sym;
+        int d = s == SDLK_UP ? 173 : s == SDLK_DOWN ? 175 : s == SDLK_RETURN || s == SDLK_KP_ENTER ? 13
+              : s == SDLK_BACKSPACE ? 127 : s == SDLK_ESCAPE ? 27 : s >= ' ' && s < 127 ? s : 0;
+        if (d && (!e.key.repeat || d == 173 || d == 175)) keys[n++] = (uint8_t)d;
+    }
+    while (script && n < max && sscanf(script, "%d:%d%n", &t, &k, &len) == 2 && t <= frames) {
+        keys[n++] = (uint8_t)k;
+        script += len;
+        if (*script == ',') script++;
+    }
+    frames++;
+    return n;
+}
+
+/* The 35 Hz clock: waits for the next tic; after a long pause it starts afresh instead of catching up. */
+static void wait_tic(void) {
+    static Uint64 due;
+    Uint64 freq = SDL_GetPerformanceFrequency(), now = SDL_GetPerformanceCounter();
+    due += freq / 35;
+    if (due < now || due > now + freq) due = now + (due < now && now - due < freq / 35 ? 0 : freq / 35);
+    for (; now < due; now = SDL_GetPerformanceCounter()) {
+        Uint64 ms = (due - now) * 1000 / freq;
+        SDL_Delay((Uint32)(ms > 1 ? ms - 1 : 0));
+    }
+}
+
+static int send_key(uint8_t key) { uint8_t r[4] = {129, key, 0, 0}; return write_all(to_child, r, 4); }
+
+enum { QUIT, NEW_GAME, CLOSED, FAILED };
+static int skill = 2, episode = 1, map = 1;
+
+/* The menu, over the title page or a waiting game: sends keys and asks for frames until it closes (a game goes on),
+ * a new game is chosen, or the player quits. */
+static int run_menu(int title) {
+    for (;;) {
+        uint8_t keys[16], ask[4] = {130, 0, 0, 0};
+        int n = pressed(keys, 16);
+        if (n < 0) return QUIT;
+        for (int i = 0; i < n; i++) if (send_key(keys[i])) return FAILED;
+        if (write_all(to_child, ask, 4) || show_frame()) return FAILED;
+        const uint8_t *st = frame + 768 + W * H;
+        if (st[1] == 2) return QUIT;
+        if (st[1] == 1) { skill = st[2]; episode = st[3]; map = 1; return NEW_GAME; }
+        if (!st[0] && !title) return CLOSED;
+        wait_tic();
+    }
+}
+
+/* One game: its tics, the menu when Escape is pressed, and its demo file. */
+static int run_game(const char *path, int bot, int bottics) {
     static uint8_t botkeys[SDL_NUM_SCANCODES];
-    int weapon = -1, quit = 0, ok = 1;
-    Uint64 freq = SDL_GetPerformanceFrequency(), start = SDL_GetPerformanceCounter();
-    for (int tic = 0; !quit; tic++) {
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) quit = 1;
-            if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-                if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) quit = 1;
-                if (e.key.keysym.sym >= '1' && e.key.keysym.sym <= '7') weapon = e.key.keysym.sym - '1';
-            }
+    uint8_t header[13] = {109, (uint8_t)skill, (uint8_t)episode, (uint8_t)map, 0, 0, 0, 0, 0, 1, 0, 0, 0}, end = 0x80;
+    FILE *lmp = fopen(path, "wb");
+    if (!lmp) { perror(path); return FAILED; }
+    int r = write_all(to_child, header, 13) ? FAILED : CLOSED, weapon = -1;
+    fwrite(header, 1, 13, lmp);
+    turnheld = carry = 0;
+    for (int tic = 0; r == CLOSED; tic++) {
+        uint8_t keys[16];
+        int n = pressed(keys, 16), menu = 0;
+        if (n < 0 || (bot && tic >= bottics)) { r = QUIT; break; }
+        for (int i = 0; i < n; i++) {
+            if (keys[i] == 27 && tic >= 2) menu = 1;
+            else if (keys[i] >= '1' && keys[i] <= '7') weapon = keys[i] - '1';
         }
-        if (bot && tic >= bottics) quit = 1;
-        if (quit) break;
-        const uint8_t *keys;
-        if (bot) { bot_keys(botkeys, tic); keys = botkeys; } else keys = SDL_GetKeyboardState(0);
-        Cmd c = build(keys, weapon);
+        if (menu) {
+            r = send_key(27) ? FAILED : run_menu(0);
+            if (r != CLOSED) break;
+        }
+        if (bot) bot_keys(botkeys, tic);
+        Cmd c = build(bot ? botkeys : SDL_GetKeyboardState(0), weapon);
         weapon = -1;
         uint8_t b[4] = {(uint8_t)c.forward, (uint8_t)c.side, c.turn, c.buttons};
-        if (write_all(to_child[1], b, 4)) { ok = 0; break; }
+        if (write_all(to_child, b, 4)) { r = FAILED; break; }
         fwrite(b, 1, 4, lmp);
-        if (tic >= 1) {
-            if (read_all(from_child[0], frame, FRAME)) { ok = 0; break; }
-            for (int i = 0; i < W * H; i++) {
-                const uint8_t *p = frame + 3 * frame[768 + i];
-                argb[i] = 0xff000000u | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-            }
-            SDL_UpdateTexture(tex, 0, argb, W * 4);
-            SDL_RenderClear(ren);
-            SDL_RenderCopy(ren, tex, 0, 0);
-            SDL_RenderPresent(ren);
-        }
-        if (!bot) {
-            /* The 35 Hz clock: wait for the start of the next tic. */
-            Uint64 due = start + (Uint64)(tic + 1) * freq / 35;
-            for (Uint64 now = SDL_GetPerformanceCounter(); now < due; now = SDL_GetPerformanceCounter())
-                SDL_Delay((Uint32)((due - now) * 1000 / freq > 1 ? (due - now) * 1000 / freq - 1 : 0));
-        }
+        if (tic >= 1 && show_frame()) { r = FAILED; break; }
+        if (!bot) wait_tic();
     }
-    uint8_t end = 0x80;
-    write_all(to_child[1], &end, 1);
+    write_all(to_child, &end, 1);
     fwrite(&end, 1, 1, lmp);
     fclose(lmp);
-    close(to_child[1]);
-    int status = 0;
-    waitpid(pid, &status, 0);
+    printf("session saved: %s\n", path);
+    return r;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 4) {
+        fprintf(stderr, "usage: shim RATTLIVE WAD OUT.lmp [-skill N] [-episode E] [-map M] [-bot SEED TICS] [-scale K] [-keys LIST]\n");
+        return 2;
+    }
+    int scale = 3, bot = 0, bottics = 0, title = 1;
+    for (int i = 4; i < argc; i++) {
+        if (!strcmp(argv[i], "-skill") && i + 1 < argc) { skill = atoi(argv[++i]) - 1; title = 0; }
+        else if (!strcmp(argv[i], "-episode") && i + 1 < argc) { episode = atoi(argv[++i]); title = 0; }
+        else if (!strcmp(argv[i], "-map") && i + 1 < argc) { map = atoi(argv[++i]); title = 0; }
+        else if (!strcmp(argv[i], "-scale") && i + 1 < argc) scale = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-keys") && i + 1 < argc) script = argv[++i];
+        else if (!strcmp(argv[i], "-bot") && i + 2 < argc) { bot = 1; title = 0; bot_state = (uint32_t)strtoul(argv[++i], 0, 0) * 2 + 1; bottics = atoi(argv[++i]); }
+    }
+    signal(SIGPIPE, SIG_IGN);
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    SDL_Window *win = SDL_CreateWindow("RattlDOOM", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * scale, H * scale * 6 / 5, 0);
+    ren = win ? SDL_CreateRenderer(win, -1, 0) : 0;
+    tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H) : 0;
+    if (!tex) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+
+    int r = NEW_GAME, games = 0, code = 0;
+    while (r == NEW_GAME) {
+        if (title) {
+            if (start_child(argv[1], argv[2], "--title")) return 1;
+            r = run_menu(1);
+            code = end_child();
+            if (r != NEW_GAME) break;
+        }
+        title = 0;
+        char path[4096];
+        size_t len = strlen(argv[3]);
+        if (len > 4 && !strcmp(argv[3] + len - 4, ".lmp")) len -= 4;
+        if (++games == 1) snprintf(path, sizeof path, "%s", argv[3]);
+        else snprintf(path, sizeof path, "%.*s-%d.lmp", (int)len, argv[3], games);
+        if (start_child(argv[1], argv[2], "--menu")) return 1;
+        r = run_game(path, bot, bottics);
+        code = end_child();
+        /* The child ends by itself, with exit 0, after the last level of an episode: back to the title page. */
+        if (r == FAILED && code == 0 && !bot) { title = 1; r = NEW_GAME; }
+    }
     SDL_Quit();
-    if (!ok) fprintf(stderr, "shim: the game stopped answering (exit %d)\n", WEXITSTATUS(status));
-    return ok ? 0 : 1;
+    if (r == FAILED) fprintf(stderr, "shim: the game stopped answering (exit %d)\n", code);
+    return r == FAILED;
 }

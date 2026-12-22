@@ -54,5 +54,6 @@ print("tics", len(got))
 state={k:v for k,v in first.items() if not k.startswith("view.")}
 for k,(t,a,b) in sorted(first.items(), key=lambda x:x[1][0]):
     print("first diverges", k, "at tic", t, "got", a, "want", b, "(view only: not game state, notes F-7)" if k.startswith("view.") else "")
+if len(got)!=int(sys.argv[4]): state["tics"]=(len(got),len(got),int(sys.argv[4])); print("first diverges tics: the port ran", len(got), "of", sys.argv[4])
 print("STATE", "EQUAL on all", len(got), "tics" if not state else "DIFFERS")
-sys.exit(1 if state else 0)' play.got "$O/trace.jsonl" "$O/trace.jsonl.tics.jsonl"
+sys.exit(1 if state else 0)' play.got "$O/trace.jsonl" "$O/trace.jsonl.tics.jsonl" "$N"

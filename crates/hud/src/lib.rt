@@ -4,6 +4,7 @@
 #![targets("x86_64-linux")]
 
 pub mod inter;
+pub mod menu;
 
 use render::lump_range;
 use wad::{Wad, check_num_for_name};
@@ -318,7 +319,8 @@ pub fn message_text(bytes: &[u8], wad: &Wad, code: i32) -> Option<Vec<u8>> {
 }
 
 /// DEH_BEXStrParseLine over the IWAD's DEHACKED lump: the value of `NAME = value` in its [STRINGS] section,
-/// spaces trimmed around both sides.
+/// spaces trimmed around both sides. As DEH_ReadLine's extended strings: `\n` is a line feed, and a backslash at the
+/// end of a line joins the next one, whose indentation is dropped.
 #[never_panics]
 fn bex_string(bytes: &[u8], wad: &Wad, name: &[u8]) -> Option<Vec<u8>> {
     let lump = check_num_for_name(wad, b"DEHACKED")?;
@@ -344,8 +346,41 @@ fn bex_string(bytes: &[u8], wad: &Wad, name: &[u8]) -> Option<Vec<u8>> {
                 if world::eq_at(&d, a, ke, name) {
                     let vs = world::skip_spaces(&d, eq.wrapping_add(1), b);
                     let mut v = Vec::new();
-                    for k in vs..b {
-                        v.push(world::byte_at(&d, k));
+                    let mut k = vs;
+                    let mut joined = false;
+                    for _ in vs..d.len() {
+                        if k >= d.len() {
+                            break;
+                        }
+                        let mut c = world::byte_at(&d, k);
+                        k = k.wrapping_add(1);
+                        if c == b'\\' {
+                            c = if k < d.len() { world::byte_at(&d, k) } else { b'\n' };
+                            k = k.wrapping_add(1);
+                            if c == b'n' {
+                                v.push(b'\n');
+                                continue;
+                            }
+                            if c == b'\n' {
+                                joined = true;
+                                continue;
+                            }
+                        }
+                        if joined && (c == b' ' || c == b'\t' || c == b'\r') {
+                            continue;
+                        }
+                        joined = false;
+                        if c == b'\n' {
+                            break;
+                        }
+                        v.push(c);
+                    }
+                    for _ in 0..v.len() {
+                        let n = v.len();
+                        if n == 0 || (v[n - 1] != b' ' && v[n - 1] != b'\r' && v[n - 1] != b'\t') {
+                            break;
+                        }
+                        v.pop();
                     }
                     return Some(v);
                 }

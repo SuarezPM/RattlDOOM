@@ -856,6 +856,14 @@ pub fn setup(bytes: &[u8], wad: &wad::Wad, map: usize, skill: i32, playeringame:
     world.rng.rndindex = rndindex;
     world.rng.prndindex = prndindex;
     world.states = deh_states(bytes, wad);
+    // G_InitNew on nightmare: the demon's states S_SARG_RUN1 to S_SARG_PAIN2 last half as long.
+    if skill == 4 {
+        for k in 477..490 {
+            if k < world.states.len() {
+                world.states[k].tics = world.states[k].tics >> 1;
+            }
+        }
+    }
     world.size_lists(&level);
     if !world.load_things(&level, &things) {
         return None;

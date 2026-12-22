@@ -1,0 +1,33 @@
+diff -ru a/src/doom/d_main.c b/src/doom/d_main.c
+--- a/src/doom/d_main.c	2026-12-22 12:50:43.832567286 -0300
++++ b/src/doom/d_main.c	2026-12-22 12:50:43.857453968 -0300
+@@ -132,9 +132,29 @@
+ // D_ProcessEvents
+ // Send all the events of the given timestamp down the responder chain
+ //
++// RL: RL_KEYS="gametic:key,gametic:key,..." posts key presses at the start of those tics (menu oracle, RL-T050).
++static void RL_PostKeys(void)
++{
++    static const char *p;
++    static int init;
++    if (!init) { p = getenv("RL_KEYS"); init = 1; }
++    while (p && *p)
++    {
++        int t, k, n = 0;
++        if (sscanf(p, "%d:%d%n", &t, &k, &n) != 2) { p = NULL; return; }
++        if (t > gametic) return;
++        event_t e = { ev_keydown, k, k, k };
++        D_PostEvent(&e);
++        p += n;
++        if (*p == ',') p++;
++    }
++}
++
+ void D_ProcessEvents (void)
+ {
+     event_t*	ev;
++
++    RL_PostKeys();
+ 	
+     // IF STORE DEMO, DO NOT ACCEPT INPUT
+     if (storedemo)

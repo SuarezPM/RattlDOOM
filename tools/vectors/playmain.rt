@@ -92,6 +92,9 @@ fn hashes(l: &Level, w: &World) -> (i64, i64, u64, u64) {
         } else if kind == K_CEILING {
             let c = w.ceilings[tag];
             a = h(a, 8); a = h(a, c.sector as i32); a = h(a, c.ctype); a = h(a, c.speed); a = h(a, c.crush); a = h(a, c.direction); a = h(a, c.tag);
+        } else if kind == 4294967295 {
+            // Removed this tic, unlinked in the next (C: function.acv == -1).
+            a = h(a, 99);
         } else if kind == world::K_PLAT_STASIS || kind == world::K_CEILING_STASIS {
             a = h(a, 99);
         } else {

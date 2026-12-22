@@ -900,12 +900,13 @@ impl Game {
                     let small = if adx < ady { adx } else { ady };
                     let dist = adx.wrapping_add(ady).wrapping_sub(small >> 1);
                     let clip = 1200 * FRACUNIT;
-                    if dist > clip {
+                    // Map 8 of an episode has no cut-off, and a volume of at least 15.
+                    if dist > clip && self.gamemap != 8 {
                         return;
                     }
                     self.point_to_angle2(listener.x, listener.y, sx, sy);
                     let vol = if dist < 200 * FRACUNIT { 64 } else { 64 * (clip.wrapping_sub(dist) >> 16) / 1000 };
-                    if vol <= 0 {
+                    if vol <= 0 && self.gamemap != 8 {
                         return;
                     }
                 }
@@ -1093,14 +1094,16 @@ impl Game {
         }
     }
 
-    /// P_RadiusAttack with PIT_RadiusAttack (MAXRADIUS 32 units; blocks walked y-outer, x-inner as in C).
+    /// P_RadiusAttack with PIT_RadiusAttack (blocks walked y-outer, x-inner as in C). C's `(damage+MAXRADIUS)
+    /// <<FRACBITS` means 32 units of margin, but MAXRADIUS is already 32*FRACUNIT, so the shift overflows and drops it
+    /// (F-32): only the blocks within `damage` units are searched, and a thing just beyond them is spared.
     #[never_panics]
     fn radius_attack(&mut self, spot: usize, source: i32, damage: i32) {
         let sp = match self.mobj(spot) {
             Some(m) => m,
             None => return,
         };
-        let dist = damage.wrapping_add(32).wrapping_mul(65536);
+        let dist = damage.wrapping_add(32 * FRACUNIT).wrapping_mul(65536);
         let yh = sp.y.wrapping_add(dist).wrapping_sub(self.level.bmaporgy) >> 23;
         let yl = sp.y.wrapping_sub(dist).wrapping_sub(self.level.bmaporgy) >> 23;
         let xh = sp.x.wrapping_add(dist).wrapping_sub(self.level.bmaporgx) >> 23;
@@ -1334,7 +1337,7 @@ impl Game {
         let mut th = self.mobj(i)?;
         th.target = idx(source);
         th.angle = an;
-        let speed = info(mtype, 15);
+        let speed = self.speed_of(mtype);
         let a = an >> ANGLETOFINESHIFT;
         th.momx = fixed_mul(speed, finecosine(a));
         th.momy = fixed_mul(speed, finesine(a));
@@ -1850,8 +1853,74 @@ impl Game {
                 self.set_mobj_state(i, state_next(&self.world.states, mo.state));
             }
         } else if mo.flags & MF_COUNTKILL != 0 {
-            // respawnmonsters is off in this demo.
+            // Nightmare: a corpse rises again after 12 seconds, one chance in about fifty every 32 tics.
+            if self.world.skill != 4 {
+                return;
+            }
+            mo.movecount = mo.movecount.wrapping_add(1);
+            self.put_mobj(i, mo);
+            if mo.movecount < 12 * 35 || self.leveltime & 31 != 0 {
+                return;
+            }
+            if self.world.rng.p_random() > 4 {
+                return;
+            }
+            self.nightmare_respawn(i);
         }
+    }
+
+    /// A teleport fog at (x, y) on the floor of the subsector there, with its sound.
+    #[never_panics]
+    fn respawn_fog(&mut self, x: i32, y: i32, subsector: usize) {
+        let sec = if subsector < self.level.subsectors.len() { ux(self.level.subsectors[subsector].sector) } else { 0 };
+        let floor = if sec < self.level.sectors.len() { self.level.sectors[sec].floorheight } else { 0 };
+        match self.world.spawn_mobj(&self.level, x, y, floor, 39) {
+            Some(fog) => self.mobj_sound(fog, 35),
+            None => {}
+        }
+    }
+
+    /// P_NightmareRespawn: unless something stands at its spawn point, the monster comes back there and its corpse goes.
+    #[never_panics]
+    fn nightmare_respawn(&mut self, i: usize) {
+        let old = match self.mobj(i) {
+            Some(m) => m,
+            None => return,
+        };
+        let spawn = old.spawnpoint;
+        let x = (spawn.x as i32).wrapping_mul(FRACUNIT);
+        let y = (spawn.y as i32).wrapping_mul(FRACUNIT);
+        if !self.check_position(i, x, y) {
+            return;
+        }
+        self.respawn_fog(old.x, old.y, old.subsector);
+        match world::point_in_subsector(&self.level, x, y) {
+            Some(ss) => self.respawn_fog(x, y, ss),
+            None => {}
+        }
+        let z = if info(old.mtype, 21) & 256 != 0 { world::ONCEILINGZ } else { world::ONFLOORZ };
+        match self.world.spawn_mobj(&self.level, x, y, z, old.mtype) {
+            Some(n) => match self.mobj(n) {
+                Some(mut m) => {
+                    m.spawnpoint = spawn;
+                    m.angle = ANG90.wrapping_div(2).wrapping_mul(unsigned((spawn.angle as i32) / 45));
+                    if spawn.options & 8 != 0 {
+                        m.flags = m.flags | MF_AMBUSH;
+                    }
+                    m.reactiontime = 18;
+                    self.put_mobj(n, m);
+                }
+                None => {}
+            },
+            None => {}
+        }
+        self.remove_mobj(i);
+    }
+
+    /// mobjinfo[mtype].speed, with G_InitNew's nightmare change: the baron's, cacodemon's and imp's shots fly at 20.
+    #[total]
+    fn speed_of(&self, mtype: usize) -> i32 {
+        if self.world.skill == 4 && (mtype == 16 || mtype == 31 || mtype == 32) { 20 * FRACUNIT } else { info(mtype, 15) }
     }
 
     /// P_XYMovement. Sliding (P_SlideMove) and missiles are not ported yet.
@@ -1919,10 +1988,10 @@ impl Game {
                     };
                     if sky {
                         self.remove_mobj(i);
-                    } else {
-                        self.explode_missile(i);
+                        return;
                     }
-                    return;
+                    // The loop goes on: a missile that explodes in the first half of its step still tries the second.
+                    self.explode_missile(i);
                 } else {
                     let mut m = match self.mobj(i) {
                         Some(m) => m,
@@ -3335,7 +3404,7 @@ impl Game {
         };
         th.target = idx(pmo);
         th.angle = an;
-        let speed = info(mtype, 15);
+        let speed = self.speed_of(mtype);
         th.momx = fixed_mul(speed, finecosine(an >> ANGLETOFINESHIFT));
         th.momy = fixed_mul(speed, finesine(an >> ANGLETOFINESHIFT));
         th.momz = fixed_mul(speed, slope);

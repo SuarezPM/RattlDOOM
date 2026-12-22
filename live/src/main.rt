@@ -46,6 +46,74 @@ fn read_exact(buffer: &mut [u8]) -> bool {
     true
 }
 
+/// Menu records, sent in a ticcmd's place with `--menu` or `--title` (never part of the demo): 0x81 KEY 0 0 is a key
+/// press; 0x82 0 0 0 asks for a frame while the game waits.
+const REC_KEY: u8 = 129;
+const REC_WAIT: u8 = 130;
+
+/// Writes a frame: the palette, the screen with the menu over it, and with `status` four more bytes: whether the menu
+/// is showing, the action it decided (hud::menu::ACT_*), and that action's skill and episode.
+#[unconfined]
+#[partial]
+fn send(palette: &Vec<u8>, screen: &Vec<u8>, bytes: &[u8], wad: &wad::Wad, menu: &mut hud::menu::Menu, status: bool) -> bool {
+    if std::io::write_all(1, palette).is_err() {
+        return false;
+    }
+    if menu.showing() {
+        let mut over = Vec::new();
+        for &b in screen {
+            over.push(b);
+        }
+        menu.draw(&mut over, bytes, wad);
+        if std::io::write_all(1, &over).is_err() {
+            return false;
+        }
+    } else if std::io::write_all(1, screen).is_err() {
+        return false;
+    }
+    if status {
+        let four = [if menu.showing() { 1u8 } else { 0u8 }, menu.action, menu.skill, menu.episode];
+        menu.action = hud::menu::ACT_NONE;
+        return !std::io::write_all(1, &four).is_err();
+    }
+    true
+}
+
+/// The title page with the menu, until the input ends. Any key brings the menu up, as G_Responder does there.
+#[unconfined]
+#[partial]
+fn title(bytes: &[u8], wad: &wad::Wad, playpal: &[u8]) -> u8 {
+    let mut screen = Vec::new();
+    for _ in 0..64000 {
+        screen.push(0u8);
+    }
+    hud::menu::draw_title(&mut screen, bytes, wad);
+    let palette = frame::palette(playpal, 0);
+    let mut menu = hud::menu::new_menu();
+    let mut tics = 0i32;
+    loop {
+        let mut rec = [0u8; 4];
+        if !read_exact(&mut rec) {
+            return 0;
+        }
+        if rec[0] == REC_KEY {
+            if menu.showing() {
+                menu.key(rec[1], tics);
+            } else {
+                menu.start();
+            }
+        } else if rec[0] == REC_WAIT {
+            menu.ticker();
+            tics = tics.wrapping_add(1);
+            if !send(&palette, &screen, bytes, wad, &mut menu, true) {
+                return 0;
+            }
+        } else {
+            return 0;
+        }
+    }
+}
+
 #[unconfined]
 #[partial]
 fn main() -> u8 {
@@ -60,16 +128,25 @@ fn main() -> u8 {
     };
     // `--pos`: after each frame, also the console player's x, y, angle, health, then gamestate and gamemap, six
     // little-endian 32-bit words, for test drivers that steer (tools/live/route.py). The shim does not ask for them.
-    let pos = match args.next() {
-        Some(a) => a.as_bytes() == b"--pos",
-        None => false,
-    };
+    // `--menu`: menu records are read and every frame ends with four status bytes. `--title`: only the title page
+    // and its menu, no game and no header.
+    let mut pos = false;
+    let mut with_menu = false;
+    let mut only_title = false;
+    match args.next() {
+        Some(a) => {
+            pos = a.as_bytes() == b"--pos";
+            with_menu = a.as_bytes() == b"--menu";
+            only_title = a.as_bytes() == b"--title";
+        }
+        None => {}
+    }
     let bytes = match std::fs::read(wadpath) {
         Ok(b) => b,
         Err(_) => return fail("cannot read the WAD\n"),
     };
     let mut header = [0u8; 13];
-    if !read_exact(&mut header) {
+    if !only_title && !read_exact(&mut header) {
         return fail("no demo header on standard input\n");
     }
     let mut demo = Vec::new();
@@ -92,6 +169,9 @@ fn main() -> u8 {
         },
         None => return fail("no PLAYPAL\n"),
     };
+    if only_title {
+        return title(&bytes, &wad, playpal);
+    }
     let mut sky = 0;
     let mut t = 0;
     while t < data.textures.len() {
@@ -121,13 +201,27 @@ fn main() -> u8 {
     // Whether the frame due before the next tic was written (game::Demo's own flag, which it keeps private).
     let mut drawn = false;
     let mut ended = false;
+    let mut menu = hud::menu::new_menu();
+    let mut palette = frame::palette(playpal, 0);
     loop {
         if !(d.gametic >= 2 && !drawn) && !ended {
             // A tic is due: one ticcmd per player in game, or the marker at end of input.
             let mut k = 0;
             while k < players {
                 let mut cmd = [0u8; 4];
-                if read_exact(&mut cmd) && cmd[0] != 128 {
+                let got = read_exact(&mut cmd);
+                if got && with_menu && cmd[0] == REC_KEY {
+                    menu.key(cmd[1], d.gametic);
+                    continue;
+                }
+                if got && with_menu && cmd[0] == REC_WAIT {
+                    menu.ticker();
+                    if !send(&palette, &view.screen, &bytes, &wad, &mut menu, true) {
+                        return 0;
+                    }
+                    continue;
+                }
+                if got && cmd[0] != 128 {
                     for &b in &cmd {
                         d.game.demo.push(b);
                     }
@@ -138,6 +232,9 @@ fn main() -> u8 {
                 }
                 k += 1;
             }
+        }
+        if !(d.gametic >= 2 && !drawn) {
+            menu.ticker();
         }
         match d.step(&bytes, &wad) {
             Step::Frame(_, _) => {
@@ -171,10 +268,8 @@ fn main() -> u8 {
                     messages.draw(&mut view.screen, &bytes, &wad);
                 }
                 let pal = frame::palette_index(g.player.damagecount, g.player.bonuscount, g.player.powers[1], g.player.powers[3]);
-                if std::io::write_all(1, &frame::palette(playpal, pal)).is_err() {
-                    return 0;
-                }
-                if std::io::write_all(1, &view.screen).is_err() {
+                palette = frame::palette(playpal, pal);
+                if !send(&palette, &view.screen, &bytes, &wad, &mut menu, with_menu) {
                     return 0;
                 }
                 if pos {
