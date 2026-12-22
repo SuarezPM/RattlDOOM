@@ -3,6 +3,8 @@
 // background copy first; drawing the background and every widget each frame gives the same pixels.
 #![targets("x86_64-linux")]
 
+pub mod inter;
+
 use render::lump_range;
 use wad::{Wad, check_num_for_name};
 

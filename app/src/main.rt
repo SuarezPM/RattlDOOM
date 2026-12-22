@@ -118,32 +118,36 @@ fn main() -> u8 {
     let mut messages = hud::new_messages();
     let mut st_starts = 0u32;
     loop {
-        match d.step() {
+        match d.step(&bytes, &wad) {
             Step::Frame(i, _) => {
                 let g = &d.game;
-                if g.player.mo >= g.world.mobjs.len() {
-                    return fail("no player\n");
-                }
-                let p = g.world.mobjs[g.player.mo];
-                if p.subsector >= g.level.subsectors.len() {
-                    return fail("bad subsector\n");
-                }
-                view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.player.extralight, g.player.fixedcolormap);
-                let ps = [
-                    (g.player.psprites[0].state, g.player.psprites[0].sx, g.player.psprites[0].sy),
-                    (g.player.psprites[1].state, g.player.psprites[1].sx, g.player.psprites[1].sy),
-                ];
-                let sec = g.level.subsectors[p.subsector].sector;
-                let light = if sec >= 0 && (sec as usize) < g.level.sectors.len() {
-                    g.level.sectors[sec as usize].lightlevel as i32
+                if g.gamestate == play::inter::GS_INTERMISSION {
+                    hud::inter::draw(&mut view.screen, &bytes, &wad, &g.inter);
                 } else {
-                    0
-                };
-                view.animtime = g.leveltime.wrapping_sub(1);
-                view.render(&bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
-                let s = shown(g);
-                bar.draw(&mut view.screen, &bytes, &wad, &s, &face, false);
-                messages.draw(&mut view.screen, &bytes, &wad);
+                    if g.player.mo >= g.world.mobjs.len() {
+                        return fail("no player\n");
+                    }
+                    let p = g.world.mobjs[g.player.mo];
+                    if p.subsector >= g.level.subsectors.len() {
+                        return fail("bad subsector\n");
+                    }
+                    view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.player.extralight, g.player.fixedcolormap);
+                    let ps = [
+                        (g.player.psprites[0].state, g.player.psprites[0].sx, g.player.psprites[0].sy),
+                        (g.player.psprites[1].state, g.player.psprites[1].sx, g.player.psprites[1].sy),
+                    ];
+                    let sec = g.level.subsectors[p.subsector].sector;
+                    let light = if sec >= 0 && (sec as usize) < g.level.sectors.len() {
+                        g.level.sectors[sec as usize].lightlevel as i32
+                    } else {
+                        0
+                    };
+                    view.animtime = g.leveltime.wrapping_sub(1);
+                    view.render(&bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
+                    let s = shown(g);
+                    bar.draw(&mut view.screen, &bytes, &wad, &s, &face, false);
+                    messages.draw(&mut view.screen, &bytes, &wad);
+                }
                 let pal = frame::palette_index(g.player.damagecount, g.player.bonuscount, g.player.powers[1], g.player.powers[3]);
                 let file = frame::bmp(&view.screen, playpal, pal);
                 let mut f = match std::fs::File::create(name(i)) {
@@ -155,6 +159,10 @@ fn main() -> u8 {
                 }
             }
             Step::Tic(_) => {
+                if d.game.gamestate == play::inter::GS_INTERMISSION {
+                    // G_Ticker runs WI_Ticker alone: no ST_Ticker, no HU_Ticker.
+                    continue;
+                }
                 let s = shown(&d.game);
                 if d.game.st_starts != st_starts {
                     st_starts = d.game.st_starts;

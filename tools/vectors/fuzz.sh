@@ -13,7 +13,7 @@ for c in core os access heap global alloc std; do args+=("$c=$B/$c/$c.rti$earlie
   "play=$rl/crates/play/src/lib.rt$earlier,fixed,info,level,random,tables,thinkers,wad,world" \
   "game=$rl/crates/game/src/lib.rt$earlier,play,wad" \
   "render=$rl/crates/render/src/lib.rt$earlier,fixed,info,level,tables,wad,world" \
-  "hud=$rl/crates/hud/src/lib.rt$earlier,level,render,wad,world" \
+  "hud=$rl/crates/hud/src/lib.rt$earlier,level,play,render,wad,world" \
   "fuzzmain=$here/fuzzmain.rt$earlier,game,level,play,wad,world,thinkers,render,hud"
 wadfile=$WAD
 # run.sh's demo (71 tics and the end marker), with its map byte set to E1M1.

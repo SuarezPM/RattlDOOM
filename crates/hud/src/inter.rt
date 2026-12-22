@@ -1,0 +1,215 @@
+// The intermission's drawing: wi_stuff.c WI_Drawer for a single-player game (WI_drawStats, WI_drawShowNextLoc,
+// WI_drawNoState and what they call), Chocolate Doom 3.1.1, GPL-2.0-or-later, gamemode retail. The state it shows is
+// play::inter::Inter; patches are looked up by name, as WI_loadUnloadData names them.
+use play::inter::{Inter, STAT_COUNT};
+use wad::Wad;
+
+use crate::{draw_patch, patch_box, patch_width};
+
+const WI_TITLEY: i32 = 2;
+const SP_STATSX: i32 = 50;
+const SP_STATSY: i32 = 50;
+const SP_TIMEX: i32 = 16;
+const SP_TIMEY: i32 = 168;
+
+/// lnodes: where each level of episodes 1–3 is on its map.
+static LNODES: [[(i32, i32); 9]; 3] = [
+    [(185, 164), (148, 143), (69, 122), (209, 102), (116, 89), (166, 55), (71, 56), (135, 29), (71, 24)],
+    [(254, 25), (97, 50), (188, 64), (128, 78), (214, 92), (133, 130), (208, 136), (148, 140), (235, 158)],
+    [(156, 168), (48, 154), (174, 95), (265, 75), (130, 48), (279, 23), (198, 48), (140, 25), (281, 136)],
+];
+
+/// The low decimal digit of `v` as a character.
+#[total]
+fn dig(v: i32) -> u8 {
+    let d = if v >= 0 { v % 10 } else { 0 };
+    if d >= 0 && d < 10 { b'0' + d as u8 } else { b'0' }
+}
+
+/// "WILV%d%d": a level's name.
+#[total]
+fn lname(epsd: i32, level: i32) -> [u8; 6] {
+    [b'W', b'I', b'L', b'V', dig(epsd), dig(level)]
+}
+
+/// WI_drawNum: right-aligned digits; at least `digits` of them, or as many as needed if it is negative. Returns the
+/// new x. The single-player screen draws no negative number, so WIMINUS is left out.
+#[never_panics]
+fn draw_num(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, x: i32, y: i32, n: i32, digits: i32) -> i32 {
+    let fontwidth = patch_width(bytes, wad, b"WINUM0");
+    // "if non-number, do not draw it"
+    if n == 1994 || n < 0 {
+        return 0;
+    }
+    let mut left = digits;
+    if digits < 0 {
+        left = 1;
+        let mut t = n / 10;
+        for _ in 0..10 {
+            if t == 0 {
+                break;
+            }
+            t = t / 10;
+            left = left.wrapping_add(1);
+        }
+    }
+    let mut x = x;
+    let mut n = n;
+    for _ in 0..left {
+        x = x.wrapping_sub(fontwidth);
+        draw_patch(screen, bytes, wad, &[b'W', b'I', b'N', b'U', b'M', dig(n)], x, y);
+        n = n / 10;
+    }
+    x
+}
+
+/// WI_drawPercent.
+#[never_panics]
+fn draw_percent(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, x: i32, y: i32, p: i32) {
+    if p < 0 {
+        return;
+    }
+    draw_patch(screen, bytes, wad, b"WIPCNT", x, y);
+    draw_num(screen, bytes, wad, x, y, p, -1);
+}
+
+/// WI_drawTime: minutes and seconds (and hours), or "sucks" past 61·59 seconds.
+#[never_panics]
+fn draw_time(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, x: i32, y: i32, t: i32) {
+    if t < 0 {
+        return;
+    }
+    if t > 61 * 59 {
+        draw_patch(screen, bytes, wad, b"WISUCKS", x.wrapping_sub(patch_width(bytes, wad, b"WISUCKS")), y);
+        return;
+    }
+    let colon = patch_width(bytes, wad, b"WICOLON");
+    let mut x = x;
+    let mut rest = t;
+    let mut first = true;
+    // rest is C's t / div: at most two rounds for t <= 61·59.
+    for _ in 0..3 {
+        x = draw_num(screen, bytes, wad, x, y, rest % 60, 2).wrapping_sub(colon);
+        rest = rest / 60;
+        if first || rest != 0 {
+            draw_patch(screen, bytes, wad, b"WICOLON", x, y);
+        }
+        first = false;
+        if rest == 0 {
+            break;
+        }
+    }
+}
+
+/// A patch centred on the screen's width.
+#[never_panics]
+fn centred(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], y: i32) {
+    let x = 320i32.wrapping_sub(patch_width(bytes, wad, name)).wrapping_div(2);
+    draw_patch(screen, bytes, wad, name, x, y);
+}
+
+/// WI_TITLEY plus five quarters of the height of a level's name.
+#[never_panics]
+fn below_title(bytes: &[u8], wad: &Wad, name: &[u8]) -> i32 {
+    let (_, _, _, h) = patch_box(bytes, wad, name);
+    WI_TITLEY.wrapping_add(h.wrapping_mul(5).wrapping_div(4))
+}
+
+/// WI_drawEL: "Entering" and the next level's name.
+#[never_panics]
+fn draw_el(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, w: &Inter) {
+    let name = lname(w.epsd, w.next);
+    centred(screen, bytes, wad, b"WIENTER", WI_TITLEY);
+    centred(screen, bytes, wad, &name, below_title(bytes, wad, &name));
+}
+
+/// Whether a patch at (x, y) lies on the screen, as WI_drawOnLnode asks.
+#[never_panics]
+fn fits(bytes: &[u8], wad: &Wad, name: &[u8], x: i32, y: i32) -> bool {
+    let (lo, to, w, h) = patch_box(bytes, wad, name);
+    let left = x.wrapping_sub(lo);
+    let top = y.wrapping_sub(to);
+    left >= 0 && left.wrapping_add(w) < 320 && top >= 0 && top.wrapping_add(h) < 200
+}
+
+/// WI_drawOnLnode: the first of the patches that fits at level n's place, if any.
+#[never_panics]
+fn on_lnode(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, epsd: i32, n: i32, a: &[u8], b: &[u8]) {
+    if epsd < 0 || epsd > 2 || n < 0 || n > 8 {
+        return;
+    }
+    let (x, y) = LNODES[epsd as usize][n as usize];
+    if fits(bytes, wad, a, x, y) {
+        draw_patch(screen, bytes, wad, a, x, y);
+    } else if b.len() > 0 && fits(bytes, wad, b, x, y) {
+        draw_patch(screen, bytes, wad, b, x, y);
+    }
+}
+
+/// WI_slamBackground and WI_drawAnimatedBack.
+#[never_panics]
+fn background(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, w: &Inter) {
+    if w.epsd > 2 {
+        draw_patch(screen, bytes, wad, b"INTERPIC", 0, 0);
+        return;
+    }
+    draw_patch(screen, bytes, wad, &[b'W', b'I', b'M', b'A', b'P', dig(w.epsd)], 0, 0);
+    let mut i = 0;
+    let mut j: i32 = 0;
+    while i < w.nanims && i < 10 {
+        let a = w.anims[i];
+        if a.ctr >= 0 {
+            // "HACK ALERT!": episode 2's ninth animation shows the fifth's patches.
+            let k = if w.epsd == 1 && j == 8 { 4 } else { j };
+            let name = [b'W', b'I', b'A', dig(w.epsd), b'0', dig(k), b'0', dig(a.ctr)];
+            draw_patch(screen, bytes, wad, &name, a.x, a.y);
+        }
+        i += 1;
+        j = j.wrapping_add(1);
+    }
+}
+
+/// WI_Drawer: the whole screen for the intermission's present state.
+#[never_panics]
+pub fn draw(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, w: &Inter) {
+    background(screen, bytes, wad, w);
+    if w.state == STAT_COUNT {
+        // WI_drawLF: the level's name and "Finished!".
+        let name = lname(w.epsd, w.last);
+        centred(screen, bytes, wad, &name, WI_TITLEY);
+        centred(screen, bytes, wad, b"WIF", below_title(bytes, wad, &name));
+        let (_, _, _, h) = patch_box(bytes, wad, b"WINUM0");
+        let lh = h.wrapping_mul(3).wrapping_div(2);
+        let y2 = SP_STATSY.wrapping_add(lh);
+        let y3 = y2.wrapping_add(lh);
+        draw_patch(screen, bytes, wad, b"WIOSTK", SP_STATSX, SP_STATSY);
+        draw_percent(screen, bytes, wad, 320 - SP_STATSX, SP_STATSY, w.cnt_kills);
+        draw_patch(screen, bytes, wad, b"WIOSTI", SP_STATSX, y2);
+        draw_percent(screen, bytes, wad, 320 - SP_STATSX, y2, w.cnt_items);
+        draw_patch(screen, bytes, wad, b"WISCRT2", SP_STATSX, y3);
+        draw_percent(screen, bytes, wad, 320 - SP_STATSX, y3, w.cnt_secret);
+        draw_patch(screen, bytes, wad, b"WITIME", SP_TIMEX, SP_TIMEY);
+        draw_time(screen, bytes, wad, 160 - SP_TIMEX, SP_TIMEY, w.cnt_time);
+        if w.epsd < 3 {
+            draw_patch(screen, bytes, wad, b"WIPAR", 160 + SP_TIMEX, SP_TIMEY);
+            draw_time(screen, bytes, wad, 320 - SP_TIMEX, SP_TIMEY, w.cnt_par);
+        }
+        return;
+    }
+    // WI_drawShowNextLoc; WI_drawNoState is the same with the pointer on (play::inter sets it).
+    if w.epsd <= 2 {
+        let last = if w.last == 8 { w.next.wrapping_sub(1) } else { w.last };
+        for i in 0..9 {
+            if i <= last {
+                on_lnode(screen, bytes, wad, w.epsd, i, b"WISPLAT", b"");
+            }
+        }
+        if w.didsecret {
+            on_lnode(screen, bytes, wad, w.epsd, 8, b"WISPLAT", b"");
+        }
+        if w.snl_pointeron {
+            on_lnode(screen, bytes, wad, w.epsd, w.next, b"WIURH0", b"WIURH1");
+        }
+    }
+    draw_el(screen, bytes, wad, w);
+}

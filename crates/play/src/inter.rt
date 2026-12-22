@@ -421,6 +421,8 @@ impl Game {
     #[total]
     fn init_no_state(&mut self) {
         self.inter.state = NO_STATE;
+        // WI_drawNoState sets it when it draws, one frame per tic; it stays on into the next intermission.
+        self.inter.snl_pointeron = true;
         self.inter.acceleratestage = 0;
         self.inter.cnt = 10;
     }
