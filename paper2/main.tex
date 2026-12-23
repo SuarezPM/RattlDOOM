@@ -26,7 +26,7 @@ predicted 12\,\%. Even among the \nInside{} inside the functions that a rule spe
 
 \hspace*{1em}\textbf{The rules people would write are often false.} Of fifteen sentences that we took for rules, the C program broke four. A locked door in Doom \emph{can} open without its key.
 
-\hspace*{1em}\textbf{Writing the rule isn't the hard part.} In \nXRuns{} conversations with four models, agents that saw a sentence and a signature, but no code, wrote a contract that the prover accepted in \nXAcc, and \nXWhole{} of these refused every wrong version that we had prepared.
+\hspace*{1em}\textbf{Writing the rule isn't the hard part.} In \nXRuns{} conversations with four models, agents that saw a sentence and a signature, but no code, wrote \nXWhole{} contracts that the prover accepted and that refused every wrong version that we had prepared.
 What is hard is to know which rules there are.
 
 \smallskip\noindent\textbf{Keywords:} program verification, specifications, AI agents, mutation analysis, Rattle, Doom.
@@ -102,7 +102,7 @@ the prover, one failed proof at a time, or not at all: a rule that is false for 
 We recommend the order. To ask the running program costs minutes, and a sentence that survives a million occasions is worth a proof.
 
 \section{Proving the Rules}
-Twelve rules were proved in \minRules{} minutes of an agent's work (\tokRules{} output tokens), as 77 clauses over 8{,}000 lines of game rules, with 119 lines of definitions and proofs in AnTT. The time to prove the crate didn't grow. For each rule we planted at least one wrong change, 21 in all, and the prover
+Twelve rules were proved in \minRules{} minutes of an agent's work (\tokRules{} output tokens), as 77 clauses over 8{,}000 lines of game rules, with 119 lines of definitions and proofs in AnTT. The time to prove the crate didn't grow. The proved program runs 1.96 times the instructions of the same source built without proofs at the highest optimization; we didn't separate the part of the rules. For each rule we planted at least one wrong change, 21 in all, and the prover
 refused every one; it accepted two harmless changes. Three things decided what could be proved.
 
 \paragraph{A rule needs a place to stand.} Most rules were first a line or two in the middle of a long function, and there the prover lost them among the function's other facts. Moved to a small function of their own (what armour takes, how an explosion fades, where a door stops) they were proved at once.
@@ -136,7 +136,7 @@ the pain animation, and a rule about invulnerability is silent about all of it.
 drawn, how fast an imp's fireball flies. To specify it is to write the program again. Where that is needed, a running reference does it better: the comparison with C sees all \nAlter{} of them, by definition, in seconds.
 
 \subsection{What the Rules Saw and the Tests Didn't}
-\nExtras{} further changes were refused by a rule alone, though they hadn't altered any of the 131{,}384 tics. Our plan counts these as false alarms. They aren't (Table~\ref{tab:extra}). We ran each on 798 more sessions, a check that wasn't in the plan. One, a damage that goes below zero, shows in 153 of them. One opens yellow locked
+Three further changes were refused by a rule alone, though they hadn't altered any of the 131{,}384 tics. Our plan counts these as false alarms. They aren't (Table~\ref{tab:extra}). We ran each on 798 more sessions, a check that wasn't in the plan. One, a damage that goes below zero, shows in 153 of them. One opens yellow locked
 switches without the key, and shows in two. One leaves the wrong player selected after a kill; reading says that it is wrong, and no session shows it.
 
 \begin{table}[t]\centering\small\setlength{\tabcolsep}{3pt}
@@ -157,7 +157,7 @@ If rules are few, perhaps because they are hard to write, agents could help. We 
 with clauses, which we put on the right code and proved with the default tactic; if they were refused it got the messages, up to eight times. A contract is \emph{whole} if it refuses the four wrong versions, and \emph{empty} if none. The models were Claude Opus~5.6 and Sonnet~5.6, DeepSeek V4.1 Flash and Muse Ember~1.1, without
 tools, with Rattle's manual, two conversations for each rule.
 
-In \nXRuns{} conversations, \nXAcc{} contracts were accepted, \nXFirst{} of them at the first answer. \nXWhole{} were whole, \nXPartial{} partial and \nXEmpty{} empty. We had predicted that one in ten would be empty.
+All \nXRuns{} conversations ended with an accepted contract, \nXFirst{} of them at the first answer, and all \nXWhole{} contracts were whole. We had predicted that up to one in ten would be empty.
 
 This is a ceiling, and a narrow result: the functions were small, the sentence was right, and somebody had already found the place where the rule is decided. That was the work. Once it is done, today's models can write the contract.
 
@@ -184,7 +184,7 @@ cheat code that gives all keys didn't break rule 2 only because we had proved it
 
 \section{Related Work}
 Knüppel et al. mutate Java programs with contracts and ask the KeY prover which mutants survive, to show how incomplete a specification is~\cite{knuppel}. Spec-Harness measures the pre- and postconditions that language models write, without running the code~\cite{specharness}. Vempaty et al. describe verified code whose
-proofs say nothing~\cite{vacuous}. These look at the contracts of functions; we ask what rules of a whole program buy, and take the C program as the judge of which mutants matter.
+proofs say nothing~\cite{vacuous}. These look at the contracts of functions; we ask what rules of a whole program buy, and take the C program as the judge of which mutants matter. Two companion studies look at the contracts of public Rattle projects~\cite{whatproved} and at the compiler's reading of a program~\cite{twinrattle}.
 
 GameLogicBench checks rules of games at every tick by running them, on tasks for coding agents~\cite{gamelogic}. In the Lean world, \emph{(Lean)DOOM} proves facts of arithmetic and geometry~\cite{leandoom}, and a project on top of it proves complete passages through maps, for given inputs~\cite{leanproofs}. Our rules are about every level
 and every input, and about much less. At the other end, Kaashoek and Zeldovich proved the xv6 kernel functionally correct with agents~\cite{xvsix}: with a full specification, the middle that we study isn't needed. A constant number of mutants gives a good estimate whatever the size of the program~\cite{gopinath}.
@@ -196,7 +196,7 @@ and every input, and about much less. At the other end, Kaashoek and Zeldovich p
 \paragraph{Equality.} Whether a change alters the game is judged on recorded sessions. Section~\ref{sec:ladder} shows that this misses some. Of the \nSame{} changes that seemed to alter nothing, \nSameRef{} are refused, and some of these are errors too.
 \paragraph{Small numbers.} The rules' part of the ladder is two programs, or five. The interval is what the reader should remember.
 \paragraph{The judge has an author.} The same models wrote the port, the rules and the tools, and logged their own errors. The commits, the C program and the prover don't depend on them.
-\paragraph{Trust.} The verdict trusts AnTT's kernel and Rattle's front end, both days old and not maintained by their authors. The sound card's mixing, the window and the keyboard are C, outside the proofs.
+\paragraph{Trust.} The verdict of all crates and both programs was repeated from nothing, with Rattle's library, in 512 seconds. It trusts AnTT's kernel and Rattle's front end, both days old and not maintained by their authors. The sound card's mixing, the window and the keyboard are C, outside the proofs.
 
 \section{Conclusion}
 We asked a proved program for twelve more things, and it gave them, for every level and every input, in half an hour. Then we counted: of \nAlter{} wrong games, \nFree{} still pass. Rules like ours don't make a program right. They make a few things impossible, and it is worth choosing which.

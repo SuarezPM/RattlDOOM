@@ -17,6 +17,10 @@ Four strips are C. Four are Rattle.
 
 The equality with C is tested, not proved. That difference is the subject of the paper.
 
+<a href="media/door.mp4"><img src="media/door.webp" width="100%" alt="A red door without its key, twice. The right game asks for the key. The one with a single operator changed opens, and was proved too, until a rule was asked for"></a>
+
+One operator apart. Both were proved safe; the [rule](LAWS.md) tells them apart.
+
 ## The paper
 
 ***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex), DOI [10.5281/zenodo.25563812](https://doi.org/10.5281/zenodo.25563812))
@@ -65,24 +69,26 @@ There are no `axioms` and no `proved = False` in the release targets. `//app:rat
 
 | crate | .rt lines | .antt lines | proof time (s) |
 |---|---:|---:|---:|
-| play | 8025 | 6 | 41.7 |
-| render | 2881 | 95 | 20.0 |
-| tables | 1431 | 1067 | 14.2 |
-| hud | 1328 | 6 | 40.6 |
-| info | 1206 | 0 | 5.3 |
-| world | 1113 | 6 | 21.4 |
-| level | 924 | 95 | 10.8 |
-| live | 324 | 6 | 17.5 |
-| thinkers | 241 | 24 | 184.7 |
-| app | 198 | 6 | 23.5 |
-| wad | 134 | 117 | 323.7 |
-| game | 96 | 6 | 104.8 |
-| frame | 84 | 22 | 169.8 |
-| random | 53 | 6 | 139.8 |
-| fixed | 44 | 38 | 150.4 |
-| **total** | **18082** | **1500** | **1268** |
+| play | 9453 | 119 | 47.7 |
+| render | 2949 | 95 | 25.7 |
+| hud | 2043 | 6 | 122.3 |
+| tables | 1431 | 1067 | 56.5 |
+| info | 1206 | 0 | 31.7 |
+| world | 1113 | 6 | 27.8 |
+| level | 924 | 95 | 115.4 |
+| automap | 672 | 6 | 19.8 |
+| live | 647 | 6 | 32.9 |
+| sound | 347 | 6 | 65.4 |
+| thinkers | 241 | 24 | 146.1 |
+| app | 198 | 6 | 9.2 |
+| wad | 134 | 117 | 112.2 |
+| game | 96 | 6 | 4.4 |
+| frame | 90 | 22 | 10.1 |
+| random | 53 | 6 | 238.6 |
+| fixed | 44 | 38 | 121.4 |
+| **total** | **21641** | **1625** | **1187** |
 
-Source: `data/tiers.jsonl`, run `01MAFGCY2KXVZT648WMN4BW2X2`.
+Source: `data/tiers.jsonl`, run `01MAHNWN8QHHYAJQ9AHQXF4SBH`.
 
 ## What Doom hid
 
