@@ -3,7 +3,8 @@
   ladder.py run WORK N      mutants 0 to N-1, three at a time; writes WORK/res/ID.json (skips those done)"""
 import concurrent.futures as cf, json, pathlib, random, re, shutil, subprocess, sys, time
 RL = pathlib.Path(__file__).resolve().parents[2]; cmd, W = sys.argv[1], pathlib.Path(sys.argv[2]).resolve(); N = int(sys.argv[3]) if len(sys.argv) > 3 else 0
-sys.argv = ["mutants.py", "x", str(RL.parent / "lab/scratch/rl-mut")]; sys.path[:0] = [str(RL / "experiments"), str(RL / "tools/laws")]; import mutants as m, laws
+sys.argv = ["mutants.py", "x", str(RL.parent / "lab/scratch/rl-mut")]; sys.path[:0] = [str(RL / "experiments"), str(RL / "tools/laws")]; import mutants as m
+if (W / "frozen").exists(): m.RL = W / "frozen"   # nothing that this batch reads may change under it
 SRC = W / "play/src"
 def sites():
     out = []
@@ -32,7 +33,7 @@ def prove(src, w, strip=False):
     t = (W / "play.dev").read_text(); c = next(l for l in t.split("\n") if " theorem --threads" in l).replace('"$(nproc)"', "4").replace("crates/play/src/", f"{src}/")
     for d in ("proofs", "specs"): c = c.replace(f"crates/play/{d}", f"{W}/{'bare' if strip else 'play'}/{d}")
     st = w / f"state{int(strip)}"; subprocess.run(["cp", "-r", "--reflink=auto", W / "state", st], check=True)
-    try: p = subprocess.run(["bash", "-c", f"state={st}; set --; {c}"], cwd=f"{RL}/bazel-bin/crates/play/play.dev.runfiles/_main", capture_output=True, text=True, timeout=600)
+    try: p = subprocess.run(["bash", "-c", f"state={st}; set --; {c}"], cwd=W / "runfiles/_main", capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired: return None, "timeout"
     return p.returncode == 0, p.stdout + p.stderr
 def one(i, s):
@@ -58,6 +59,8 @@ def one(i, s):
 if __name__ == "__main__":
     if cmd == "prepare":
         for d in ("res", "w"): (W / d).mkdir(parents=True, exist_ok=True)
+        (W / "frozen/tools").mkdir(parents=True); shutil.copytree(RL / "crates", W / "frozen/crates"); shutil.copytree(RL / "tools/vectors", W / "frozen/tools/vectors")
+        shutil.copytree(RL / "bazel-bin/crates/play/play.dev.runfiles", W / "runfiles")
         shutil.copytree(RL / "crates/play", W / "play"); (W / "bare/specs").mkdir(parents=True); (W / "bare/proofs").mkdir()
         (W / "bare/specs/Lib.antt").write_text("-- none\n"); (W / "bare/proofs/Invariants.antt").write_text("from RattleGenerated.Prelude use ThisTarget\nmod invariants ⦃this_target : ThisTarget⦄ where\n")
         (W / "bare/proofs/Lib.antt").write_text("from RattleGenerated.Prelude use ThisTarget\nmod proofs ⦃this_target : ThisTarget⦄ where\n\nfrom Rattle.core.specs.Lemmas.Auto use auto\n\npub ruleset default_tactic = (auto)\n")
