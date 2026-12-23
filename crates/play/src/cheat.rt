@@ -1,0 +1,266 @@
+// The cheats (ST_Responder of st_stuff.c and m_cheat.c, Chocolate Doom 3.1.1, GPL-2.0-or-later). They change the game from outside its
+// tics, so a demo doesn't hold them. The rules still stand: idkfa gives every key, but not by picking anything up.
+use crate::Game;
+
+const SEQ: [([u8; 11], usize); 16] = [
+    ([105, 100, 100, 113, 100, 0, 0, 0, 0, 0, 0], 5), // iddqd
+    ([105, 100, 102, 97, 0, 0, 0, 0, 0, 0, 0], 4), // idfa
+    ([105, 100, 107, 102, 97, 0, 0, 0, 0, 0, 0], 5), // idkfa
+    ([105, 100, 109, 117, 115, 0, 0, 0, 0, 0, 0], 5), // idmus
+    ([105, 100, 115, 112, 105, 115, 112, 111, 112, 100, 0], 10), // idspispopd
+    ([105, 100, 98, 101, 104, 111, 108, 100, 118, 0, 0], 9), // idbeholdv
+    ([105, 100, 98, 101, 104, 111, 108, 100, 115, 0, 0], 9), // idbeholds
+    ([105, 100, 98, 101, 104, 111, 108, 100, 105, 0, 0], 9), // idbeholdi
+    ([105, 100, 98, 101, 104, 111, 108, 100, 114, 0, 0], 9), // idbeholdr
+    ([105, 100, 98, 101, 104, 111, 108, 100, 97, 0, 0], 9), // idbeholda
+    ([105, 100, 98, 101, 104, 111, 108, 100, 108, 0, 0], 9), // idbeholdl
+    ([105, 100, 98, 101, 104, 111, 108, 100, 0, 0, 0], 8), // idbehold
+    ([105, 100, 99, 104, 111, 112, 112, 101, 114, 115, 0], 10), // idchoppers
+    ([105, 100, 109, 121, 112, 111, 115, 0, 0, 0, 0], 7), // idmypos
+    ([105, 100, 99, 108, 101, 118, 0, 0, 0, 0, 0], 6), // idclev
+    ([105, 100, 100, 116, 0, 0, 0, 0, 0, 0, 0], 4), // iddt
+];
+const GOD: usize = 0;
+const FA: usize = 1;
+const KFA: usize = 2;
+const MUS: usize = 3;
+const NOCLIP: usize = 4;
+const BEHOLD: usize = 5;
+const CHOPPERS: usize = 12;
+const MYPOS: usize = 13;
+const CLEV: usize = 14;
+/// iddt, which is the automap's.
+pub const MAP: usize = 15;
+
+/// Messages (hud::message_text), from STSTR_DQDON on.
+pub const MSG_CHEAT: i32 = 3050;
+/// idmypos: the text is made from the player's place.
+pub const MSG_MYPOS: i32 = 3070;
+
+/// How much of each sequence has been typed (cheatseq_t).
+#[derive(Drop)]
+pub struct Cheats {
+    read: [usize; 16],
+    params: [usize; 16],
+    first: [u8; 16],
+    /// cheat_noclip, which a DEHACKED patch in the WAD may change (Freedoom's says idclip).
+    noclip: ([u8; 11], usize),
+}
+
+/// What a letter did outside the game's state: a new level (idclev), or nothing.
+#[derive(Clone, Copy, Drop)]
+pub struct Warp {
+    pub episode: i32,
+    pub map: i32,
+}
+
+#[never_panics]
+pub fn new_cheats(bytes: &[u8], wad: &wad::Wad) -> Cheats {
+    Cheats { read: [0; 16], params: [0; 16], first: [0; 16], noclip: noclip_of(bytes, wad) }
+}
+
+/// "No Clipping 1 = ..." of the DEHACKED lump, up to ten letters; else idspispopd.
+#[never_panics]
+fn noclip_of(bytes: &[u8], wad: &wad::Wad) -> ([u8; 11], usize) {
+    let own = SEQ[NOCLIP];
+    let d = match wad::check_num_for_name(wad, b"DEHACKED") {
+        Some(l) => match level::lump_bytes(bytes, wad, l) {
+            Some(d) => d,
+            None => return own,
+        },
+        None => return own,
+    };
+    let key = b"No Clipping 1 = ";
+    for i in 0..d.len() {
+        if world::eq_at(&d, i, i.wrapping_add(16), key) {
+            let mut seq = [0u8; 11];
+            let mut n = 0;
+            while n < 10 {
+                let c = world::byte_at(&d, i.wrapping_add(16).wrapping_add(n));
+                if c < b'a' || c > b'z' {
+                    break;
+                }
+                seq[n] = c;
+                n += 1;
+            }
+            return if n > 0 { (seq, n) } else { own };
+        }
+    }
+    own
+}
+
+impl Cheats {
+    /// cht_CheckCheat: the parameters if the sequence is complete.
+    #[total]
+    pub fn check(&mut self, k: usize, key: u8) -> Option<(u8, u8)> {
+        if k >= 16 {
+            return None;
+        }
+        let (seq, n) = if k == NOCLIP { self.noclip } else { SEQ[k] };
+        let want = if k == MUS || k == CLEV { 2 } else { 0 };
+        let mut second = 0;
+        if self.read[k] < n {
+            let at = self.read[k];
+            self.read[k] = if at < 11 && seq[at] == key { at + 1 } else { 0 };
+            self.params[k] = 0;
+        } else if self.params[k] < want {
+            if self.params[k] == 0 {
+                self.first[k] = key;
+            } else {
+                second = key;
+            }
+            self.params[k] = self.params[k] + 1;
+        }
+        if self.read[k] >= n && self.params[k] >= want {
+            self.read[k] = 0;
+            self.params[k] = 0;
+            return Some((self.first[k], second));
+        }
+        None
+    }
+}
+
+impl Game {
+    #[total]
+    fn all_weapons(&mut self) {
+        // deh_idfa_armor 200 and class 2, the same for idkfa.
+        self.player.armorpoints = 200;
+        self.player.armortype = 2;
+        self.player.weaponowned = [true; 9];
+        self.player.ammo = self.player.maxammo;
+    }
+
+    /// ST_Responder for one letter. In a network game and on nightmare only idclev works, and it only alone.
+    #[never_panics]
+    pub fn cheat(&mut self, c: &mut Cheats, key: u8) -> Option<Warp> {
+        if self.netgame() {
+            return None;
+        }
+        if self.world.skill != 4 {
+            self.cheat_state(c, key);
+        }
+        match c.check(CLEV, key) {
+            Some((e, m)) => {
+                if e >= b'1' && e <= b'4' && m >= b'1' && m <= b'9' {
+                    self.player.message = MSG_CHEAT + 9;
+                    return Some(Warp { episode: (e - b'0') as i32, map: (m - b'0') as i32 });
+                }
+                None
+            }
+            None => None,
+        }
+    }
+
+    #[never_panics]
+    fn cheat_state(&mut self, c: &mut Cheats, key: u8) {
+        if c.check(GOD, key).is_some() {
+            self.player.cheats = self.player.cheats ^ 2;
+            if self.player.cheats & 2 != 0 {
+                self.player.health = 100;
+                self.set_player_mobj_health();
+                self.player.message = MSG_CHEAT;
+            } else {
+                self.player.message = MSG_CHEAT + 1;
+            }
+        } else if c.check(FA, key).is_some() {
+            self.all_weapons();
+            self.player.message = MSG_CHEAT + 2;
+        } else if c.check(KFA, key).is_some() {
+            self.all_weapons();
+            self.player.cards = [true; 6];
+            self.player.message = MSG_CHEAT + 3;
+        } else {
+            match c.check(MUS, key) {
+                Some((a, b)) => {
+                    let n = (a as i32 - 49) * 9 + (b as i32 - 49);
+                    if n > 31 || n < 0 {
+                        self.player.message = MSG_CHEAT + 5;
+                    } else {
+                        self.player.message = MSG_CHEAT + 4;
+                        self.change_music(n + 1, true);
+                    }
+                }
+                None => {
+                    if c.check(NOCLIP, key).is_some() {
+                        self.player.cheats = self.player.cheats ^ 1;
+                        self.player.message = if self.player.cheats & 1 != 0 { MSG_CHEAT + 6 } else { MSG_CHEAT + 7 };
+                    }
+                }
+            }
+        }
+        self.cheat_powers(c, key);
+    }
+
+    #[never_panics]
+    fn cheat_powers(&mut self, c: &mut Cheats, key: u8) {
+        for i in 0..6 {
+            if c.check(BEHOLD + i, key).is_some() {
+                self.toggle_power(i);
+            }
+        }
+        if c.check(BEHOLD + 6, key).is_some() {
+            self.say(MSG_CHEAT + 10);
+        } else if c.check(CHOPPERS, key).is_some() {
+            self.chop();
+        } else if c.check(MYPOS, key).is_some() {
+            self.say(MSG_MYPOS);
+        }
+    }
+
+    /// idbehold with a letter.
+    #[never_panics]
+    fn toggle_power(&mut self, i: usize) {
+        if i < 6 {
+            if self.player.powers[i] == 0 {
+                let _ = self.give_power(i);
+            } else {
+                self.player.powers[i] = if i != 1 { 1 } else { 0 };
+            }
+        }
+        self.player.message = MSG_CHEAT + 8;
+    }
+
+    #[total]
+    fn chop(&mut self) {
+        self.player.weaponowned[7] = true;
+        self.player.powers[0] = 1;
+        self.player.message = MSG_CHEAT + 11;
+    }
+
+    /// The text of idmypos: "ang=0x%x;x,y=(0x%x,0x%x)".
+    #[never_panics]
+    pub fn mypos(&self) -> Vec<u8> {
+        let mut o = Vec::new();
+        let (a, x, y) = match self.mobj(self.console_mo()) {
+            Some(m) => (m.angle, crate::unsigned(m.x), crate::unsigned(m.y)),
+            None => (0, 0, 0),
+        };
+        for b in b"ang=" {
+            o.push(*b);
+        }
+        hex(&mut o, a);
+        for b in b";x,y=(" {
+            o.push(*b);
+        }
+        hex(&mut o, x);
+        o.push(b',');
+        hex(&mut o, y);
+        o.push(b')');
+        o
+    }
+}
+
+/// 0x%x.
+#[never_panics]
+fn hex(o: &mut Vec<u8>, v: u32) {
+    o.push(b'0');
+    o.push(b'x');
+    let mut started = false;
+    for k in 0..8u32 {
+        let d = (v >> (28 - 4 * k)) & 15;
+        started = started || d != 0 || k == 7;
+        if started {
+            o.push(if d < 10 { b'0' + d as u8 } else { b'a' + (d - 10) as u8 });
+        }
+    }
+}

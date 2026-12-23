@@ -8,6 +8,7 @@ p = src / "src/doom/d_main.c"; t = p.read_text(); a = "        event_t e = { ev_
 p.write_text(t.replace(a, "        event_t e = { k < 0 ? ev_keyup : ev_keydown, abs(k), abs(k), abs(k) };"))
 p = src / "src/doom/g_game.c"; t = p.read_text(); a = "&& !singledemo"; assert t.count(a) == 1, t.count(a)
 p.write_text(t.replace(a, '&& !singledemo && !getenv("RL_PLAY")'))   # RL_PLAY: keys reach the game, though a demo plays
+t = p.read_text(); a = "    usergame = false; \n    demoplayback = true; "; assert t.count(a) == 1, t.count(a); p.write_text(t.replace(a, "    usergame = getenv(\"RL_PLAY\") != NULL; \n    demoplayback = true; "))
 for cmd in (["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_FLAGS=-O2 -g"], ["cmake", "--build", "build", "-j6", "--target", "chocolate-doom"]):
     r = subprocess.run(cmd, cwd=src, capture_output=True, text=True)
     if r.returncode: sys.exit((r.stdout + r.stderr)[-3000:])

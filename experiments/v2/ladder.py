@@ -40,7 +40,7 @@ def one(i, s):
     res = W / "res" / f"{i}.json"
     if res.exists(): return
     t0 = time.time(); f, ln, a, b, new, kind = s; w = W / "w" / str(i); shutil.rmtree(w, ignore_errors=True); shutil.copytree(SRC, w / "src"); shutil.copytree(SRC, w / "bare")
-    L = (SRC / f).read_text().split("\n"); old = L[ln]; L[ln] = old[:a] + new + old[b:]; fn = next(x[1] for k in range(ln, -1, -1) if (x := re.match(r"\s*(?:pub(?:\(crate\))? )?fn (\w+)", L[k])))
+    L = (SRC / f).read_text().split("\n"); old = L[ln]; L[ln] = old[:a] + new + old[b:]; fn = next((x[1] for k in range(ln, -1, -1) if (x := re.match(r"\s*(?:pub(?:\(crate\))? )?fn (\w+)", L[k]))), "(a table)")
     for d in ("src", "bare"): (w / d / f).write_text("\n".join(L))
     o = dict(id=i, file=f, line=ln + 1, fn=fn, kind=kind, old=old.strip(), new=L[ln].strip()); r = m.build(w / "src", w / "bin"); o["compiles"] = r.returncode == 0
     if o["compiles"]:

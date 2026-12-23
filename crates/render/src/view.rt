@@ -1,5 +1,6 @@
 // The 3-D view (r_main.c, r_bsp.c, r_segs.c, r_plane.c, r_sky.c and r_draw.c of Chocolate Doom 3.1.1,
-// GPL-2.0-or-later) for screenblocks 10 and high detail: a 320×168 window at the top of the 320×200 screen.
+// GPL-2.0-or-later) for any size of the view and both details (View::resize): at first screenblocks 10, a 320×168 window at the
+// top of the 320×200 screen.
 // The drawing code is #[never_panics] (it loops over C's own arrays); every array access is checked, and a read that
 // C would make outside any buffer this port knows counts in `stray_reads` instead of guessing a value.
 use fixed::{fixed_div, fixed_mul};
@@ -9,10 +10,6 @@ use crate::{RData, Texture};
 
 pub const SCREENWIDTH: i32 = 320;
 pub const SCREENHEIGHT: i32 = 200;
-pub const VIEWWIDTH: i32 = 320;
-pub const VIEWHEIGHT: i32 = 168;
-const CENTERX: i32 = 160;
-const CENTERY: i32 = 84;
 const FRACUNIT: i32 = 65536;
 const ANG90: u32 = 1073741824;
 const ANG180: u32 = 2147483648;
@@ -153,6 +150,12 @@ pub struct View {
     /// The leveltime of the last P_UpdateSpecials, whose texturetranslation/flattranslation the frame uses; -1 for
     /// none yet (identity).
     pub animtime: i32,
+    /// viewwidth and viewheight in columns and rows of the view, detailshift, and the window's corner on the screen.
+    pub vw: i32,
+    pub vh: i32,
+    pub low: i32,
+    pub wx: i32,
+    pub wy: i32,
     /// The lines drawn since the caller last took them: C's renderer sets ML_MAPPED in the level, ours only says so.
     pub mapped: Vec<usize>,
     // Tables of R_ExecuteSetViewSize and R_InitTextureMapping.
@@ -229,6 +232,11 @@ pub struct View {
 pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
     let mut v = View {
         animtime: -1,
+        vw: 320,
+        vh: 168,
+        low: 0,
+        wx: 0,
+        wy: 0,
         mapped: Vec::new(),
         viewangletox: Vec::new(),
         xtoviewangle: Vec::new(),
@@ -292,7 +300,7 @@ pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
         v.composites.push(Vec::new());
         v.covered.push(Vec::new());
     }
-    for _ in 0..VIEWWIDTH {
+    for _ in 0..SCREENWIDTH {
         v.floorclip.push(0);
         v.ceilingclip.push(0);
     }
@@ -302,60 +310,6 @@ pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
         v.cacheddistance.push(0);
         v.cachedxstep.push(0);
         v.cachedystep.push(0);
-    }
-    // R_InitTextureMapping.
-    let centerxfrac = CENTERX * FRACUNIT;
-    let focallength = fixed_div(centerxfrac, ft(2048 + 1024));
-    for i in 0..4096u32 {
-        let t;
-        if ft(i) > FRACUNIT * 2 {
-            t = -1;
-        } else if ft(i) < -FRACUNIT * 2 {
-            t = VIEWWIDTH + 1;
-        } else {
-            let m = fixed_mul(ft(i), focallength);
-            let q = centerxfrac.wrapping_sub(m).wrapping_add(FRACUNIT - 1) >> 16;
-            t = if q < -1 { -1 } else if q > VIEWWIDTH + 1 { VIEWWIDTH + 1 } else { q };
-        }
-        v.viewangletox.push(t);
-    }
-    for x in 0..(VIEWWIDTH + 1) {
-        let mut i = 0;
-        while i < 4096 && gi(&v.viewangletox, i) > x {
-            i += 1;
-        }
-        v.xtoviewangle.push(un(i << SHIFT).wrapping_sub(ANG90));
-    }
-    for i in 0..4096 {
-        let t = gi(&v.viewangletox, i);
-        if t == -1 {
-            si(&mut v.viewangletox, i, 0);
-        } else if t == VIEWWIDTH + 1 {
-            si(&mut v.viewangletox, i, VIEWWIDTH);
-        }
-    }
-    v.clipangle = gu(&v.xtoviewangle, 0);
-    // R_ExecuteSetViewSize.
-    for i in 0..VIEWHEIGHT {
-        let dy = ((i - VIEWHEIGHT / 2) * FRACUNIT + FRACUNIT / 2).wrapping_abs();
-        v.yslope.push(fixed_div(VIEWWIDTH / 2 * FRACUNIT, dy));
-    }
-    for i in 0..VIEWWIDTH {
-        let cosadj = fc(gu(&v.xtoviewangle, i) >> SHIFT).wrapping_abs();
-        v.distscale.push(fixed_div(FRACUNIT, cosadj));
-    }
-    for i in 0..LIGHTLEVELS {
-        let startmap = ((LIGHTLEVELS - 1 - i) * 2) * NUMCOLORMAPS / LIGHTLEVELS;
-        for j in 0..MAXLIGHTSCALE {
-            let mut level = startmap - j * SCREENWIDTH / VIEWWIDTH / 2;
-            if level < 0 {
-                level = 0;
-            }
-            if level >= NUMCOLORMAPS {
-                level = NUMCOLORMAPS - 1;
-            }
-            v.scalelight.push(level);
-        }
     }
     // R_InitLightTables.
     for i in 0..LIGHTLEVELS {
@@ -372,10 +326,82 @@ pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
             v.zlight.push(level);
         }
     }
+    v.resize(10, false);
     v
 }
 
 impl View {
+    /// R_ExecuteSetViewSize: `blocks` is screenblocks, 3 to 11 (the whole screen).
+    #[never_panics]
+    pub fn resize(&mut self, blocks: i32, low: bool) {
+        let b = if blocks < 3 { 3 } else if blocks > 11 { 11 } else { blocks };
+        let wide = if b == 11 { SCREENWIDTH } else { b * 32 };
+        self.vh = if b == 11 { SCREENHEIGHT } else { b * 168 / 10 / 8 * 8 };
+        self.low = if low { 1 } else { 0 };
+        self.vw = if low { wide / 2 } else { wide };
+        self.wx = (SCREENWIDTH - wide) / 2;
+        self.wy = if wide == SCREENWIDTH { 0 } else { (168 - self.vh) / 2 };
+        self.viewangletox = Vec::new();
+        self.xtoviewangle = Vec::new();
+        self.yslope = Vec::new();
+        self.distscale = Vec::new();
+        self.scalelight = Vec::new();
+        // R_InitTextureMapping.
+        let centerxfrac = self.vw / 2 * FRACUNIT;
+        let focallength = fixed_div(centerxfrac, ft(2048 + 1024));
+        for i in 0..4096u32 {
+            let t;
+            if ft(i) > FRACUNIT * 2 {
+                t = -1;
+            } else if ft(i) < -FRACUNIT * 2 {
+                t = self.vw + 1;
+            } else {
+                let m = fixed_mul(ft(i), focallength);
+                let q = centerxfrac.wrapping_sub(m).wrapping_add(FRACUNIT - 1) >> 16;
+                t = if q < -1 { -1 } else if q > self.vw + 1 { self.vw + 1 } else { q };
+            }
+            self.viewangletox.push(t);
+        }
+        for x in 0..(self.vw + 1) {
+            let mut i = 0;
+            while i < 4096 && gi(&self.viewangletox, i) > x {
+                i += 1;
+            }
+            self.xtoviewangle.push(un(i << SHIFT).wrapping_sub(ANG90));
+        }
+        for i in 0..4096 {
+            let t = gi(&self.viewangletox, i);
+            if t == -1 {
+                si(&mut self.viewangletox, i, 0);
+            } else if t == self.vw + 1 {
+                si(&mut self.viewangletox, i, self.vw);
+            }
+        }
+        self.clipangle = gu(&self.xtoviewangle, 0);
+        // R_ExecuteSetViewSize.
+        for i in 0..self.vh {
+            let dy = ((i - self.vh / 2) * FRACUNIT + FRACUNIT / 2).wrapping_abs();
+            self.yslope.push(fixed_div((self.vw << self.low) / 2 * FRACUNIT, dy));
+        }
+        for i in 0..self.vw {
+            let cosadj = fc(gu(&self.xtoviewangle, i) >> SHIFT).wrapping_abs();
+            self.distscale.push(fixed_div(FRACUNIT, cosadj));
+        }
+        for i in 0..LIGHTLEVELS {
+            let startmap = ((LIGHTLEVELS - 1 - i) * 2) * NUMCOLORMAPS / LIGHTLEVELS;
+            for j in 0..MAXLIGHTSCALE {
+                let mut level = startmap - j * SCREENWIDTH / (self.vw << self.low) / 2;
+                if level < 0 {
+                    level = 0;
+                }
+                if level >= NUMCOLORMAPS {
+                    level = NUMCOLORMAPS - 1;
+                }
+                self.scalelight.push(level);
+            }
+        }
+    }
+
     /// scalelight[level][index] as a colormap number.
     #[total]
     pub fn light_map(&self, level: i32, index: i32) -> i32 {
@@ -383,39 +409,49 @@ impl View {
     }
 
     #[total]
-    pub fn poke(&mut self, x: i32, y: i32, c: u8) {
-        self.put(x, y, c);
-    }
-
-    #[total]
-    pub fn peek(&self, x: i32, y: i32) -> u8 {
-        self.get(x, y)
-    }
-
-    #[total]
     pub fn shade_pub(data: &RData, map: i32, c: u8) -> u8 {
         View::shade(data, map, c)
     }
 
+    /// The place on the screen of the view's (x, y).
+    #[total]
+    fn at(&self, x: i32, y: i32) -> Option<usize>
+        ensures { (k : ℕ) → result ≡ Some k → k < 64000 }
+    {
+        let sx = ad(self.wx, if self.low != 0 { ad(x, x) } else { x });
+        let sy = ad(self.wy, y);
+        if x >= 0 && x < SCREENWIDTH && sx >= 0 && sx < SCREENWIDTH && sy >= 0 && sy < SCREENHEIGHT { Some((sy as usize) * 320 + (sx as usize)) } else { None }
+    }
+
+    /// In low detail every column is drawn twice.
     #[total]
     fn put(&mut self, x: i32, y: i32, c: u8) {
-        if x >= 0 && x < SCREENWIDTH && y >= 0 && y < SCREENHEIGHT {
-            let k = (y as usize) * 320 + (x as usize);
-            if k < self.screen.len() {
-                self.screen[k] = c;
+        match self.at(x, y) {
+            Some(k) => {
+                if k < self.screen.len() {
+                    self.screen[k] = c;
+                }
+                if self.low != 0 && k + 1 < self.screen.len() {
+                    self.screen[k + 1] = c;
+                }
             }
+            None => {}
         }
     }
 
+    /// R_DrawFuzzColumn's pixel, from the row `from`: in low detail each of the two darkens its own column.
     #[total]
-    fn get(&self, x: i32, y: i32) -> u8 {
-        if x >= 0 && x < SCREENWIDTH && y >= 0 && y < SCREENHEIGHT {
-            let k = (y as usize) * 320 + (x as usize);
-            if k < self.screen.len() {
-                return self.screen[k];
+    pub fn fuzz(&mut self, data: &RData, x: i32, y: i32, from: i32) {
+        match (self.at(x, y), self.at(x, from)) {
+            (Some(k), Some(f)) => {
+                for i in 0..2 {
+                    if (i == 0 || self.low != 0) && k + i < self.screen.len() && f + i < self.screen.len() {
+                        self.screen[k + i] = View::shade(data, 6, self.screen[f + i]);
+                    }
+                }
             }
+            _ => {}
         }
-        0
     }
 
     /// colormaps[map * 256 + c].
@@ -602,7 +638,7 @@ impl View {
         // Rows past the screen are never stored (put ignores them); stopping there also bounds the loop, which
         // C's `y <= yh` would not end at INT_MAX (RL-T032).
         let yh = if yh > 199 { 199 } else { yh };
-        let mut frac = texturemid.wrapping_add(sb(yl, CENTERY).wrapping_mul(iscale));
+        let mut frac = texturemid.wrapping_add(sb(yl, self.vh / 2).wrapping_mul(iscale));
         let mut y = yl;
         while y <= yh {
             let before = self.stray_reads;
@@ -686,7 +722,7 @@ impl View {
         let angleb = ANG90.wrapping_add(visangle.wrapping_sub(self.rw_normalangle));
         let sinea = fs(anglea >> SHIFT);
         let sineb = fs(angleb >> SHIFT);
-        let num = fixed_mul(CENTERX * FRACUNIT, sineb);
+        let num = fixed_mul((self.vw / 2).wrapping_mul(FRACUNIT), sineb).wrapping_mul(if self.low != 0 { 2 } else { 1 });
         let den = fixed_mul(self.rw_distance, sinea);
         if den > num >> 16 {
             let scale = fixed_div(num, den);
@@ -705,8 +741,8 @@ impl View {
     /// R_ClearPlanes, R_ClearClipSegs and R_ClearDrawSegs.
     #[never_panics]
     fn clear(&mut self) {
-        for i in 0..VIEWWIDTH {
-            si(&mut self.floorclip, i, VIEWHEIGHT);
+        for i in 0..self.vw {
+            si(&mut self.floorclip, i, self.vh);
             si(&mut self.ceilingclip, i, -1);
         }
         self.visplanes = Vec::new();
@@ -715,11 +751,11 @@ impl View {
             si(&mut self.cachedheight, i, 0);
         }
         let angle = self.viewangle.wrapping_sub(ANG90) >> SHIFT;
-        self.basexscale = fixed_div(fc(angle), CENTERX * FRACUNIT);
-        self.baseyscale = fixed_div(fs(angle), CENTERX * FRACUNIT).wrapping_neg();
+        self.basexscale = fixed_div(fc(angle), (self.vw / 2).wrapping_mul(FRACUNIT));
+        self.baseyscale = fixed_div(fs(angle), (self.vw / 2).wrapping_mul(FRACUNIT)).wrapping_neg();
         self.solidsegs = Vec::new();
         self.solidsegs.push(Cliprange { first: -2147483647, last: -1 });
-        self.solidsegs.push(Cliprange { first: VIEWWIDTH, last: 2147483647 });
+        self.solidsegs.push(Cliprange { first: self.vw, last: 2147483647 });
         self.newend = 2;
         self.drawsegs = Vec::new();
     }
@@ -1152,7 +1188,7 @@ impl View {
     /// R_StoreWallRange with R_RenderSegLoop.
     #[total]
     fn store_wall_range(&mut self, bytes: &[u8], wad: &wad::Wad, level: &Level, data: &RData, start: i32, stop: i32) {
-        if self.drawsegs.len() >= 256 || start >= VIEWWIDTH || start > stop {
+        if self.drawsegs.len() >= 256 || start >= self.vw || start > stop {
             return;
         }
         if self.curline >= level.segs.len() {
@@ -1345,9 +1381,9 @@ impl View {
         worldtop = worldtop >> 4;
         worldbottom = worldbottom >> 4;
         let topstep = fixed_mul(rw_scalestep, worldtop).wrapping_neg();
-        let mut topfrac = ((CENTERY * FRACUNIT) >> 4).wrapping_sub(fixed_mul(worldtop, rw_scale));
+        let mut topfrac = (((self.vh / 2).wrapping_mul(FRACUNIT)) >> 4).wrapping_sub(fixed_mul(worldtop, rw_scale));
         let bottomstep = fixed_mul(rw_scalestep, worldbottom).wrapping_neg();
-        let mut bottomfrac = ((CENTERY * FRACUNIT) >> 4).wrapping_sub(fixed_mul(worldbottom, rw_scale));
+        let mut bottomfrac = (((self.vh / 2).wrapping_mul(FRACUNIT)) >> 4).wrapping_sub(fixed_mul(worldbottom, rw_scale));
         let mut pixhigh = 0;
         let mut pixhighstep = 0;
         let mut pixlow = 0;
@@ -1356,11 +1392,11 @@ impl View {
             worldhigh = worldhigh >> 4;
             worldlow = worldlow >> 4;
             if worldhigh < worldtop {
-                pixhigh = ((CENTERY * FRACUNIT) >> 4).wrapping_sub(fixed_mul(worldhigh, rw_scale));
+                pixhigh = (((self.vh / 2).wrapping_mul(FRACUNIT)) >> 4).wrapping_sub(fixed_mul(worldhigh, rw_scale));
                 pixhighstep = fixed_mul(rw_scalestep, worldhigh).wrapping_neg();
             }
             if worldlow > worldbottom {
-                pixlow = ((CENTERY * FRACUNIT) >> 4).wrapping_sub(fixed_mul(worldlow, rw_scale));
+                pixlow = (((self.vh / 2).wrapping_mul(FRACUNIT)) >> 4).wrapping_sub(fixed_mul(worldlow, rw_scale));
                 pixlowstep = fixed_mul(rw_scalestep, worldlow).wrapping_neg();
             }
         }
@@ -1421,7 +1457,7 @@ impl View {
             if midtexture != 0 {
                 let src = self.get_column(bytes, wad, data, ix(midtexture), texturecolumn);
                 self.draw_column(bytes, data, rw_x, yl, yh, src, map, iscale, rw_midtexturemid);
-                si(&mut self.ceilingclip, rw_x, VIEWHEIGHT);
+                si(&mut self.ceilingclip, rw_x, self.vh);
                 si(&mut self.floorclip, rw_x, -1);
             } else {
                 if toptexture != 0 {
@@ -1560,6 +1596,8 @@ impl View {
             }
             if picnum == self.skyflatnum {
                 let sky = self.skytexture;
+                // pspriteiscale >> detailshift
+                let sky_scale = (if self.vw > 0 { 20971520 / self.vw } else { FRACUNIT }) >> (if self.low != 0 { 1 } else { 0 });
                 let mut x = minx;
                 while x <= maxx {
                     let yl = self.top(pl, x);
@@ -1567,7 +1605,7 @@ impl View {
                     if yl <= yh {
                         let angle = self.viewangle.wrapping_add(gu(&self.xtoviewangle, x)) >> 22;
                         let src = self.get_column(bytes, wad, data, sky, angle as i32);
-                        self.draw_column(bytes, data, x, yl, yh, src, 0, FRACUNIT, 100 * FRACUNIT);
+                        self.draw_column(bytes, data, x, yl, yh, src, 0, sky_scale, 100 * FRACUNIT);
                     }
                     x = ad(x, 1);
                 }

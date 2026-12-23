@@ -6,7 +6,7 @@ use level::Level;
 use world::World;
 
 use crate::RData;
-use crate::view::{Drawseg, NEGONECLIP, NULLCLIP, SCREENCLIP, SHRT_MAX, Source, VIEWHEIGHT, VIEWWIDTH, View};
+use crate::view::{Drawseg, NEGONECLIP, NULLCLIP, SCREENCLIP, SHRT_MAX, Source, View};
 
 const FRACUNIT: i32 = 65536;
 const MINZ: i32 = 262144;
@@ -114,7 +114,7 @@ impl View {
         if tz < MINZ {
             return;
         }
-        let xscale = fixed_div(160 * FRACUNIT, tz);
+        let xscale = fixed_div(self.centre(), tz);
         let gxt = fixed_mul(tr_x, viewsin).wrapping_neg();
         let gyt = fixed_mul(tr_y, viewcos);
         let mut tx = gyt.wrapping_add(gxt).wrapping_neg();
@@ -137,12 +137,12 @@ impl View {
             return;
         }
         tx = tx.wrapping_sub(data.spriteoffset[l]);
-        let x1 = (160 * FRACUNIT).wrapping_add(fixed_mul(tx, xscale)) >> 16;
-        if x1 > VIEWWIDTH {
+        let x1 = self.centre().wrapping_add(fixed_mul(tx, xscale)) >> 16;
+        if x1 > self.vw {
             return;
         }
         tx = tx.wrapping_add(data.spritewidth[l]);
-        let x2 = ((160 * FRACUNIT).wrapping_add(fixed_mul(tx, xscale)) >> 16) - 1;
+        let x2 = (self.centre().wrapping_add(fixed_mul(tx, xscale)) >> 16) - 1;
         if x2 < 0 {
             return;
         }
@@ -150,13 +150,13 @@ impl View {
         let iscale = fixed_div(FRACUNIT, xscale);
         let mut vis = Vissprite {
             x1: if x1 < 0 { 0 } else { x1 },
-            x2: if x2 >= VIEWWIDTH { VIEWWIDTH - 1 } else { x2 },
+            x2: if x2 >= self.vw { self.vw - 1 } else { x2 },
             gx: x,
             gy: y,
             gz: z,
             gzt,
             startfrac: 0,
-            scale: xscale,
+            scale: self.twice(xscale),
             xiscale: iscale,
             texturemid: gzt.wrapping_sub(self.viewz),
             patch: lump,
@@ -177,7 +177,7 @@ impl View {
         } else if frame & FF_FULLBRIGHT != 0 {
             0
         } else {
-            let mut index = xscale >> 12;
+            let mut index = xscale >> (if self.low != 0 { 11 } else { 12 });
             if index >= 48 || index < 0 {
                 index = 47;
             }
@@ -271,17 +271,33 @@ impl View {
         -1
     }
 
+    /// centerxfrac, which is also the projection.
+    #[total]
+    fn centre(&self) -> i32 {
+        (self.vw / 2).wrapping_mul(FRACUNIT)
+    }
+
+    /// centeryfrac.
+    #[total]
+    fn middle(&self) -> i32 {
+        (self.vh / 2).wrapping_mul(FRACUNIT)
+    }
+
+    /// v << detailshift.
+    #[total]
+    fn twice(&self, v: i32) -> i32 {
+        if self.low != 0 { v.wrapping_mul(2) } else { v }
+    }
+
     /// R_DrawFuzzColumn: darken from the pixel a row above or below; fuzzpos runs on across frames.
     #[never_panics]
     fn draw_fuzz_column(&mut self, data: &RData, x: i32, yl: i32, yh: i32) {
         let yl = if yl == 0 { 1 } else { yl };
-        let yh = if yh == VIEWHEIGHT - 1 { VIEWHEIGHT - 2 } else { yh };
+        let yh = if yh == sb(self.vh, 1) { sb(self.vh, 2) } else { yh };
         let mut y = yl;
         while y <= yh {
             let k = if self.fuzzpos < 50 { self.fuzzpos } else { 0 };
-            let src = self.peek(x, ad(y, FUZZOFFSET[k]));
-            let c = View::shade_pub(data, 6, src);
-            self.poke(x, y, c);
+            self.fuzz(data, x, y, ad(y, FUZZOFFSET[k]));
             self.fuzzpos = if self.fuzzpos >= 49 { 0 } else { self.fuzzpos + 1 };
             y = ad(y, 1);
         }
@@ -296,9 +312,9 @@ impl View {
             None => return,
         };
         let width = crate::view::rd16_pub(bytes, pl);
-        let iscale = vis.xiscale.wrapping_abs();
+        let iscale = vis.xiscale.wrapping_abs() >> (if self.low != 0 { 1 } else { 0 });
         let spryscale = vis.scale;
-        let sprtopscreen = (84 * FRACUNIT).wrapping_sub(fixed_mul(vis.texturemid, spryscale));
+        let sprtopscreen = self.middle().wrapping_sub(fixed_mul(vis.texturemid, spryscale));
         let mut frac = vis.startfrac;
         let mut x = vis.x1;
         while x <= vis.x2 {
@@ -306,7 +322,7 @@ impl View {
             if texturecolumn >= 0 && texturecolumn < width {
                 let ofs = crate::view::rd32_pub(bytes, pl.wrapping_add(8).wrapping_add((texturecolumn as usize).wrapping_mul(4)));
                 let k = ix(sb(x, vis.x1));
-                let fclip = if k < clipbot.len() { clipbot[k] } else { VIEWHEIGHT };
+                let fclip = if k < clipbot.len() { clipbot[k] } else { self.vh };
                 let cclip = if k < cliptop.len() { cliptop[k] } else { -1 };
                 if ofs >= 0 {
                     let col = pl.wrapping_add(ofs as usize);
@@ -324,7 +340,7 @@ impl View {
     #[total]
     fn clip_at(&self, base: i64, x: i32) -> i32 {
         if base == SCREENCLIP {
-            VIEWHEIGHT
+            self.vh
         } else if base == NEGONECLIP {
             -1
         } else {
@@ -417,7 +433,7 @@ impl View {
                     }
                     self.light_map(walllights, index)
                 };
-                let sprtopscreen = (84 * FRACUNIT).wrapping_sub(fixed_mul(texturemid, spryscale));
+                let sprtopscreen = self.middle().wrapping_sub(fixed_mul(texturemid, spryscale));
                 let d = u32::from_le_bytes(spryscale.to_le_bytes());
                 let iscale = i32::from_le_bytes((if d == 0 { 0xffffffffu32 } else { 0xffffffffu32 / d }).to_le_bytes());
                 let src = self.get_column(bytes, wad, data, texnum, col);
@@ -501,7 +517,7 @@ impl View {
         }
         for k in 0..n {
             if k < clipbot.len() && clipbot[k] == -2 {
-                clipbot[k] = VIEWHEIGHT;
+                clipbot[k] = self.vh;
             }
             if k < cliptop.len() && cliptop[k] == -2 {
                 cliptop[k] = -1;
@@ -580,34 +596,36 @@ impl View {
         if l >= data.spritewidth.len() || l >= data.spriteoffset.len() || l >= data.spritetopoffset.len() {
             return;
         }
+        let pscale = FRACUNIT.wrapping_mul(self.vw) / 320;
+        let piscale = if self.vw > 0 { 20971520 / self.vw } else { FRACUNIT };
         let mut tx = sx.wrapping_sub(160 * FRACUNIT);
         tx = tx.wrapping_sub(data.spriteoffset[l]);
-        let x1 = (160 * FRACUNIT).wrapping_add(fixed_mul(tx, FRACUNIT)) >> 16;
-        if x1 > VIEWWIDTH {
+        let x1 = self.centre().wrapping_add(fixed_mul(tx, pscale)) >> 16;
+        if x1 > self.vw {
             return;
         }
         tx = tx.wrapping_add(data.spritewidth[l]);
-        let x2 = ((160 * FRACUNIT).wrapping_add(fixed_mul(tx, FRACUNIT)) >> 16) - 1;
+        let x2 = (self.centre().wrapping_add(fixed_mul(tx, pscale)) >> 16) - 1;
         if x2 < 0 {
             return;
         }
         let mut vis = Vissprite {
             x1: if x1 < 0 { 0 } else { x1 },
-            x2: if x2 >= VIEWWIDTH { VIEWWIDTH - 1 } else { x2 },
+            x2: if x2 >= self.vw { self.vw - 1 } else { x2 },
             gx: 0,
             gy: 0,
             gz: 0,
             gzt: 0,
             startfrac: 0,
-            scale: FRACUNIT,
-            xiscale: FRACUNIT,
+            scale: self.twice(pscale),
+            xiscale: piscale,
             texturemid: (100 * FRACUNIT + FRACUNIT / 2).wrapping_sub(sy.wrapping_sub(data.spritetopoffset[l])),
             patch: lump,
             colormap: 0,
             mobjflags: 0,
         };
         if flip {
-            vis.xiscale = -FRACUNIT;
+            vis.xiscale = piscale.wrapping_neg();
             vis.startfrac = sb(data.spritewidth[l], 1);
         }
         if vis.x1 > x1 {
@@ -627,7 +645,7 @@ impl View {
         let mut clipbot: Vec<i32> = Vec::new();
         let mut cliptop: Vec<i32> = Vec::new();
         for _ in 0..n {
-            clipbot.push(VIEWHEIGHT);
+            clipbot.push(self.vh);
             cliptop.push(-1);
         }
         self.draw_vis_sprite(bytes, wad, data, vis, &clipbot, &cliptop);

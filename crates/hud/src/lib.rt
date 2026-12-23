@@ -201,6 +201,12 @@ impl Messages {
         self.counter = 0;
     }
 
+    /// Whether a message that must be read is still up (message_nottobefuckedwith): others wait.
+    #[total]
+    pub fn counting(&self) -> bool {
+        self.counter > 1
+    }
+
     /// HU_Ticker; `message` is plyr->message (the caller then clears it).
     pub fn tick(&mut self, message: Option<Vec<u8>>) {
         if self.counter > 0 {
@@ -263,6 +269,56 @@ pub fn draw_text(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, line: &[u8], y: 
         }
         k += 1;
     }
+}
+
+/// R_FillBackScreen and R_DrawViewBorder: the pattern and the frame around a view that is `wide` by `high` at (x, y).
+#[never_panics]
+pub fn draw_border(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, x: i32, y: i32, wide: i32, high: i32) {
+    if wide >= 320 || wide < 0 || high < 0 || high > 168 {
+        return;
+    }
+    let mut view = Vec::new();
+    for &c in &*screen {
+        view.push(c);
+    }
+    let flat = match check_num_for_name(wad, b"FLOOR7_2") {
+        Some(l) => match lump_range(bytes, wad, l) {
+            Some((at, n)) => if n >= 4096 { at } else { return },
+            None => return,
+        },
+        None => return,
+    };
+    for k in 0..53760 {
+        let q = flat.wrapping_add((k / 320 & 63) * 64 + (k % 320 & 63));
+        if k < screen.len() && q < bytes.len() {
+            screen[k] = bytes[q];
+        }
+    }
+    let (right, low) = (x.wrapping_add(wide), y.wrapping_add(high));
+    for i in 0..(wide / 8) {
+        draw_patch(screen, bytes, wad, b"BRDR_T", x.wrapping_add(i * 8), y.wrapping_sub(8));
+        draw_patch(screen, bytes, wad, b"BRDR_B", x.wrapping_add(i * 8), low);
+    }
+    for i in 0..(high / 8) {
+        draw_patch(screen, bytes, wad, b"BRDR_L", x.wrapping_sub(8), y.wrapping_add(i * 8));
+        draw_patch(screen, bytes, wad, b"BRDR_R", right, y.wrapping_add(i * 8));
+    }
+    draw_patch(screen, bytes, wad, b"BRDR_TL", x.wrapping_sub(8), y.wrapping_sub(8));
+    draw_patch(screen, bytes, wad, b"BRDR_TR", right, y.wrapping_sub(8));
+    draw_patch(screen, bytes, wad, b"BRDR_BL", x.wrapping_sub(8), low);
+    draw_patch(screen, bytes, wad, b"BRDR_BR", right, low);
+    copy_rect(screen, &view, x, y, wide, high);
+}
+
+/// The help page where the status bar goes.
+#[never_panics]
+pub fn draw_help_foot(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad) {
+    let mut view = Vec::new();
+    for &c in &*screen {
+        view.push(c);
+    }
+    draw_patch(screen, bytes, wad, b"HELP1", 0, 0);
+    copy_rect(screen, &view, 0, 0, 320, ST_Y);
 }
 
 /// HU_Start's w_title: the name of the level, under the automap.
@@ -334,6 +390,27 @@ pub fn message_text(bytes: &[u8], wad: &Wad, code: i32) -> Option<Vec<u8>> {
         3003 => (b"AMSTR_GRIDOFF", b"Grid OFF"),
         3004 => (b"AMSTR_MARKSCLEARED", b"All Marks Cleared"),
         3010..3020 => (b"AMSTR_MARKEDSPOT", b"Marked Spot"),
+        3030 => (b"MSGOFF", b"Messages OFF"),
+        3031 => (b"MSGON", b"Messages ON"),
+        3032 => (b"DETAILHI", b"High detail"),
+        3033 => (b"DETAILLO", b"Low detail"),
+        3040 => (b"GAMMALVL0", b"Gamma correction OFF"),
+        3041 => (b"GAMMALVL1", b"Gamma correction level 1"),
+        3042 => (b"GAMMALVL2", b"Gamma correction level 2"),
+        3043 => (b"GAMMALVL3", b"Gamma correction level 3"),
+        3044 => (b"GAMMALVL4", b"Gamma correction level 4"),
+        3050 => (b"STSTR_DQDON", b"Degreelessness Mode On"),
+        3051 => (b"STSTR_DQDOFF", b"Degreelessness Mode Off"),
+        3052 => (b"STSTR_FAADDED", b"Ammo (no keys) Added"),
+        3053 => (b"STSTR_KFAADDED", b"Very Happy Ammo Added"),
+        3054 => (b"STSTR_MUS", b"Music Change"),
+        3055 => (b"STSTR_NOMUS", b"IMPOSSIBLE SELECTION"),
+        3056 => (b"STSTR_NCON", b"No Clipping Mode ON"),
+        3057 => (b"STSTR_NCOFF", b"No Clipping Mode OFF"),
+        3058 => (b"STSTR_BEHOLDX", b"Power-up Toggled"),
+        3059 => (b"STSTR_CLEV", b"Changing Level..."),
+        3060 => (b"STSTR_BEHOLD", b"inVuln, Str, Inviso, Rad, Allmap, or Lite-amp"),
+        3061 => (b"STSTR_CHOPPERS", b"... doesn't suck - GM"),
         998 => (b"GGSAVED", b"game saved."),
         999 => (b"GOTMEDINEED", b"Picked up a medikit that you REALLY need!"),
         1069 => (b"GOTMEDIKIT", b"Picked up a medikit."),
@@ -658,6 +735,12 @@ impl Bar {
         self.arms_old = [-1; 6];
         self.face_old = -1;
         self.keys_old = [-1; 3];
+    }
+
+    /// ST_Drawer with the view on the whole screen: the bar isn't drawn.
+    #[total]
+    pub fn hidden(&mut self) {
+        self.firsttime = false;
     }
 
     /// st_firsttime alone, as when the automap opens: everything is drawn again, over what the widgets remember of before.

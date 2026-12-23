@@ -1,38 +1,91 @@
-// The menus: m_menu.c's main, episode and skill menus, the nightmare and quit questions, the skull and M_Drawer,
-// Chocolate Doom 3.1.1, GPL-2.0-or-later, gamemode retail. Options, Load, Save and Read This are listed as in C but
-// do nothing when chosen (not ported). The menu never touches the game: no sound, so no M_Random (C's menu sounds
-// draw it), and a session's demo holds tics only.
+// The menus: m_menu.c of Chocolate Doom 3.1.1 (GPL-2.0-or-later), gamemode retail, without the gamepad and the developer's keys. A key
+// changes the menu and leaves requests for the caller: what to do (ACT_*), what to tell the player, what to play. The menu's sounds
+// draw no M_Random, though C's do: a session's demo holds tics only, and replays the same whether or not the menu was open.
 use wad::Wad;
 use world::bex_string;
 
 use crate::{draw_patch, patch_box, patch_width};
 
 /// Keys, as doomkeys.h numbers them.
+pub const KEY_RIGHT: u8 = 174;
+pub const KEY_LEFT: u8 = 172;
 pub const KEY_UP: u8 = 173;
 pub const KEY_DOWN: u8 = 175;
 pub const KEY_ENTER: u8 = 13;
 pub const KEY_ESCAPE: u8 = 27;
 pub const KEY_BACKSPACE: u8 = 127;
+pub const KEY_F1: u8 = 187;
+pub const KEY_F11: u8 = 215;
 
 const MAIN: usize = 0;
 const EPISODE: usize = 1;
 const SKILL: usize = 2;
+const OPTIONS: usize = 3;
+const HELP: usize = 4;
+const SOUND: usize = 5;
+const LOAD: usize = 6;
+const SAVE: usize = 7;
+
+/// messageToPrint: which question or notice is up.
 const NIGHTMARE: i32 = 1;
 const QUIT: i32 = 2;
+const LOADNET: i32 = 3;
+const SAVEDEAD: i32 = 4;
+const QSAVE: i32 = 5;
+const QLOAD: i32 = 6;
+const QLOADNET: i32 = 7;
+const QSAVESPOT: i32 = 8;
+const NEWGAME: i32 = 9;
+const NETEND: i32 = 10;
+const ENDGAME: i32 = 11;
 
 /// What a key press decided.
 pub const ACT_NONE: u8 = 0;
 pub const ACT_NEW_GAME: u8 = 1;
 pub const ACT_QUIT: u8 = 2;
+/// Load or save the slot in `slot`.
+pub const ACT_LOAD: u8 = 3;
+pub const ACT_SAVE: u8 = 4;
+pub const ACT_TITLE: u8 = 5;
 
-static ITEMS: [[&[u8]; 6]; 3] = [
-    [b"M_NGAME", b"M_OPTION", b"M_LOADG", b"M_SAVEG", b"M_RDTHIS", b"M_QUITG"],
-    [b"M_EPI1", b"M_EPI2", b"M_EPI3", b"M_EPI4", b"", b""],
-    [b"M_JKILL", b"M_ROUGH", b"M_HURT", b"M_ULTRA", b"M_NMARE", b""],
+/// The names in the slots are wanted again (M_ReadSaveStrings).
+pub const SLOTS: usize = 6;
+
+/// Messages for the player (hud::message_text).
+pub const MSG_OFF: i32 = 3030;
+pub const MSG_ON: i32 = 3031;
+pub const MSG_DETAILHI: i32 = 3032;
+pub const MSG_DETAILLO: i32 = 3033;
+pub const MSG_GAMMA: i32 = 3040;
+
+/// Per menu: items, where it stands, the menu before it.
+static ITEMS: [[&[u8]; 8]; 8] = [
+    [b"M_NGAME", b"M_OPTION", b"M_LOADG", b"M_SAVEG", b"M_RDTHIS", b"M_QUITG", b"", b""],
+    [b"M_EPI1", b"M_EPI2", b"M_EPI3", b"M_EPI4", b"", b"", b"", b""],
+    [b"M_JKILL", b"M_ROUGH", b"M_HURT", b"M_ULTRA", b"M_NMARE", b"", b"", b""],
+    [b"M_ENDGAM", b"M_MESSG", b"M_DETAIL", b"M_SCRNSZ", b"", b"M_MSENS", b"", b"M_SVOL"],
+    [b"", b"", b"", b"", b"", b"", b"", b""],
+    [b"M_SFXVOL", b"", b"M_MUSVOL", b"", b"", b"", b"", b""],
+    [b"", b"", b"", b"", b"", b"", b"", b""],
+    [b"", b"", b"", b"", b"", b"", b"", b""],
 ];
-static ALPHA: [[u8; 6]; 3] = [*b"nolsrq", *b"ktit\0\0", *b"ihhun\0"];
-static COUNT: [usize; 3] = [6, 4, 5];
-static PLACE: [(i32, i32); 3] = [(97, 64), (48, 63), (48, 63)];
+/// The letters; 0 for a line that can't be chosen (status -1), whose letter C leaves empty too.
+static ALPHA: [[u8; 8]; 8] = [*b"nolsrq\0\0", *b"ktit\0\0\0\0", *b"ihhun\0\0\0", *b"emgs\0m\0s", *b"\0\0\0\0\0\0\0\0", *b"s\0m\0\0\0\0\0", *b"123456\0\0", *b"123456\0\0"];
+/// status: 1 chosen by Enter, 2 moved by the arrows, 0 can't be chosen, 3 skipped (C's -1).
+static STATUS: [[u8; 8]; 8] = [
+    [1; 8],
+    [1; 8],
+    [1; 8],
+    [1, 1, 1, 2, 3, 2, 3, 1],
+    [1; 8],
+    [2, 3, 2, 3, 1, 1, 1, 1],
+    [1; 8],
+    [1; 8],
+];
+static COUNT: [usize; 8] = [6, 4, 5, 8, 1, 4, 6, 6];
+static PLACE: [(i32, i32); 8] = [(97, 64), (48, 63), (48, 63), (60, 37), (330, 175), (80, 64), (80, 54), (80, 54)];
+/// prevMenu; 8 for none.
+static BEFORE: [usize; 8] = [8, MAIN, EPISODE, MAIN, 8, OPTIONS, MAIN, MAIN];
 
 /// dstrings.c doom1_endmsg.
 static ENDMSG: [&[u8]; 8] = [
@@ -46,45 +99,76 @@ static ENDMSG: [&[u8]; 8] = [
     b"go ahead and leave. see if i care.",
 ];
 
+/// What the menu has to know of the game.
 #[derive(Clone, Copy, Drop)]
+pub struct Around {
+    /// usergame: somebody plays, it isn't a demo or the title.
+    pub usergame: bool,
+    pub netgame: bool,
+    pub demo: bool,
+    pub in_level: bool,
+    pub automap: bool,
+    pub gametic: i32,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Settings {
+    /// 0 to 15.
+    pub sfx: i32,
+    pub music: i32,
+    pub messages: bool,
+    pub low_detail: bool,
+    /// screenblocks, 3 to 11.
+    pub blocks: i32,
+    /// 0 to 9.
+    pub mouse: i32,
+    pub gamma: i32,
+}
+
+#[derive(Drop)]
 pub struct Menu {
     /// menuactive.
     pub active: bool,
     /// currentMenu, itemOn and each menu's lastOn.
     current: usize,
     item: usize,
-    last: [usize; 3],
+    last: [usize; 8],
     epi: u8,
-    /// messageToPrint: none (0), NIGHTMARE or QUIT, and which quit message.
+    /// messageToPrint, and which quit message.
     question: i32,
     endmsg: usize,
     skull: bool,
     counter: i32,
-    /// The last decision, for the caller to take and clear.
+    /// The names in the slots (24 characters, 0 at the end), and whether there is a game in them.
+    pub names: [[u8; 24]; 6],
+    pub used: [bool; 6],
+    /// saveStringEnter, saveSlot, saveCharIndex, saveOldString.
+    typing: bool,
+    typed: usize,
+    old: [u8; 24],
+    /// quickSaveSlot: -1 none, -2 to be chosen.
+    quick: i32,
+    pub set: Settings,
+    /// Requests, for the caller to take and clear.
     pub action: u8,
     pub skill: u8,
     pub episode: u8,
-    /// The automap takes the arrow keys (it is open and doesn't follow the player).
-    pub map_moves: bool,
+    pub slot: usize,
+    pub read_slots: bool,
+    pub say: i32,
+    pub sounds: Vec<u8>,
 }
 
-/// M_Init.
+const EMPTY: [u8; 24] = *b"empty slot\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+
+/// M_Init. The settings are those of the default configuration.
 #[total]
 pub fn new_menu() -> Menu {
     Menu {
-        active: false,
-        current: MAIN,
-        item: 0,
-        last: [0, 0, 2],
-        epi: 0,
-        question: 0,
-        endmsg: 0,
-        skull: false,
-        counter: 10,
-        action: ACT_NONE,
-        skill: 0,
-        episode: 0,
-        map_moves: false,
+        active: false, current: MAIN, item: 0, last: [0, 0, 2, 0, 0, 0, 0, 0], epi: 0, question: 0, endmsg: 0, skull: false, counter: 10,
+        names: [EMPTY; 6], used: [false; 6], typing: false, typed: 0, old: EMPTY, quick: -1,
+        set: Settings { sfx: 8, music: 8, messages: true, low_detail: false, blocks: 10, mouse: 5, gamma: 0 },
+        action: ACT_NONE, skill: 0, episode: 0, slot: 0, read_slots: false, say: 0, sounds: Vec::new(),
     }
 }
 
@@ -93,6 +177,23 @@ impl Menu {
     #[total]
     pub fn showing(&self) -> bool {
         self.active || self.question != 0
+    }
+
+    /// Whether the help page is up (inhelpscreens).
+    #[total]
+    pub fn help(&self) -> bool {
+        self.active && self.question == 0 && self.current == HELP
+    }
+
+    /// Whether letters go into a name.
+    #[total]
+    pub fn typing(&self) -> bool {
+        self.typing
+    }
+
+    #[total]
+    fn sound(&mut self, sfx: u8) {
+        self.sounds.push(sfx);
     }
 
     /// M_StartControlPanel.
@@ -108,14 +209,21 @@ impl Menu {
     #[total]
     fn setup(&mut self, which: usize) {
         self.current = which;
-        self.item = if which < 3 { self.last[which] } else { 0 };
+        self.item = if which < 8 { self.last[which] } else { 0 };
     }
 
     #[total]
     fn remember(&mut self) {
-        if self.current < 3 {
+        if self.current < 8 {
             self.last[self.current] = self.item;
         }
+    }
+
+    /// M_StartMessage.
+    #[total]
+    fn ask(&mut self, what: i32) {
+        self.question = what;
+        self.active = true;
     }
 
     /// M_Ticker: the skull blinks every eight tics.
@@ -128,93 +236,380 @@ impl Menu {
         }
     }
 
-    /// M_Responder for one key press; `gametic` picks the quit message.
     #[total]
-    pub fn key(&mut self, key: u8, gametic: i32) {
-        if self.question != 0 {
-            if key != b' ' && key != KEY_ESCAPE && key != b'y' && key != b'n' {
-                return;
-            }
-            if key == b'y' {
-                if self.question == QUIT {
-                    self.action = ACT_QUIT;
-                } else {
-                    self.action = ACT_NEW_GAME;
-                    self.skill = 4;
-                    self.episode = self.epi.wrapping_add(1);
-                }
-            }
-            self.question = 0;
-            self.active = false;
+    fn status(&self) -> u8 {
+        if self.current == LOAD && self.item < 6 && !self.used[self.item] {
+            return 0;
+        }
+        if self.current < 8 && self.item < 8 { STATUS[self.current][self.item] } else { 0 }
+    }
+
+    /// A key while a name is typed. `wide` is M_StringWidth of the name so far.
+    #[total]
+    fn type_name(&mut self, key: u8, wide: i32) {
+        let s = self.slot;
+        if s >= 6 {
+            self.typing = false;
             return;
         }
-        if !self.active {
-            if key == KEY_ESCAPE {
-                self.start();
+        if key == KEY_BACKSPACE {
+            if self.typed > 0 && self.typed <= 24 {
+                self.typed -= 1;
+                self.names[s][self.typed] = 0;
             }
-            return;
-        }
-        let n = if self.current < 3 { COUNT[self.current] } else { 0 };
-        if key == KEY_DOWN {
-            self.item = self.item.wrapping_add(1);
-            if self.item >= n {
-                self.item = 0;
-            }
-        } else if key == KEY_UP {
-            self.item = if self.item == 0 { n.wrapping_sub(1) } else { self.item.wrapping_sub(1) };
-        } else if key == KEY_ENTER {
-            self.remember();
-            self.choose(gametic);
         } else if key == KEY_ESCAPE {
-            self.remember();
-            self.active = false;
-        } else if key == KEY_BACKSPACE {
-            self.remember();
-            if self.current == SKILL {
-                self.setup(EPISODE);
-            } else if self.current == EPISODE {
-                self.setup(MAIN);
+            self.typing = false;
+            self.names[s] = self.old;
+        } else if key == KEY_ENTER {
+            self.typing = false;
+            if self.names[s][0] != 0 {
+                self.do_save();
             }
-        } else if self.current < 3 && key != 0 {
-            // The next item with this letter, going round.
-            let mut i = self.item;
-            for _ in 0..n {
-                i = i.wrapping_add(1);
-                if i >= n {
-                    i = 0;
-                }
-                if i < 6 && ALPHA[self.current][i] == key {
-                    self.item = i;
-                    break;
-                }
+        } else {
+            let c = if key >= b'a' && key <= b'z' { key - 32 } else { key };
+            if c >= b' ' && c <= b'_' && self.typed < 23 && wide < 176 {
+                self.names[s][self.typed] = c;
+                self.names[s][self.typed + 1] = 0;
+                self.typed += 1;
             }
         }
     }
 
-    /// The chosen item's routine: M_NewGame, M_Episode, M_ChooseSkill, M_QuitDOOM.
+    /// M_DoSave.
     #[total]
-    fn choose(&mut self, gametic: i32) {
+    fn do_save(&mut self) {
+        self.action = ACT_SAVE;
+        self.active = false;
+        if self.quick == -2 && self.slot < 6 {
+            self.quick = self.slot as i32;
+        }
+    }
+
+    /// The answer to a question (messageRoutine).
+    #[total]
+    fn answer(&mut self, key: u8) {
+        let what = self.question;
+        self.question = 0;
+        if key == b'y' {
+            let slot = if self.quick >= 0 && self.quick < 6 { self.quick as usize } else { 0 };
+            if what == QUIT {
+                self.action = ACT_QUIT;
+            } else if what == NIGHTMARE {
+                self.action = ACT_NEW_GAME;
+                self.skill = 4;
+                self.episode = self.epi.wrapping_add(1);
+            } else if what == ENDGAME {
+                self.remember();
+                self.action = ACT_TITLE;
+            } else if what == QSAVE {
+                self.slot = slot;
+                self.action = ACT_SAVE;
+                self.sound(24);
+            } else if what == QLOAD {
+                self.slot = slot;
+                self.action = ACT_LOAD;
+                self.sound(24);
+            }
+        }
+        self.active = false;
+        self.sound(24);
+    }
+
+    /// M_SizeDisplay.
+    #[total]
+    fn size_display(&mut self, more: bool) {
+        if more {
+            if self.set.blocks < 11 {
+                self.set.blocks = self.set.blocks + 1;
+            }
+        } else if self.set.blocks > 3 {
+            self.set.blocks = self.set.blocks - 1;
+        }
+    }
+
+    #[total]
+    fn change_detail(&mut self) {
+        self.set.low_detail = !self.set.low_detail;
+        self.say = if self.set.low_detail { MSG_DETAILLO } else { MSG_DETAILHI };
+    }
+
+    #[total]
+    fn change_messages(&mut self) {
+        self.set.messages = !self.set.messages;
+        self.say = if self.set.messages { MSG_ON } else { MSG_OFF };
+    }
+
+    #[total]
+    fn save_game(&mut self, g: Around) {
+        if !g.usergame {
+            self.ask(SAVEDEAD);
+        } else if g.in_level {
+            self.setup(SAVE);
+            self.read_slots = true;
+        }
+    }
+
+    #[total]
+    fn load_game(&mut self, g: Around) {
+        if g.netgame {
+            self.ask(LOADNET);
+        } else {
+            self.setup(LOAD);
+            self.read_slots = true;
+        }
+    }
+
+    #[total]
+    fn end_game(&mut self, g: Around) {
+        if !g.usergame {
+            self.sound(34);
+        } else {
+            self.ask(if g.netgame { NETEND } else { ENDGAME });
+        }
+    }
+
+    #[total]
+    fn quit(&mut self, g: Around) {
+        let r = g.gametic % 8;
+        self.endmsg = if r >= 0 { r as usize } else { 0 };
+        self.ask(QUIT);
+    }
+
+    #[total]
+    fn quick_save(&mut self, g: Around) {
+        if !g.usergame {
+            self.sound(34);
+        } else if g.in_level {
+            if self.quick < 0 {
+                self.start();
+                self.read_slots = true;
+                self.setup(SAVE);
+                self.quick = -2;
+            } else {
+                self.ask(QSAVE);
+            }
+        }
+    }
+
+    #[total]
+    fn quick_load(&mut self, g: Around) {
+        self.ask(if g.netgame { QLOADNET } else if self.quick < 0 { QSAVESPOT } else { QLOAD });
+    }
+
+    /// The function keys, + and -, which work while no menu is open. False if the key is for the game.
+    #[total]
+    fn shortcut(&mut self, key: u8, g: Around) -> bool {
+        if key == b'-' || key == b'=' {
+            if g.automap {
+                return false;
+            }
+            self.size_display(key == b'=');
+            self.sound(22);
+            return true;
+        }
+        if key == KEY_F11 {
+            self.set.gamma = if self.set.gamma >= 4 || self.set.gamma < 0 { 0 } else { self.set.gamma + 1 };
+            self.say = MSG_GAMMA + self.set.gamma;
+            return true;
+        }
+        if key == KEY_ESCAPE {
+            self.start();
+            self.sound(23);
+            return true;
+        }
+        if key < KEY_F1 || key > KEY_F1 + 9 {
+            return false;
+        }
+        self.sound(23);
+        let f = key - KEY_F1 + 1;
+        if f == 1 {
+            self.start();
+            self.current = HELP;
+            self.item = 0;
+        } else if f == 2 {
+            self.start();
+            self.save_game(g);
+        } else if f == 3 {
+            self.start();
+            self.load_game(g);
+        } else if f == 4 {
+            self.start();
+            self.current = SOUND;
+            self.item = 0;
+        } else if f == 5 {
+            self.change_detail();
+        } else if f == 6 {
+            self.quick_save(g);
+        } else if f == 7 {
+            self.end_game(g);
+        } else if f == 8 {
+            self.change_messages();
+        } else if f == 9 {
+            self.quick_load(g);
+        } else {
+            self.quit(g);
+        }
+        true
+    }
+
+    /// M_Responder for one key press: whether the menu took it. `wide` is the width of the name being typed (Menu::width).
+    #[total]
+    pub fn key(&mut self, key: u8, g: Around, wide: i32) -> bool {
+        if self.typing {
+            self.type_name(key, wide);
+            return true;
+        }
+        if self.question != 0 {
+            let needs = self.question == NIGHTMARE || self.question == QUIT || self.question == QSAVE || self.question == QLOAD || self.question == ENDGAME;
+            if needs && key != b' ' && key != KEY_ESCAPE && key != b'y' && key != b'n' {
+                return false;
+            }
+            self.answer(key);
+            return true;
+        }
+        if !self.active {
+            return self.shortcut(key, g);
+        }
+        let n = if self.current < 8 { COUNT[self.current] } else { 0 };
+        if key == KEY_DOWN || key == KEY_UP {
+            // Lines that can't be chosen are passed over, with a sound for each.
+            for _ in 0..8 {
+                if key == KEY_DOWN {
+                    self.item = if self.item.wrapping_add(1) >= n { 0 } else { self.item.wrapping_add(1) };
+                } else {
+                    self.item = if self.item == 0 { n.wrapping_sub(1) } else { self.item.wrapping_sub(1) };
+                }
+                self.sound(19);
+                if self.status() != 3 {
+                    break;
+                }
+            }
+        } else if key == KEY_LEFT || key == KEY_RIGHT {
+            if self.status() == 2 {
+                self.sound(22);
+                self.slide(key == KEY_RIGHT);
+            }
+        } else if key == KEY_ENTER {
+            let st = self.status();
+            if st == 1 || st == 2 {
+                self.remember();
+                if st == 2 {
+                    self.slide(true);
+                    self.sound(22);
+                } else {
+                    self.choose(g);
+                    self.sound(1);
+                }
+            }
+        } else if key == KEY_ESCAPE {
+            self.remember();
+            self.active = false;
+            self.sound(24);
+        } else if key == KEY_BACKSPACE {
+            self.remember();
+            let b = if self.current < 8 { BEFORE[self.current] } else { 8 };
+            if b < 8 {
+                self.setup(b);
+                self.sound(23);
+            }
+        } else if self.current < 8 && key != 0 {
+            // The next item with this letter, going round.
+            let mut i = self.item;
+            for _ in 0..n {
+                i = if i.wrapping_add(1) >= n { 0 } else { i.wrapping_add(1) };
+                if i < 8 && ALPHA[self.current][i] == key {
+                    self.item = i;
+                    self.sound(19);
+                    return true;
+                }
+            }
+            return false;
+        }
+        true
+    }
+
+    /// An item moved by the arrows: M_SizeDisplay, M_ChangeSensitivity, M_SfxVol, M_MusicVol.
+    #[total]
+    fn slide(&mut self, more: bool) {
+        let d = if more { 1 } else { -1 };
+        if self.current == OPTIONS {
+            if self.item == 3 {
+                self.size_display(more);
+            } else {
+                self.set.mouse = held(self.set.mouse.wrapping_add(d), 9);
+            }
+        } else if self.item == 0 {
+            self.set.sfx = held(self.set.sfx.wrapping_add(d), 15);
+        } else {
+            self.set.music = held(self.set.music.wrapping_add(d), 15);
+        }
+    }
+
+    /// The chosen item's routine.
+    #[total]
+    fn choose(&mut self, g: Around) {
         if self.current == MAIN {
             if self.item == 0 {
-                self.setup(EPISODE);
-            } else if self.item == 5 {
-                self.question = QUIT;
-                let r = gametic % 8;
-                self.endmsg = if r >= 0 { r as usize } else { 0 };
-                self.active = true;
+                if g.netgame && !g.demo {
+                    self.ask(NEWGAME);
+                } else {
+                    self.setup(EPISODE);
+                }
+            } else if self.item == 1 {
+                self.setup(OPTIONS);
+            } else if self.item == 2 {
+                self.load_game(g);
+            } else if self.item == 3 {
+                self.save_game(g);
+            } else if self.item == 4 {
+                self.setup(HELP);
+            } else {
+                self.quit(g);
             }
         } else if self.current == EPISODE {
             self.epi = if self.item < 4 { self.item as u8 } else { 0 };
             self.setup(SKILL);
-        } else if self.item == 4 {
-            self.question = NIGHTMARE;
-            self.active = true;
-        } else {
-            self.action = ACT_NEW_GAME;
-            self.skill = if self.item < 4 { self.item as u8 } else { 0 };
-            self.episode = self.epi.wrapping_add(1);
-            self.active = false;
+        } else if self.current == SKILL {
+            if self.item == 4 {
+                self.ask(NIGHTMARE);
+            } else {
+                self.action = ACT_NEW_GAME;
+                self.skill = if self.item < 4 { self.item as u8 } else { 0 };
+                self.episode = self.epi.wrapping_add(1);
+                self.active = false;
+            }
+        } else if self.current == OPTIONS {
+            if self.item == 0 {
+                self.end_game(g);
+            } else if self.item == 1 {
+                self.change_messages();
+            } else if self.item == 2 {
+                self.change_detail();
+            } else if self.item == 7 {
+                self.setup(SOUND);
+            }
+        } else if self.current == HELP {
+            self.setup(MAIN);
+        } else if self.item < 6 {
+            self.slot = self.item;
+            if self.current == LOAD {
+                self.action = ACT_LOAD;
+                self.active = false;
+            } else if self.current == SAVE {
+                self.typing = true;
+                self.old = self.names[self.item];
+                if !self.used[self.item] {
+                    self.names[self.item][0] = 0;
+                }
+                self.typed = length(&self.names[self.item]);
+            }
         }
+    }
+
+    /// M_StringWidth of the name being typed.
+    #[never_panics]
+    pub fn width(&self, bytes: &[u8], wad: &Wad) -> i32 {
+        if self.typing && self.slot < 6 { string_width(bytes, wad, name_of(&self.names[self.slot])) } else { 0 }
     }
 
     /// messageString: C's text, or the IWAD's DEHACKED replacement of it.
@@ -240,19 +635,107 @@ impl Menu {
             for &c in b"\n\n(press y to quit to dos.)" {
                 out.push(c);
             }
-        } else {
-            match bex_string(bytes, wad, b"NIGHTMARE") {
-                Some(t) => {
-                    out = t;
+            return out;
+        }
+        let (name, default): (&[u8], &[u8]) = match self.question {
+            NIGHTMARE => (b"NIGHTMARE", b"are you sure? this skill level\nisn't even remotely fair.\n\npress y or n."),
+            LOADNET => (b"LOADNET", b"you can't do load while in a net game!\n\npress a key."),
+            SAVEDEAD => (b"SAVEDEAD", b"you can't save if you aren't playing!\n\npress a key."),
+            QSAVE => (b"QSPROMPT", b"quicksave over your game named\n\n'%s'?\n\npress y or n."),
+            QLOAD => (b"QLPROMPT", b"do you want to quickload the game named\n\n'%s'?\n\npress y or n."),
+            QLOADNET => (b"QLOADNET", b"you can't quickload during a netgame!\n\npress a key."),
+            QSAVESPOT => (b"QSAVESPOT", b"you haven't picked a quicksave slot yet!\n\npress a key."),
+            NEWGAME => (b"NEWGAME", b"you can't start a new game\nwhile in a network game.\n\npress a key."),
+            NETEND => (b"NETEND", b"you can't end a netgame!\n\npress a key."),
+            _ => (b"ENDGAME", b"are you sure you want to end the game?\n\npress y or n."),
+        };
+        let t = match bex_string(bytes, wad, name) {
+            Some(t) => t,
+            None => {
+                let mut t = Vec::new();
+                for &c in default {
+                    t.push(c);
                 }
-                None => {
-                    for &c in b"are you sure? this skill level\nisn't even remotely fair.\n\npress y or n." {
+                t
+            }
+        };
+        // %s is the name of the slot, and C keeps 89 characters of the whole.
+        let quick = self.question == QSAVE || self.question == QLOAD;
+        let mut k = 0;
+        while k < t.len() {
+            if quick && t[k] == b'%' && k + 1 < t.len() && t[k + 1] == b's' {
+                if self.quick >= 0 && self.quick < 6 {
+                    for &c in name_of(&self.names[self.quick as usize]) {
                         out.push(c);
                     }
                 }
+                k += 1;
+            } else {
+                out.push(t[k]);
             }
+            k += 1;
+        }
+        if quick {
+            let mut cut = Vec::new();
+            for i in 0..89 {
+                if i < out.len() {
+                    cut.push(out[i]);
+                }
+            }
+            return cut;
         }
         out
+    }
+
+    /// M_DrawThermo.
+    #[never_panics]
+    fn thermo(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, x: i32, y: i32, wide: i32, at: i32) {
+        draw_patch(screen, bytes, wad, b"M_THERML", x, y);
+        for i in 0..wide {
+            draw_patch(screen, bytes, wad, b"M_THERMM", x.wrapping_add(8).wrapping_add(i.wrapping_mul(8)), y);
+        }
+        draw_patch(screen, bytes, wad, b"M_THERMR", x.wrapping_add(8).wrapping_add(wide.wrapping_mul(8)), y);
+        draw_patch(screen, bytes, wad, b"M_THERMO", x.wrapping_add(8).wrapping_add(at.wrapping_mul(8)), y);
+    }
+
+    /// The menu's own picture (menu_t.routine).
+    #[never_panics]
+    fn heading(&self, screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad) {
+        if self.current == MAIN {
+            draw_patch(screen, bytes, wad, b"M_DOOM", 94, 2);
+        } else if self.current == EPISODE {
+            draw_patch(screen, bytes, wad, b"M_EPISOD", 54, 38);
+        } else if self.current == SKILL {
+            draw_patch(screen, bytes, wad, b"M_NEWG", 96, 14);
+            draw_patch(screen, bytes, wad, b"M_SKILL", 54, 38);
+        } else if self.current == OPTIONS {
+            draw_patch(screen, bytes, wad, b"M_OPTTTL", 108, 15);
+            draw_patch(screen, bytes, wad, if self.set.low_detail { b"M_GDLOW" } else { b"M_GDHIGH" }, 235, 69);
+            draw_patch(screen, bytes, wad, if self.set.messages { b"M_MSGON" } else { b"M_MSGOFF" }, 180, 53);
+            Menu::thermo(screen, bytes, wad, 60, 133, 10, self.set.mouse);
+            Menu::thermo(screen, bytes, wad, 60, 101, 9, self.set.blocks.wrapping_sub(3));
+        } else if self.current == HELP {
+            draw_patch(screen, bytes, wad, b"HELP1", 0, 0);
+        } else if self.current == SOUND {
+            draw_patch(screen, bytes, wad, b"M_SVOL", 60, 38);
+            Menu::thermo(screen, bytes, wad, 80, 80, 16, self.set.sfx);
+            Menu::thermo(screen, bytes, wad, 80, 112, 16, self.set.music);
+        } else {
+            draw_patch(screen, bytes, wad, if self.current == LOAD { b"M_LOADG" } else { b"M_SAVEG" }, 72, 28);
+            for i in 0..6 {
+                let y = 54i32.wrapping_add((i as i32).wrapping_mul(16));
+                draw_patch(screen, bytes, wad, b"M_LSLEFT", 72, y.wrapping_add(7));
+                for k in 0..24 {
+                    draw_patch(screen, bytes, wad, b"M_LSCNTR", 80i32.wrapping_add((k as i32).wrapping_mul(8)), y.wrapping_add(7));
+                }
+                draw_patch(screen, bytes, wad, b"M_LSRGHT", 272, y.wrapping_add(7));
+                let name = name_of(&self.names[i]);
+                write(screen, bytes, wad, name, 80, y);
+                if self.typing && self.slot == i {
+                    write(screen, bytes, wad, b"_", 80i32.wrapping_add(string_width(bytes, wad, name)), y);
+                }
+            }
+        }
     }
 
     /// M_Drawer.
@@ -274,38 +757,51 @@ impl Menu {
                     continue;
                 }
                 if a <= e && e <= t.len() {
-                    write_centred(screen, bytes, wad, &t[a..e], y);
+                    let line = &t[a..e];
+                    write(screen, bytes, wad, line, 160i32.wrapping_sub(string_width(bytes, wad, line).wrapping_div(2)), y);
                 }
                 y = y.wrapping_add(height);
                 a = e.wrapping_add(1);
             }
             return;
         }
-        if !self.active || self.current > 2 {
+        if !self.active || self.current > 7 {
             return;
         }
-        if self.current == MAIN {
-            draw_patch(screen, bytes, wad, b"M_DOOM", 94, 2);
-        } else if self.current == EPISODE {
-            draw_patch(screen, bytes, wad, b"M_EPISOD", 54, 38);
-        } else {
-            draw_patch(screen, bytes, wad, b"M_NEWG", 96, 14);
-            draw_patch(screen, bytes, wad, b"M_SKILL", 54, 38);
-        }
+        self.heading(screen, bytes, wad);
         let (x, y0) = PLACE[self.current];
-        let mut y = y0;
-        let mut skull = y0;
-        for i in 0..6 {
-            if i < COUNT[self.current] {
-                draw_patch(screen, bytes, wad, ITEMS[self.current][i], x, y);
+        for i in 0..8 {
+            if i < COUNT[self.current] && ITEMS[self.current][i].len() > 0 {
+                draw_patch(screen, bytes, wad, ITEMS[self.current][i], x, y0.wrapping_add((i as i32).wrapping_mul(16)));
             }
-            if i == self.item {
-                skull = y;
-            }
-            y = y.wrapping_add(16);
         }
-        draw_patch(screen, bytes, wad, if self.skull { b"M_SKULL2" } else { b"M_SKULL1" }, x.wrapping_sub(32), skull.wrapping_sub(5));
+        let at = if self.item < 8 { self.item as i32 } else { 0 };
+        draw_patch(screen, bytes, wad, if self.skull { b"M_SKULL2" } else { b"M_SKULL1" }, x.wrapping_sub(32), y0.wrapping_sub(5).wrapping_add(at.wrapping_mul(16)));
     }
+}
+
+/// v held between 0 and `top`.
+#[total]
+fn held(v: i32, top: i32) -> i32 {
+    if v < 0 { 0 } else if v > top { top } else { v }
+}
+
+/// strlen of a name.
+#[total]
+fn length(name: &[u8; 24]) -> usize
+    ensures { result ≤ 24 }
+{
+    for i in 0..24 {
+        if name[i] == 0 {
+            return i;
+        }
+    }
+    24
+}
+
+#[total]
+fn name_of(name: &[u8; 24]) -> &[u8] {
+    &name[0..length(name)]
 }
 
 /// The STCFN lump of a character in M_WriteText, or None for the 4-pixel gap.
@@ -318,9 +814,9 @@ pub fn glyph(c: u8) -> Option<[u8; 8]> {
     Some([b'S', b'T', b'C', b'F', b'N', b'0' + u / 100, b'0' + (u / 10) % 10, b'0' + u % 10])
 }
 
-/// M_StringWidth and M_WriteText of one line, centred.
+/// M_StringWidth.
 #[never_panics]
-fn write_centred(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, line: &[u8], y: i32) {
+pub fn string_width(bytes: &[u8], wad: &Wad, line: &[u8]) -> i32 {
     let mut width: i32 = 0;
     for &c in line {
         width = width.wrapping_add(match glyph(c) {
@@ -328,7 +824,13 @@ fn write_centred(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, line: &[u8], y: 
             None => 4,
         });
     }
-    let mut x = 160i32.wrapping_sub(width.wrapping_div(2));
+    width
+}
+
+/// M_WriteText of one line.
+#[never_panics]
+fn write(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, line: &[u8], at: i32, y: i32) {
+    let mut x = at;
     for &c in line {
         match glyph(c) {
             Some(name) => {
@@ -346,8 +848,8 @@ fn write_centred(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, line: &[u8], y: 
     }
 }
 
-/// D_PageDrawer's title page.
+/// D_PageDrawer: TITLEPIC, CREDIT.
 #[never_panics]
-pub fn draw_title(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad) {
-    draw_patch(screen, bytes, wad, b"TITLEPIC", 0, 0);
+pub fn draw_page(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8]) {
+    draw_patch(screen, bytes, wad, name, 0, 0);
 }
