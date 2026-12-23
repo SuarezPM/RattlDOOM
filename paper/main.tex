@@ -456,7 +456,7 @@ Two functions proved \texttt{\#[total]} in the first version had to be weakened 
 \paragraph{Known code.} The models know Doom's source, and the traps may be known with it. What we test is a new target language, not new source code.
 \paragraph{Mutants aren't mistakes.} They measure what a statement excludes, not how often agents err. The operators and their equal shares are our choice. The crates with and without a contract are different programs, so their mutants aren't the same ones.
 \paragraph{Specifications on few inputs.} We compute each on 40 to 60 inputs. A specification that is wrong elsewhere would escape.
-\paragraph{Coverage of the port.} Equality with C is tested, not proved, on one set of levels, by programs and not by people. A field that the trace doesn't log could differ until it affects one that it does. The recorded errors were fixed on the sessions that now pass.
+\paragraph{Coverage of the port.} Equality with C is tested, not proved, on one set of levels, and nearly always by programs. One person has played one session at the keyboard: 62 seconds of the first map, without a shot, equal to C on its 2{,}166 tics and in all 2{,}165 frames. It isn't counted in Table~\ref{tab:fidelity}. A field that the trace doesn't log could differ until it affects one that it does. The recorded errors were fixed on the sessions that now pass.
 \paragraph{The judge has an author.} The same models wrote the port, the experiments and the tools that judge them. The judge's reference is C itself, it is deterministic, every comparison had to refuse a planted defect, and the author has read its code. The choice of what to compare was still the models'.
 
 \section{Conclusion}\label{sec:conclusion}
