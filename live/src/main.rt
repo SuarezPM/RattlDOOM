@@ -50,9 +50,11 @@ fn read_exact(buffer: &mut [u8]) -> bool {
 /// press; 0x82 0 0 0 asks for a frame while the game waits.
 const REC_KEY: u8 = 129;
 const REC_WAIT: u8 = 130;
+/// 0x83 KEY DOWN 0: a key pressed (1) or let go (0) in the game, for the automap.
+const REC_GAME_KEY: u8 = 131;
 
 /// Writes a frame: the palette, the screen with the menu over it, and with `status` four more bytes: whether the menu
-/// is showing, the action it decided (hud::menu::ACT_*), and that action's skill and episode; then the calls to the sound
+/// is showing (1) and the map takes the arrows (2), the action it decided (hud::menu::ACT_*), and that action's skill and episode; then the calls to the sound
 /// card since the last frame (crates/sound), six bytes each after their number in two bytes.
 #[unconfined]
 #[partial]
@@ -73,7 +75,7 @@ fn send(palette: &Vec<u8>, screen: &Vec<u8>, bytes: &[u8], wad: &wad::Wad, menu:
         return false;
     }
     if status {
-        let four = [if menu.showing() { 1u8 } else { 0u8 }, menu.action, menu.skill, menu.episode];
+        let four = [(if menu.showing() { 1u8 } else { 0u8 }) | (if menu.map_moves { 2u8 } else { 0u8 }), menu.action, menu.skill, menu.episode];
         menu.action = hud::menu::ACT_NONE;
         if std::io::write_all(1, &four).is_err() {
             return false;
@@ -204,6 +206,7 @@ fn main() -> u8 {
         Some(d) => d,
         None => return fail("cannot start the game\n"),
     };
+    let mut map = automap::new_map();
     let mut mixer = sound::new_mixer(&bytes, &wad);
     let mut view = render::view::new(&data, d.game.skyflatnum, sky);
     let mut face = hud::new_face(d.game.player.weaponowned);
@@ -238,6 +241,20 @@ fn main() -> u8 {
                     menu.ticker();
                     if !send(&palette, &view.screen, &bytes, &wad, &mut menu, &mut mixer.card, true) {
                         return 0;
+                    }
+                    continue;
+                }
+                if got && with_menu && cmd[0] == REC_GAME_KEY {
+                    if d.game.gamestate == play::inter::GS_LEVEL {
+                        let was = map.active;
+                        let (_, said) = map.key(&d.game, cmd[1], cmd[2] != 0);
+                        if map.active && !was {
+                            // ST_Responder: AM_MSGENTERED draws the status bar afresh.
+                            bar.refresh();
+                        }
+                        if said != 0 {
+                            d.game.say(said);
+                        }
                     }
                     continue;
                 }
@@ -286,13 +303,23 @@ fn main() -> u8 {
                         0
                     };
                     view.animtime = g.leveltime.wrapping_sub(1);
-                    view.render(&bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
+                    if map.active {
+                        map.draw(&mut view.screen, &bytes, &wad, g);
+                    } else {
+                        view.render(&bytes, &wad, &g.level, &g.world, &data, ps, g.player.powers[2], light);
+                    }
                     let s = shown(g);
                     bar.draw(&mut view.screen, &bytes, &wad, &s, &face, false);
                     messages.draw(&mut view.screen, &bytes, &wad);
+                    if map.active {
+                        hud::draw_level_title(&mut view.screen, &bytes, &wad, g.gameepisode, g.gamemap);
+                    }
                 }
                 let pal = frame::palette_index(g.player.damagecount, g.player.bonuscount, g.player.powers[1], g.player.powers[3]);
                 palette = frame::palette(playpal, pal);
+                d.game.map_lines(&view.mapped);
+                view.mapped = Vec::new();
+                menu.map_moves = map.active && !map.follow;
                 if !send(&palette, &view.screen, &bytes, &wad, &mut menu, &mut mixer.card, with_menu) {
                     return 0;
                 }
@@ -319,6 +346,7 @@ fn main() -> u8 {
                 mixer.hear(&asked, t);
                 mixer.update(&d.game, d.gametic);
                 if d.game.gamestate != play::inter::GS_LEVEL {
+                    map.stop();
                     // G_Ticker runs WI_Ticker or F_Ticker alone: no ST_Ticker, no HU_Ticker.
                     continue;
                 }
@@ -331,6 +359,7 @@ fn main() -> u8 {
                 }
                 face.update(&s, d.game.st_randomnumber);
                 face.end_tic(d.game.player.health);
+                map.ticker(&d.game);
                 let code = d.game.take_message();
                 let text = if code != 0 { hud::message_text(&bytes, &wad, code) } else { None };
                 messages.tick(text);

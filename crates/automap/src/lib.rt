@@ -1,0 +1,672 @@
+// The automap (am_map.c of Chocolate Doom 3.1.1, GPL-2.0-or-later). It reads the game and never changes it: what a key says to the
+// player comes back as a message code.
+#![targets("x86_64-linux")]
+
+use fixed::{fixed_div, fixed_mul};
+use play::{Game, FRACUNIT};
+
+/// The window: the screen without the status bar.
+const W: i32 = 320;
+const H: i32 = 168;
+
+const REDS: i32 = 176;
+const GREENS: i32 = 112;
+const GRAYS: i32 = 96;
+const BROWNS: i32 = 64;
+const YELLOWS: i32 = 231;
+const WHITE: i32 = 209;
+
+const ML_SECRET: i16 = 32;
+const ML_DONTDRAW: i16 = 128;
+const PLAYERRADIUS: i32 = 16 * FRACUNIT;
+const ZOOM_IN: i32 = 66846;
+const ZOOM_OUT: i32 = 64250;
+/// 128 units, a block of the blockmap.
+const BLOCK: i32 = 128 * FRACUNIT;
+
+pub const KEY_RIGHT: u8 = 174;
+pub const KEY_LEFT: u8 = 172;
+pub const KEY_UP: u8 = 173;
+pub const KEY_DOWN: u8 = 175;
+pub const KEY_TAB: u8 = 9;
+
+/// Message codes (hud::message_text): follow on and off, grid on and off, marks cleared, and MARKED + n.
+pub const MSG_FOLLOW: i32 = 3000;
+pub const MSG_NOFOLLOW: i32 = 3001;
+pub const MSG_GRID: i32 = 3002;
+pub const MSG_NOGRID: i32 = 3003;
+pub const MSG_CLEARED: i32 = 3004;
+pub const MSG_MARKED: i32 = 3010;
+
+/// A line: its two ends.
+type Line = [i32; 4];
+const R: i32 = 1198372;
+const ARROW: [Line; 7] = [
+    [-R + R / 8, 0, R, 0],
+    [R, 0, R - R / 2, R / 4],
+    [R, 0, R - R / 2, -R / 4],
+    [-R + R / 8, 0, -R - R / 8, R / 4],
+    [-R + R / 8, 0, -R - R / 8, -R / 4],
+    [-R + 3 * R / 8, 0, -R + R / 8, R / 4],
+    [-R + 3 * R / 8, 0, -R + R / 8, -R / 4],
+];
+const CHEAT_ARROW: [Line; 16] = [
+    [-R + R / 8, 0, R, 0],
+    [R, 0, R - R / 2, R / 6],
+    [R, 0, R - R / 2, -R / 6],
+    [-R + R / 8, 0, -R - R / 8, R / 6],
+    [-R + R / 8, 0, -R - R / 8, -R / 6],
+    [-R + 3 * R / 8, 0, -R + R / 8, R / 6],
+    [-R + 3 * R / 8, 0, -R + R / 8, -R / 6],
+    [-R / 2, 0, -R / 2, -R / 6],
+    [-R / 2, -R / 6, -R / 2 + R / 6, -R / 6],
+    [-R / 2 + R / 6, -R / 6, -R / 2 + R / 6, R / 4],
+    [-R / 6, 0, -R / 6, -R / 6],
+    [-R / 6, -R / 6, 0, -R / 6],
+    [0, -R / 6, 0, R / 4],
+    [R / 6, R / 4, R / 6, -R / 7],
+    [R / 6, -R / 7, R / 6 + R / 32, -R / 7 - R / 32],
+    [R / 6 + R / 32, -R / 7 - R / 32, R / 6 + R / 10, -R / 7],
+];
+/// (int)(-.5*R) and (int)(.7*R) for R = FRACUNIT.
+const THIN_TRIANGLE: [Line; 3] = [[-32768, -45875, 65536, 0], [65536, 0, -32768, 45875], [-32768, 45875, -32768, -45875]];
+
+#[derive(Drop)]
+pub struct Map {
+    pub active: bool,
+    /// 0, 1 (all lines) or 2 (all lines and things): the cheat iddt.
+    pub cheating: i32,
+    pub follow: bool,
+    grid: bool,
+    pan_x: i32,
+    pan_y: i32,
+    mtof_zoom: i32,
+    ftom_zoom: i32,
+    x: i32,
+    y: i32,
+    x2: i32,
+    y2: i32,
+    w: i32,
+    h: i32,
+    min_x: i32,
+    min_y: i32,
+    max_x: i32,
+    max_y: i32,
+    min_scale: i32,
+    max_scale: i32,
+    old: [i32; 4],
+    old_x: i32,
+    old_y: i32,
+    scale_mtof: i32,
+    scale_ftom: i32,
+    marks: [(i32, i32); 10],
+    mark: usize,
+    big: bool,
+    /// The level that the scale and the marks are for.
+    level: (i32, i32),
+}
+
+#[total]
+pub fn new_map() -> Map {
+    Map {
+        active: false, cheating: 0, follow: true, grid: false, pan_x: 0, pan_y: 0, mtof_zoom: FRACUNIT, ftom_zoom: FRACUNIT,
+        x: 0, y: 0, x2: 0, y2: 0, w: 0, h: 0, min_x: 0, min_y: 0, max_x: 0, max_y: 0, min_scale: 0, max_scale: 0, old: [0; 4], old_x: i32::MAX, old_y: 0,
+        scale_mtof: 13107, scale_ftom: 0, marks: [(-1, 0); 10], mark: 0, big: false, level: (-1, -1),
+    }
+}
+
+#[total]
+fn half(v: i32) -> i32 {
+    v / 2
+}
+
+/// The console player's body, or the middle of the map.
+#[total]
+fn body(g: &Game) -> (i32, i32, u32) {
+    let mo = g.player_of(g.consoleplayer).mo;
+    if mo < g.world.mobjs.len() { (g.world.mobjs[mo].x, g.world.mobjs[mo].y, g.world.mobjs[mo].angle) } else { (0, 0, 0) }
+}
+
+impl Map {
+    #[total]
+    fn ftom(&self, v: i32) -> i32 {
+        fixed_mul(v.wrapping_mul(65536), self.scale_ftom)
+    }
+
+    #[total]
+    fn mtof(&self, v: i32) -> i32 {
+        fixed_mul(v, self.scale_mtof) >> 16
+    }
+
+    #[total]
+    fn corner(&mut self) {
+        self.x2 = self.x.wrapping_add(self.w);
+        self.y2 = self.y.wrapping_add(self.h);
+    }
+
+    /// AM_activateNewScale.
+    #[total]
+    fn activate_new_scale(&mut self) {
+        self.x = self.x.wrapping_add(half(self.w));
+        self.y = self.y.wrapping_add(half(self.h));
+        self.w = self.ftom(W);
+        self.h = self.ftom(H);
+        self.x = self.x.wrapping_sub(half(self.w));
+        self.y = self.y.wrapping_sub(half(self.h));
+        self.corner();
+    }
+
+    /// AM_restoreScaleAndLoc.
+    #[total]
+    fn restore_scale_and_loc(&mut self, g: &Game) {
+        self.w = self.old[2];
+        self.h = self.old[3];
+        if !self.follow {
+            self.x = self.old[0];
+            self.y = self.old[1];
+        } else {
+            let (px, py, _) = body(g);
+            self.x = px.wrapping_sub(half(self.w));
+            self.y = py.wrapping_sub(half(self.h));
+        }
+        self.corner();
+        self.scale_mtof = fixed_div(W * FRACUNIT, self.w);
+        self.scale_ftom = fixed_div(FRACUNIT, self.scale_mtof);
+    }
+
+    /// AM_LevelInit with AM_clearMarks and AM_findMinMaxBoundaries.
+    #[total]
+    fn level_init(&mut self, g: &Game) {
+        self.clear_marks();
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (i32::MAX, i32::MAX, -i32::MAX, -i32::MAX);
+        for v in &g.level.vertexes {
+            if v.x < min_x {
+                min_x = v.x;
+            } else if v.x > max_x {
+                max_x = v.x;
+            }
+            if v.y < min_y {
+                min_y = v.y;
+            } else if v.y > max_y {
+                max_y = v.y;
+            }
+        }
+        self.min_x = min_x;
+        self.min_y = min_y;
+        self.max_x = max_x;
+        self.max_y = max_y;
+        let a = fixed_div(W * FRACUNIT, max_x.wrapping_sub(min_x));
+        let b = fixed_div(H * FRACUNIT, max_y.wrapping_sub(min_y));
+        self.min_scale = if a < b { a } else { b };
+        self.max_scale = fixed_div(H * FRACUNIT, 2 * PLAYERRADIUS);
+        // (int)(0.7 * FRACUNIT)
+        self.scale_mtof = fixed_div(self.min_scale, 45875);
+        if self.scale_mtof > self.max_scale {
+            self.scale_mtof = self.min_scale;
+        }
+        self.scale_ftom = fixed_div(FRACUNIT, self.scale_mtof);
+    }
+
+    #[total]
+    fn clear_marks(&mut self) {
+        for i in 0..10 {
+            self.marks[i].0 = -1;
+        }
+        self.mark = 0;
+    }
+
+    /// AM_changeWindowLoc.
+    #[total]
+    fn change_window_loc(&mut self) {
+        if self.pan_x != 0 || self.pan_y != 0 {
+            self.follow = false;
+            self.old_x = i32::MAX;
+        }
+        self.x = self.x.wrapping_add(self.pan_x);
+        self.y = self.y.wrapping_add(self.pan_y);
+        let (w, h) = (half(self.w), half(self.h));
+        if self.x.wrapping_add(w) > self.max_x {
+            self.x = self.max_x.wrapping_sub(w);
+        } else if self.x.wrapping_add(w) < self.min_x {
+            self.x = self.min_x.wrapping_sub(w);
+        }
+        if self.y.wrapping_add(h) > self.max_y {
+            self.y = self.max_y.wrapping_sub(h);
+        } else if self.y.wrapping_add(h) < self.min_y {
+            self.y = self.min_y.wrapping_sub(h);
+        }
+        self.corner();
+    }
+
+    /// AM_Start.
+    #[total]
+    pub fn start(&mut self, g: &Game) {
+        if self.level.0 != g.gameepisode || self.level.1 != g.gamemap {
+            self.level_init(g);
+            self.level = (g.gameepisode, g.gamemap);
+        }
+        self.active = true;
+        self.old_x = i32::MAX;
+        self.pan_x = 0;
+        self.pan_y = 0;
+        self.ftom_zoom = FRACUNIT;
+        self.mtof_zoom = FRACUNIT;
+        self.w = self.ftom(W);
+        self.h = self.ftom(H);
+        let (px, py, _) = body(g);
+        self.x = px.wrapping_sub(half(self.w));
+        self.y = py.wrapping_sub(half(self.h));
+        self.change_window_loc();
+        self.old = [self.x, self.y, self.w, self.h];
+    }
+
+    /// AM_Stop.
+    #[total]
+    pub fn stop(&mut self) {
+        self.active = false;
+    }
+
+    #[total]
+    fn set_scale(&mut self, s: i32) {
+        self.scale_mtof = s;
+        self.scale_ftom = fixed_div(FRACUNIT, s);
+        self.activate_new_scale();
+    }
+
+    /// AM_Responder for a key pressed (or let go): whether the map took it, and a message for the player or 0.
+    #[total]
+    pub fn key(&mut self, g: &Game, key: u8, down: bool) -> (bool, i32) {
+        if !self.active {
+            if down && key == KEY_TAB {
+                self.start(g);
+                return (true, 0);
+            }
+            return (false, 0);
+        }
+        if !down {
+            if !self.follow && (key == KEY_RIGHT || key == KEY_LEFT) {
+                self.pan_x = 0;
+            } else if !self.follow && (key == KEY_UP || key == KEY_DOWN) {
+                self.pan_y = 0;
+            } else if key == b'-' || key == b'=' {
+                self.mtof_zoom = FRACUNIT;
+                self.ftom_zoom = FRACUNIT;
+            }
+            return (false, 0);
+        }
+        let pan = self.ftom(4);
+        let mut message = 0;
+        if key == KEY_RIGHT || key == KEY_LEFT {
+            if self.follow {
+                return (false, 0);
+            }
+            self.pan_x = if key == KEY_RIGHT { pan } else { pan.wrapping_neg() };
+        } else if key == KEY_UP || key == KEY_DOWN {
+            if self.follow {
+                return (false, 0);
+            }
+            self.pan_y = if key == KEY_UP { pan } else { pan.wrapping_neg() };
+        } else if key == b'-' {
+            self.mtof_zoom = ZOOM_OUT;
+            self.ftom_zoom = ZOOM_IN;
+        } else if key == b'=' {
+            self.mtof_zoom = ZOOM_IN;
+            self.ftom_zoom = ZOOM_OUT;
+        } else if key == KEY_TAB {
+            self.big = false;
+            self.stop();
+        } else if key == b'0' {
+            self.big = !self.big;
+            if self.big {
+                self.old = [self.x, self.y, self.w, self.h];
+                self.set_scale(self.min_scale);
+            } else {
+                self.restore_scale_and_loc(g);
+            }
+        } else if key == b'f' {
+            self.follow = !self.follow;
+            self.old_x = i32::MAX;
+            message = if self.follow { MSG_FOLLOW } else { MSG_NOFOLLOW };
+        } else if key == b'g' {
+            self.grid = !self.grid;
+            message = if self.grid { MSG_GRID } else { MSG_NOGRID };
+        } else if key == b'm' {
+            if self.mark < 10 {
+                message = MSG_MARKED + self.mark as i32;
+                self.marks[self.mark] = (self.x.wrapping_add(half(self.w)), self.y.wrapping_add(half(self.h)));
+                self.mark = (self.mark + 1) % 10;
+            }
+        } else if key == b'c' {
+            self.clear_marks();
+            message = MSG_CLEARED;
+        } else {
+            return (false, 0);
+        }
+        (true, message)
+    }
+
+    /// AM_Ticker. The changing light of AM_updateLightLev is commented out in C.
+    #[total]
+    pub fn ticker(&mut self, g: &Game) {
+        if !self.active {
+            return;
+        }
+        if self.follow {
+            let (px, py, _) = body(g);
+            if self.old_x != px || self.old_y != py {
+                self.x = self.ftom(self.mtof(px)).wrapping_sub(half(self.w));
+                self.y = self.ftom(self.mtof(py)).wrapping_sub(half(self.h));
+                self.corner();
+                self.old_x = px;
+                self.old_y = py;
+            }
+        }
+        if self.ftom_zoom != FRACUNIT {
+            self.scale_mtof = fixed_mul(self.scale_mtof, self.mtof_zoom);
+            self.scale_ftom = fixed_div(FRACUNIT, self.scale_mtof);
+            if self.scale_mtof < self.min_scale {
+                self.set_scale(self.min_scale);
+            } else if self.scale_mtof > self.max_scale {
+                self.set_scale(self.max_scale);
+            } else {
+                self.activate_new_scale();
+            }
+        }
+        if self.pan_x != 0 || self.pan_y != 0 {
+            self.change_window_loc();
+        }
+    }
+
+    #[total]
+    fn outcode(x: i32, y: i32) -> u8 {
+        (if y < 0 { 8 } else if y >= H { 4 } else { 0 }) | (if x < 0 { 1 } else if x >= W { 2 } else { 0 })
+    }
+
+    /// The ends of a line in the window's own units, CXMTOF and CYMTOF.
+    #[total]
+    fn place(&self, x: i32, y: i32) -> (i32, i32) {
+        (self.mtof(x.wrapping_sub(self.x)), H.wrapping_sub(self.mtof(y.wrapping_sub(self.y))))
+    }
+
+    #[total]
+    fn side(v: i32, low: i32, high: i32, under: u8, over: u8) -> u8 {
+        if v > high { over } else if v < low { under } else { 0 }
+    }
+
+    /// AM_drawMline: AM_clipMline, then AM_drawFline.
+    #[total]
+    fn line(&self, screen: &mut Vec<u8>, l: Line, colour: i32) {
+        let mut one = Map::side(l[1], self.y, self.y2, 4, 8);
+        let mut two = Map::side(l[3], self.y, self.y2, 4, 8);
+        if one & two != 0 {
+            return;
+        }
+        one = one | Map::side(l[0], self.x, self.x2, 1, 2);
+        two = two | Map::side(l[2], self.x, self.x2, 1, 2);
+        if one & two != 0 {
+            return;
+        }
+        let (mut ax, mut ay) = self.place(l[0], l[1]);
+        let (mut bx, mut by) = self.place(l[2], l[3]);
+        one = Map::outcode(ax, ay);
+        two = Map::outcode(bx, by);
+        if one & two != 0 {
+            return;
+        }
+        // Each turn brings an end to an edge: C's loop has no bound, and eight turns are more than it takes.
+        for _ in 0..8 {
+            if one | two == 0 {
+                break;
+            }
+            let outside = if one != 0 { one } else { two };
+            let (dx, dy) = (bx.wrapping_sub(ax), by.wrapping_sub(ay));
+            let (tx, ty) = if outside & 8 != 0 {
+                (ax.wrapping_add(quot(dx.wrapping_mul(ay), dy.wrapping_neg())), 0)
+            } else if outside & 4 != 0 {
+                (ax.wrapping_add(quot(dx.wrapping_mul(ay.wrapping_sub(H)), dy.wrapping_neg())), H - 1)
+            } else if outside & 2 != 0 {
+                (W - 1, ay.wrapping_add(quot(dy.wrapping_mul((W - 1i32).wrapping_sub(ax)), dx)))
+            } else {
+                (0, ay.wrapping_add(quot(dy.wrapping_mul(ax.wrapping_neg()), dx)))
+            };
+            if outside == one {
+                ax = tx;
+                ay = ty;
+                one = Map::outcode(ax, ay);
+            } else {
+                bx = tx;
+                by = ty;
+                two = Map::outcode(bx, by);
+            }
+            if one & two != 0 {
+                return;
+            }
+        }
+        if one | two == 0 {
+            segment(screen, ax, ay, bx, by, colour);
+        }
+    }
+
+    /// AM_drawGrid.
+    #[total]
+    fn draw_grid(&self, screen: &mut Vec<u8>, g: &Game) {
+        let colour = GRAYS + 8;
+        let mut at = first_line(self.x, g.level.bmaporgx);
+        let end = self.x.wrapping_add(self.w);
+        for _ in 0..1024 {
+            if at >= end {
+                break;
+            }
+            self.line(screen, [at, self.y, at, self.y.wrapping_add(self.h)], colour);
+            at = at.wrapping_add(BLOCK);
+        }
+        let mut at = first_line(self.y, g.level.bmaporgy);
+        let end = self.y.wrapping_add(self.h);
+        for _ in 0..1024 {
+            if at >= end {
+                break;
+            }
+            self.line(screen, [self.x, at, self.x.wrapping_add(self.w), at], colour);
+            at = at.wrapping_add(BLOCK);
+        }
+    }
+
+    /// AM_drawWalls. `seen` is ML_MAPPED, which the renderer reports.
+    #[total]
+    fn draw_walls(&self, screen: &mut Vec<u8>, g: &Game) {
+        let all = g.player_of(g.consoleplayer).powers[4] != 0;
+        for l in &g.level.lines {
+            if l.v1 >= g.level.vertexes.len() || l.v2 >= g.level.vertexes.len() {
+                continue;
+            }
+            let (a, b) = (g.level.vertexes[l.v1], g.level.vertexes[l.v2]);
+            let ends = [a.x, a.y, b.x, b.y];
+            let colour = if self.cheating != 0 || l.flags & play::ML_MAPPED != 0 {
+                if l.flags & ML_DONTDRAW != 0 && self.cheating == 0 {
+                    continue;
+                }
+                let n = g.level.sectors.len();
+                if l.backsector < 0 || l.backsector as usize >= n || l.frontsector < 0 || l.frontsector as usize >= n {
+                    REDS
+                } else {
+                    let (back, front) = (g.level.sectors[l.backsector as usize], g.level.sectors[l.frontsector as usize]);
+                    if l.special == 39 {
+                        REDS + 8
+                    } else if l.flags & ML_SECRET != 0 {
+                        REDS
+                    } else if back.floorheight != front.floorheight {
+                        BROWNS
+                    } else if back.ceilingheight != front.ceilingheight {
+                        YELLOWS
+                    } else if self.cheating != 0 {
+                        GRAYS
+                    } else {
+                        continue;
+                    }
+                }
+            } else if all && l.flags & ML_DONTDRAW == 0 {
+                GRAYS + 3
+            } else {
+                continue;
+            };
+            self.line(screen, ends, colour);
+        }
+    }
+
+    /// AM_drawLineCharacter for one of its lines.
+    #[total]
+    fn stroke(&self, screen: &mut Vec<u8>, l: Line, scale: i32, angle: u32, colour: i32, x: i32, y: i32) {
+        let (ax, ay) = turn(l[0], l[1], scale, angle);
+        let (bx, by) = turn(l[2], l[3], scale, angle);
+        self.line(screen, [ax.wrapping_add(x), ay.wrapping_add(y), bx.wrapping_add(x), by.wrapping_add(y)], colour);
+    }
+
+    /// AM_drawPlayers.
+    #[total]
+    fn draw_players(&self, screen: &mut Vec<u8>, g: &Game) {
+        if !several(g) {
+            let (x, y, angle) = body(g);
+            if self.cheating != 0 {
+                for l in CHEAT_ARROW {
+                    self.stroke(screen, l, 0, angle, WHITE, x, y);
+                }
+            } else {
+                for l in ARROW {
+                    self.stroke(screen, l, 0, angle, WHITE, x, y);
+                }
+            }
+            return;
+        }
+        for k in 0..4 {
+            let p = g.player_of(k);
+            if g.world.playeringame[k] && p.mo < g.world.mobjs.len() {
+                let colour = if p.powers[2] != 0 { 246 } else { [GREENS, GRAYS, BROWNS, REDS][k] };
+                let m = g.world.mobjs[p.mo];
+                for l in ARROW {
+                    self.stroke(screen, l, 0, m.angle, colour, m.x, m.y);
+                }
+            }
+        }
+    }
+
+    /// AM_drawThings, over each sector's list; a list has no more members than there are things.
+    #[total]
+    fn draw_things(&self, screen: &mut Vec<u8>, g: &Game) {
+        for &head in &g.world.thinglist {
+            let mut t = head;
+            for _ in 0..g.world.mobjs.len() {
+                if t < 0 || t as usize >= g.world.mobjs.len() {
+                    break;
+                }
+                let m = g.world.mobjs[t as usize];
+                for l in THIN_TRIANGLE {
+                    self.stroke(screen, l, 16 * FRACUNIT, m.angle, GREENS, m.x, m.y);
+                }
+                t = m.snext;
+            }
+        }
+    }
+
+    /// AM_Drawer.
+    #[never_panics]
+    pub fn draw(&self, screen: &mut Vec<u8>, bytes: &[u8], wad: &wad::Wad, g: &Game) {
+        for k in 0..53760 {
+            dot(screen, k, 0);
+        }
+        if self.grid {
+            self.draw_grid(screen, g);
+        }
+        self.draw_walls(screen, g);
+        self.draw_players(screen, g);
+        if self.cheating == 2 {
+            self.draw_things(screen, g);
+        }
+        dot(screen, 27040, GRAYS);
+        for i in 0..10 {
+            let (x, y) = self.marks[i];
+            if x != -1 {
+                let (fx, fy) = self.place(x, y);
+                if fx >= 0 && fx <= W - 5 && fy >= 0 && fy <= H - 6 {
+                    hud::draw_patch(screen, bytes, wad, &[b'A', b'M', b'M', b'N', b'U', b'M', b'0' + i as u8], fx, fy);
+                }
+            }
+        }
+    }
+}
+
+#[total]
+fn several(g: &Game) -> bool {
+    let p = g.world.playeringame;
+    (p[0] && (p[1] || p[2] || p[3])) || (p[1] && (p[2] || p[3])) || (p[2] && p[3])
+}
+
+/// C's division, where C would stop at a zero.
+#[total]
+fn quot(a: i32, b: i32) -> i32 {
+    if b == 0 { 0 } else { a.wrapping_div(b) }
+}
+
+/// The first line of the grid at or after `from`.
+#[total]
+fn first_line(from: i32, origin: i32) -> i32 {
+    let r = from.wrapping_sub(origin) % BLOCK;
+    if r != 0 { from.wrapping_add(BLOCK).wrapping_sub(r) } else { from }
+}
+
+/// AM_rotate after the scale.
+#[total]
+fn turn(x: i32, y: i32, scale: i32, angle: u32) -> (i32, i32) {
+    let (x, y) = if scale != 0 { (fixed_mul(scale, x), fixed_mul(scale, y)) } else { (x, y) };
+    if angle == 0 {
+        return (x, y);
+    }
+    let (sin, cos) = (tables::finesine((angle >> 19) as usize), tables::finesine(((angle >> 19) + 2048) as usize));
+    (fixed_mul(x, cos).wrapping_sub(fixed_mul(y, sin)), fixed_mul(x, sin).wrapping_add(fixed_mul(y, cos)))
+}
+
+#[total]
+fn dot(screen: &mut Vec<u8>, at: usize, colour: i32) {
+    if at < screen.len() {
+        screen[at] = colour.to_le_bytes()[0];
+    }
+}
+
+/// AM_drawFline.
+#[total]
+fn segment(screen: &mut Vec<u8>, ax: i32, ay: i32, bx: i32, by: i32, colour: i32) {
+    if ax < 0 || ax >= W || ay < 0 || ay >= H || bx < 0 || bx >= W || by < 0 || by >= H {
+        return;
+    }
+    let dx = bx - ax;
+    let dy = by - ay;
+    let lx = 2 * (if dx < 0 { -dx } else { dx });
+    let ly = 2 * (if dy < 0 { -dy } else { dy });
+    let sx = if dx < 0 { -1 } else { 1 };
+    let sy = if dy < 0 { -1 } else { 1 };
+    let (mut x, mut y) = (ax, ay);
+    let flat = lx > ly;
+    let mut d = if flat { ly.wrapping_sub(lx / 2) } else { lx.wrapping_sub(ly / 2) };
+    for _ in 0..321 {
+        if x >= 0 && x < W && y >= 0 && y < H {
+            dot(screen, (y * W + x) as usize, colour);
+        }
+        if (flat && x == bx) || (!flat && y == by) {
+            return;
+        }
+        if flat {
+            if d >= 0 {
+                y = y.wrapping_add(sy);
+                d = d.wrapping_sub(lx);
+            }
+            x = x.wrapping_add(sx);
+            d = d.wrapping_add(ly);
+        } else {
+            if d >= 0 {
+                x = x.wrapping_add(sx);
+                d = d.wrapping_sub(ly);
+            }
+            y = y.wrapping_add(sy);
+            d = d.wrapping_add(lx);
+        }
+    }
+}

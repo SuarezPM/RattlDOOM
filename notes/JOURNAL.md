@@ -138,3 +138,6 @@
 - S4, sound and music (T062, T063): play::sound, crates/sound. The calls to the sound card equal C's at the first comparison: 76 sessions, 297,863 calls; with exits, intermissions and
   endings 72 sessions, 28,501 calls. A planted error is noticed at the second call.
 - Omission found in v1: the pause button of a demo. C stops the game; we went on. Ported; two demos with 192 and 59 presses equal C in state and sound.
+- S4, saved games (T064): the format of p_saveg.c. On 76 sessions the file asked for by the demo's own button equals C's but for C's pointers, fields that C leaves uninitialised (a lift's
+  oldstatus and a crusher's olddirection are new to the F-11 family) and ML_MAPPED; after loading either file in either program, the rest of the session is equal. 3 sessions don't save on either side.
+- S4, automap (T065): crates/automap, proved at the first run. Frames equal C's on three sessions with keys (tools/keys/frames.py). C's renderer writes ML_MAPPED into the level; ours reports the lines.

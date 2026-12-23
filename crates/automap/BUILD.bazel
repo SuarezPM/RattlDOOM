@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "automap",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/fixed",
+        "//crates/hud",
+        "//crates/play",
+        "//crates/tables",
+        "//crates/wad",
+        "@rattle//library/std",
+    ],
+)

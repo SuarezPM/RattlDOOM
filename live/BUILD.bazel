@@ -8,6 +8,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(
     name = "rattlive",
     deps = [
+        "//crates/automap",
         "//crates/frame",
         "//crates/game",
         "//crates/hud",
@@ -24,6 +25,7 @@ rattle_binary(
     proved = False,
     o3 = True,
     deps = [
+        "//crates/automap",
         "//crates/frame",
         "//crates/game",
         "//crates/hud",

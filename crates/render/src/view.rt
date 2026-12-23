@@ -153,6 +153,8 @@ pub struct View {
     /// The leveltime of the last P_UpdateSpecials, whose texturetranslation/flattranslation the frame uses; -1 for
     /// none yet (identity).
     pub animtime: i32,
+    /// The lines drawn since the caller last took them: C's renderer sets ML_MAPPED in the level, ours only says so.
+    pub mapped: Vec<usize>,
     // Tables of R_ExecuteSetViewSize and R_InitTextureMapping.
     pub viewangletox: Vec<i32>,
     pub xtoviewangle: Vec<u32>,
@@ -227,6 +229,7 @@ pub struct View {
 pub fn new(data: &RData, skyflatnum: i32, skytexture: usize) -> View {
     let mut v = View {
         animtime: -1,
+        mapped: Vec::new(),
         viewangletox: Vec::new(),
         xtoviewangle: Vec::new(),
         clipangle: 0,
@@ -1158,6 +1161,9 @@ impl View {
         let seg = level.segs[self.curline];
         if seg.sidedef >= level.sides.len() || seg.linedef >= level.lines.len() || seg.v1 >= level.vertexes.len() || seg.v2 >= level.vertexes.len() {
             return;
+        }
+        if self.mapped.len() < 100000 && level.lines[seg.linedef].flags & 256 == 0 {
+            self.mapped.push(seg.linedef);
         }
         let side = level.sides[seg.sidedef];
         let line = level.lines[seg.linedef];

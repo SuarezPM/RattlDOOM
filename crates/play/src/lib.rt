@@ -67,6 +67,7 @@ pub(crate) const MF_SHADOW: i32 = 262144;
 const MF_INFLOAT: i32 = 2097152;
 const MF_SKULLFLY: i32 = 16777216;
 const ML_TWOSIDED: i16 = 4;
+pub const ML_MAPPED: i16 = 256;
 
 /// weaponinfo: ammo, upstate, downstate, readystate, atkstate, flashstate (d_items.c).
 const WEAPONINFO: [[usize; 6]; 9] = [
@@ -2395,6 +2396,22 @@ impl Game {
             self.player = self.others[pn];
             self.cp = pn;
         }
+    }
+
+    /// ML_MAPPED in the lines that the renderer drew.
+    #[total]
+    pub fn map_lines(&mut self, seen: &[usize]) {
+        for &l in seen {
+            if l < self.level.lines.len() {
+                self.level.lines[l].flags = self.level.lines[l].flags | ML_MAPPED;
+            }
+        }
+    }
+
+    /// A message for the console player from outside the game's rules (the automap, the menu).
+    #[total]
+    pub fn say(&mut self, code: i32) {
+        self.player.message = code;
     }
 
     /// The player's message, which is then gone (HU_Ticker).

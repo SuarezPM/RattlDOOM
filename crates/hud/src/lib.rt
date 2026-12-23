@@ -230,32 +230,92 @@ impl Messages {
         if !self.on {
             return;
         }
-        let mut x: i32 = 0;
-        let mut k = 0;
-        while k < self.line.len() {
-            let mut c = self.line[k];
-            if c >= b'a' && c <= b'z' {
-                c = c - 32;
-            }
-            if c != b' ' && c >= b'!' && c <= b'_' {
-                let mut name = *b"STCFN000";
-                name[5] = b'0' + c / 100;
-                name[6] = b'0' + (c / 10) % 10;
-                name[7] = b'0' + c % 10;
-                let w = patch_width(bytes, wad, &name);
-                if x.wrapping_add(w) > 320 {
-                    break;
-                }
-                draw_patch(screen, bytes, wad, &name, x, 0);
-                x = x.wrapping_add(w);
-            } else {
-                x = x.wrapping_add(4);
-                if x >= 320 {
-                    break;
-                }
-            }
-            k += 1;
+        draw_text(screen, bytes, wad, &self.line, 0);
+    }
+}
+
+/// HUlib_drawTextLine at (0, y): uppercase, STCFN033…STCFN095, 4 pixels for anything else, stop at the right edge.
+#[never_panics]
+pub fn draw_text(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, line: &[u8], y: i32) {
+    let mut x: i32 = 0;
+    let mut k = 0;
+    while k < line.len() {
+        let mut c = line[k];
+        if c >= b'a' && c <= b'z' {
+            c = c - 32;
         }
+        if c != b' ' && c >= b'!' && c <= b'_' {
+            let mut name = *b"STCFN000";
+            name[5] = b'0' + c / 100;
+            name[6] = b'0' + (c / 10) % 10;
+            name[7] = b'0' + c % 10;
+            let w = patch_width(bytes, wad, &name);
+            if x.wrapping_add(w) > 320 {
+                break;
+            }
+            draw_patch(screen, bytes, wad, &name, x, y);
+            x = x.wrapping_add(w);
+        } else {
+            x = x.wrapping_add(4);
+            if x >= 320 {
+                break;
+            }
+        }
+        k += 1;
+    }
+}
+
+/// HU_Start's w_title: the name of the level, under the automap.
+#[never_panics]
+pub fn draw_level_title(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, episode: i32, map: i32) {
+    if episode < 1 || episode > 4 || map < 1 || map > 9 {
+        return;
+    }
+    let default: &[u8] = match (episode - 1) * 9 + map - 1 {
+        0 => b"E1M1: Hangar",
+        1 => b"E1M2: Nuclear Plant",
+        2 => b"E1M3: Toxin Refinery",
+        3 => b"E1M4: Command Control",
+        4 => b"E1M5: Phobos Lab",
+        5 => b"E1M6: Central Processing",
+        6 => b"E1M7: Computer Station",
+        7 => b"E1M8: Phobos Anomaly",
+        8 => b"E1M9: Military Base",
+        9 => b"E2M1: Deimos Anomaly",
+        10 => b"E2M2: Containment Area",
+        11 => b"E2M3: Refinery",
+        12 => b"E2M4: Deimos Lab",
+        13 => b"E2M5: Command Center",
+        14 => b"E2M6: Halls of the Damned",
+        15 => b"E2M7: Spawning Vats",
+        16 => b"E2M8: Tower of Babel",
+        17 => b"E2M9: Fortress of Mystery",
+        18 => b"E3M1: Hell Keep",
+        19 => b"E3M2: Slough of Despair",
+        20 => b"E3M3: Pandemonium",
+        21 => b"E3M4: House of Pain",
+        22 => b"E3M5: Unholy Cathedral",
+        23 => b"E3M6: Mt. Erebus",
+        24 => b"E3M7: Limbo",
+        25 => b"E3M8: Dis",
+        26 => b"E3M9: Warrens",
+        27 => b"E4M1: Hell Beneath",
+        28 => b"E4M2: Perfect Hatred",
+        29 => b"E4M3: Sever The Wicked",
+        30 => b"E4M4: Unruly Evil",
+        31 => b"E4M5: They Will Repent",
+        32 => b"E4M6: Against Thee Wickedly",
+        33 => b"E4M7: And Hell Followed",
+        34 => b"E4M8: Unto The Cruel",
+        35 => b"E4M9: Fear",
+        _ => b"",
+    };
+    let (e, m) = (episode as u8, map as u8);
+    let font = patch_box(bytes, wad, b"STCFN033");
+    let y = 167i32.wrapping_sub(font.3);
+    match world::bex_string(bytes, wad, &[b'H', b'U', b'S', b'T', b'R', b'_', b'E', b'0' + e, b'M', b'0' + m]) {
+        Some(t) => draw_text(screen, bytes, wad, &t, y),
+        None => draw_text(screen, bytes, wad, default, y),
     }
 }
 
@@ -268,6 +328,12 @@ pub fn message_text(bytes: &[u8], wad: &Wad, code: i32) -> Option<Vec<u8>> {
         1060 => (b"GOTHTHBONUS", b"Picked up a health bonus."),
         1061 => (b"GOTARMBONUS", b"Picked up an armor bonus."),
         1068 => (b"GOTSTIM", b"Picked up a stimpack."),
+        3000 => (b"AMSTR_FOLLOWON", b"Follow Mode ON"),
+        3001 => (b"AMSTR_FOLLOWOFF", b"Follow Mode OFF"),
+        3002 => (b"AMSTR_GRIDON", b"Grid ON"),
+        3003 => (b"AMSTR_GRIDOFF", b"Grid OFF"),
+        3004 => (b"AMSTR_MARKSCLEARED", b"All Marks Cleared"),
+        3010..3020 => (b"AMSTR_MARKEDSPOT", b"Marked Spot"),
         998 => (b"GGSAVED", b"game saved."),
         999 => (b"GOTMEDINEED", b"Picked up a medikit that you REALLY need!"),
         1069 => (b"GOTMEDIKIT", b"Picked up a medikit."),
@@ -309,21 +375,29 @@ pub fn message_text(bytes: &[u8], wad: &Wad, code: i32) -> Option<Vec<u8>> {
         2005 => (b"PD_REDK", b"You need a red key to open this door"),
         _ => return None,
     };
-    match bex_string(bytes, wad, mnemonic) {
-        Some(v) => Some(v),
+    let mut v = match bex_string(bytes, wad, mnemonic) {
+        Some(v) => v,
         None => {
             let mut v = Vec::new();
             for b in default {
                 v.push(*b);
             }
-            Some(v)
+            v
+        }
+    };
+    // AM_Responder's buffer holds 19 characters: Freedoom's text leaves no room for the number.
+    if code >= 3010 && code < 3020 && v.len() < 19 {
+        v.push(b' ');
+        if v.len() < 19 {
+            v.push(b'0' + (code - 3010) as u8);
         }
     }
+    Some(v)
 }
 
 /// V_DrawPatch of the patch lump named `name` at (x, y), offsets applied, into a 320×200 screen.
 #[never_panics]
-fn draw_patch(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], x: i32, y: i32) {
+pub fn draw_patch(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, name: &[u8], x: i32, y: i32) {
     let lump = match check_num_for_name(wad, name) {
         Some(l) => l,
         None => return,
@@ -584,6 +658,12 @@ impl Bar {
         self.arms_old = [-1; 6];
         self.face_old = -1;
         self.keys_old = [-1; 3];
+    }
+
+    /// st_firsttime alone, as when the automap opens: everything is drawn again, over what the widgets remember of before.
+    #[total]
+    pub fn refresh(&mut self) {
+        self.firsttime = true;
     }
 
     /// STlib_updateNum: erase numdigits × digit-width from the backing screen, then draw.

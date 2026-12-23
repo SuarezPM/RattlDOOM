@@ -1,8 +1,8 @@
 {"id": "sound", "c_file": "s_sound.c", "what": "S_StartSound's mixing parameters, S_UpdateSounds, S_StopSound, channels", "task": "RL-T062", "status": "ported"}
 {"id": "music", "c_file": "s_sound.c", "what": "S_ChangeMusic, S_StartMusic, S_PauseSound, S_ResumeSound", "task": "RL-T063", "status": "ported"}
-{"id": "save", "c_file": "p_saveg.c, g_game.c", "what": "G_DoSaveGame, G_DoLoadGame, all of p_saveg.c", "task": "RL-T064", "status": "missing"}
+{"id": "save", "c_file": "p_saveg.c, g_game.c", "what": "G_DoSaveGame, G_DoLoadGame, all of p_saveg.c", "task": "RL-T064", "status": "ported"}
 {"id": "save-menus", "c_file": "m_menu.c", "what": "M_DrawLoad, M_DrawSave, M_SaveSelect, M_LoadSelect, quicksave, quickload", "task": "RL-T066", "status": "missing"}
-{"id": "automap", "c_file": "am_map.c", "what": "all of am_map.c", "task": "RL-T065", "status": "missing"}
+{"id": "automap", "c_file": "am_map.c", "what": "all of am_map.c", "task": "RL-T065", "status": "ported"}
 {"id": "options", "c_file": "m_menu.c", "what": "M_Options, messages, sensitivity, sound volumes, end game, M_StartMessage", "task": "RL-T066", "status": "missing"}
 {"id": "view-size", "c_file": "r_main.c, r_draw.c", "what": "R_SetViewSize, low detail drawers, R_FillBackScreen, R_DrawViewBorder", "task": "RL-T066", "status": "missing"}
 {"id": "read-this", "c_file": "m_menu.c", "what": "M_ReadThis, M_ReadThis2, M_QuitResponse", "task": "RL-T066", "status": "missing"}

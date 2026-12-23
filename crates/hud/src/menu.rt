@@ -64,6 +64,8 @@ pub struct Menu {
     pub action: u8,
     pub skill: u8,
     pub episode: u8,
+    /// The automap takes the arrow keys (it is open and doesn't follow the player).
+    pub map_moves: bool,
 }
 
 /// M_Init.
@@ -82,6 +84,7 @@ pub fn new_menu() -> Menu {
         action: ACT_NONE,
         skill: 0,
         episode: 0,
+        map_moves: false,
     }
 }
 

@@ -4,6 +4,7 @@ Usage: cross.py [N]   (every Nth of the 76 sessions, default 4; six at a time)""
 import concurrent.futures as cf, json, os, pathlib, struct, subprocess, sys, tempfile
 RL = pathlib.Path(__file__).resolve().parents[2]; every = int(sys.argv[1]) if len(sys.argv) > 1 else 4
 sys.argv = ["m", "x", str(RL / "work")]; sys.path.insert(0, str(RL / "experiments")); import mutants as m
+ONLY = os.environ.get('ONLY', '').split()
 CFG = m.ROOT / "rattle/x86-model/x86-examples/doom/doom.cfg"; I = lambda *v: struct.pack("<%dI" % len(v), *v)
 def mask(b, sides, nsec, lines):
     """The file with C's pointers (and mobj.validcount, which nothing reads) set to 0, and without ML_MAPPED, which C's renderer sets in the
@@ -23,7 +24,13 @@ def mask(b, sides, nsec, lines):
         at += 154
     at += 1; size = {0: 36, 1: 28, 2: 30, 3: 44, 4: 24, 5: 24, 6: 16}
     while b[at] != 7:
-        k = b[at]; at += 1; at += -at % 4; z(at, 2); b[at + 8:at + 12] = I(1 if any(b[at + 8:at + 12]) else 0); at += 12 + size[k]
+        k = b[at]; at += 1; at += -at % 4; z(at, 2); b[at + 8:at + 12] = I(1 if any(b[at + 8:at + 12]) else 0); at += 12
+        # uninitialised in C until used: a door's countdown before it reaches its top (F-20), a lift's oldstatus and a crusher's olddirection before a stasis
+        f = struct.unpack('<%di' % (size[k] // 4), b[at:at + size[k] // 4 * 4])
+        if k == 3 and f[6] != 3: z(at + 28)
+        if k == 0 and f[6] != 0: z(at + 32)
+        if k == 1 and struct.unpack('<i', b[at + 16:at + 20])[0] not in (0, 2): z(at + 24)
+        at += size[k]
     return bytes(b), len(b) == at + 2
 def c_run(d, wad, lmp, load=None):
     (d / "x.lmp").write_bytes(lmp); (d / "extra.cfg").write_text(CFG.read_text() + "\nvanilla_savegame_limit 0\n"); e = dict(HOME=".", SDL_VIDEODRIVER="dummy", SDL_NO_SIGNAL_HANDLERS="1", RL_TRACE=str(d / "t")); e |= {"RL_LOAD": load} if load else {}
@@ -46,7 +53,7 @@ def one(s):
     with tempfile.TemporaryDirectory(dir=RL / "work") as d:
         d = pathlib.Path(d); c = c_run(d, wad, lmp); f = next(d.glob("**/doomsav0.dsg"), None); p = p_run(wad, lmp); mine = next((bytes.fromhex(x["hex"]) for x in p if x["k"] == "save"), None)
         if (r := differ(c, p, 0)): return n, "with a save: " + r
-        if f is None or mine is None: return (n, "no save" if f is mine else f"only one saved: C {f is not None}")
+        if f is None or mine is None: return (n, None, 0, 0) if f is mine else (n, f"only one saved: C {f is not None}")
         cs = f.read_bytes(); w = 0
         # sectors and lines take the same place in both files: from the end of the players to the first thinker, found by length
         import re; sides = level_bytes(wad, cs)
@@ -64,7 +71,7 @@ def level_bytes(wad, save):
     ld = get(b"LINEDEFS"); nsec = len(get(b"SECTORS")) // 26; lw = [6 + 10 * sum(struct.unpack("<H", ld[o + z:o + z + 2])[0] != 65535 for z in (10, 12)) for o in range(0, len(ld), 14)]; return 14 * nsec + sum(lw), nsec, lw
 if __name__ == "__main__":
     r = m.build(RL / "crates/play/src", RL / "work/regress.bin"); assert not r.returncode, r.stderr[-3000:]
-    with cf.ThreadPoolExecutor(6) as ex: R = list(ex.map(one, m.sessions()[::every]))
+    with cf.ThreadPoolExecutor(6) as ex: R = list(ex.map(one, [x for x in m.sessions()[::every] if not ONLY or x[1] in ONLY]))
     bad = [r for r in R if r[1]]
     for r in bad[:12]: print(*r)
-    print(f"{len(R) - len(bad)} of {len(R)} sessions: files equal, and equal play after loading either file in either program ({sum(r[3] for r in R if not r[1])} tics, 2 files each)"); sys.exit(bool(bad))
+    none = sum(not r[1] and not r[3] for r in R); print(f"{len(R) - len(bad) - none} of {len(R)} sessions ({none} where neither saves, since the level was starting again): files equal, and equal play after loading either file in either program ({sum(r[3] for r in R if not r[1])} tics, 2 files each)"); sys.exit(bool(bad))
