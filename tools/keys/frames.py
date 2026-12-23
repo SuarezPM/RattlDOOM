@@ -27,7 +27,8 @@ def compare(lmp, wad, keys, menu=False, cfg="", drop=None):
     return n, len(c) // 64000, {i: v for i, v in diff.items() if v}
 if __name__ == "__main__":
     lmp = pathlib.Path(sys.argv[1]).read_bytes(); lmp = lmp[:13 + 4 * int(sys.argv[3])] + b"\x80"; wad = pathlib.Path(sys.argv[2]).resolve(); menu = "menu" in sys.argv[5:]
-    keys = [tuple(map(int, k.split(":"))) for k in sys.argv[4].split(",") if k]; n, nc, d = compare(lmp, wad, keys, menu, drop=int(os.environ["DROP"]) if "DROP" in os.environ else None)   # DROP=i: we miss key i, a planted defect; base = compare(lmp, wad, [], menu)[2] if d else {}
+    # DROP=i: we miss key i, a planted defect
+    keys = [tuple(map(int, k.split(":"))) for k in sys.argv[4].split(",") if k]; n, nc, d = compare(lmp, wad, keys, menu, drop=int(os.environ["DROP"]) if "DROP" in os.environ else None); base = compare(lmp, wad, [], menu)[2] if d else {}
     bad = {i: [p for p in v if p not in base.get(i, [])] for i, v in d.items()}; bad = {i: v for i, v in bad.items() if v}
     for i in sorted(bad)[:5]: v = bad[i]; print(f"frame {i + 1}: {len(v)} pixels, first at {v[0] % 320},{v[0] // 320}, rows {min(p // 320 for p in v)}-{max(p // 320 for p in v)}")
     print(f"{n} frames (C {nc}), {len(bad)} differ"); sys.exit(bool(bad) or n < 10)
