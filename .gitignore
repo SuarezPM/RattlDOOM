@@ -12,5 +12,6 @@ oracle/trace.jsonl.tables.json
 /paper/*.log
 /paper/*.out
 /paper/*.pdf
+!/paper/proved-and-wrong.pdf
 /media/rattldoom-report.pdf
 /media/rattldoom-1080p.mp4

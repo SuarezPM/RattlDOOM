@@ -18,7 +18,7 @@ The equality with C is tested, not proved. That difference is the subject of the
 
 ## The paper
 
-***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([`paper/`](paper/main.tex))
+***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex))
 
 Rattle was published on 17 December 2026. Five models from three makers, one of the port's authors among them, say that
 they don't know it. 685 controlled runs, with C as the judge:
