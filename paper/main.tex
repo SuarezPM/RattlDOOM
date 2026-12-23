@@ -1,0 +1,480 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage[a4paper,margin=2.1cm,columnsep=0.8cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,xcolor,microtype,array}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks,allcolors=blue!50!black,pdftitle={Proved, and Wrong},pdfauthor={Pablo M. Suárez}]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\RD}{RattlDOOM}\newcommand{\E}[1]{\textsc{e#1}}
+\newcommand{\tier}[1]{\textsc{#1}}
+\input{../figures/numbers}
+\setlength{\emergencystretch}{2em}
+\title{\textbf{Proved, and Wrong}: An AI Agent Ports Doom to Rattle,\\a Programming Language It Had Never Seen}
+\author{Pablo M. Suárez\\[2pt]\normalsize Independent researcher}
+\date{\normalsize December 22, 2026 $\cdot$ v1 $\cdot$ preprint, not peer reviewed $\cdot$ DOI assigned on deposit}
+\makeatletter\newcommand{\rows}[1]{\@@input #1 }\makeatother
+\begin{document}
+\twocolumn[\begin{@twocolumnfalse}\maketitle
+\begin{abstract}\noindent
+Rattle, a systems language in which programs carry machine-checked proofs, was published on 17 December 2026. The five models that
+we asked, from three makers, say that they don't know it. We gave it to them within days, and measured two things: how well an AI agent works in a language newer than its training, and what the
+proofs add. The large case is \RD, a port of Doom written and proved by agents in two and a half days: 18{,}082 lines of code, no axioms, and a
+game state equal to the C program's on all 522{,}642 compared tics. The small cases are \textbf{\nRuns{} controlled runs} in which fresh agents
+port C functions from Doom, with C as the judge.
+
+\hspace*{1em}The new language was hardly an obstacle. With its manual, agents had \nRattleAcc{} of \nRattleRuns{} requests accepted by the prover,
+\nRattleFirst{} of them at the first answer; without the manual, \nBlindAcc{} of \nBlindRuns. Of \nRattleFns{} accepted functions, \nRattleWrong{}
+differ from C. The proofs even repaired what Rust habits had broken. But they say little about behaviour unless they are asked. We changed the proved game in \nMutN{} places.
+\textbf{Of the \nMutSeen{} changes that alter the game, the prover accepted \nMutSeenProved{} (\nMutPct\,\%)}, because the program was still safe.
+On functions that agents had proved against a full contract, the same kinds of change were refused \textbf{\nFullRefused{} times out of \nFullWrong};
+with safety alone, \nSafeRefused{} out of \nSafeWrong.
+
+\hspace*{1em}The port itself had nine behavioural errors, seven of them in builds that the prover had accepted. We traced each in the agent's
+transcripts. None comes from not knowing Rattle. In seven, the line of C that settles the matter had been on the agent's screen. One was made
+\emph{by} the work of closing proofs. Our controlled runs don't reproduce these errors, which points at the length of the project and not at the
+language, and we say what that leaves open.
+
+\medskip\noindent\textbf{Keywords:} AI agents, program verification, unfamiliar programming languages, Rattle, specification gap, differential testing, Doom.
+\end{abstract}\bigskip\end{@twocolumnfalse}]
+
+\section{Introduction}
+When a rocket explodes in Doom, the game searches the map around it for things to hurt. The C code computes how far to look as
+\texttt{(damage+MAXRADIUS)<{}<FRACBITS}, where \texttt{MAXRADIUS} is a margin of 32 units. An AI agent ported that line to Rattle, a language in
+which a program builds only with proofs. It wrote what the line says: damage plus 32 units. The proofs went through, and the port then agreed with C
+on 23{,}384 consecutive states of four recorded games.
+
+It was wrong. \texttt{MAXRADIUS} is already a fixed-point number, so in C the shift overflows and the margin vanishes. On one map, at one
+difficulty, 1{,}297 tics into a random game, our explosion hurt a monster that C's explosion spares.
+
+The agent did not fail for want of Rattle, a language published five days before. It did not lack the information either: a day earlier, in
+another file, it had written that same constant correctly. And the prover did not fail. It had been asked whether the port can crash, and it answered.
+
+\paragraph{The gap.} Agents now write proofs as well as code, and new languages are built for them~\cite{rattle2026}. Three questions are
+open. (1) Whether an agent can work in a language that its training can't contain has been studied with exercises and
+tests~\cite{pylang,ila}, not with a whole program and not with proofs. (2) That a proof covers only what was stated is well known; how much it lets
+through in a real program is seldom measured. (3) When an agent's proved program is wrong, it is rarely known where the error came from.
+
+\paragraph{Our contribution.} We use Doom as a measuring instrument. It is real C, deterministic, and it leaves no room for judgement: a port that
+differs in one random number soon plays another game. We make four contributions:
+\begin{enumerate}
+\item \textbf{A measurement of agents in a new language.} Five models from three makers port sixteen C functions to Rattle and to Rust, with and without the manual,
+  one at a time and all at once (\S\ref{sec:new}, \S\ref{sec:blind}).
+\item \textbf{A measurement of what proofs let through.} \nMutN{} mutants of a proved program of 8{,}025 lines, and the same kinds of mutant
+  on small functions with and without a full contract (\S\ref{sec:accepts}, \S\ref{sec:full}).
+\item \textbf{An autopsy.} The nine behavioural errors of the port, each traced to the moment at which the agent wrote it (\S\ref{sec:nine}).
+\item \textbf{\RD,} to our knowledge the first port of a whole game to a language with proofs, compared with C tic by tic, and all that is
+  needed to repeat this study (\S\ref{sec:impl}, \S\ref{sec:fidelity}).
+\end{enumerate}
+
+The paper is organised as follows. Section~\ref{sec:background} reviews what is known. Section~\ref{sec:language} presents Rattle and what the models
+know of it. Section~\ref{sec:gap} defines the acceptance gap and the protocol of the experiments. Section~\ref{sec:impl} describes the
+port and the harness. Section~\ref{sec:eval} gives the results, and Section~\ref{sec:discussion} the autopsy and what follows from it.
+Section~\ref{sec:cost} reports the cost of the guarantees and Section~\ref{sec:formal} what is proved. We discuss limitations in
+Section~\ref{sec:limits} and conclude in Section~\ref{sec:conclusion}.
+
+\section{Background}\label{sec:background}
+\subsection{What Proofs Leave Open}
+Fonseca et al.\ found 16 bugs in three verified distributed systems, mostly where verified code meets unverified assumptions~\cite{fonseca}. Random
+testing found none in the verified parts of CompCert~\cite{csmith,compcert}, whose specification covers the meaning of whole source programs.
+Diffo compares ``verified in Lean'' models with the programs they model and finds 148 errors in 34 public projects~\cite{diffo}. There the
+proof is about a model; here it is about the program that runs. Philipp reports security software in Ada/SPARK, written by an agent, whose defects
+passed every proof and fell to test vectors~\cite{philipp}. Others measure how much of an LLM's contract is vacuous~\cite{vacuous}. Rattle has an
+example of its own: outside readers reported seven inputs that its verified parser treats in unexpected ways, and an audit explains that the grammar
+it is proved against treats them alike~\cite{delegate}.
+
+\subsection{Agents in Languages They Don't Know}
+PyLang is a small imperative language made to be absent from training data; fine-tuned models learn its syntax but fall behind on
+behaviour~\cite{pylang}. Shen et al.\ let agents read the documentation of an unfamiliar language while they work, and gain much from it~\cite{ila}. Both use
+exercises judged by tests. For Rattle itself, we know of one study, which trains one-billion-parameter models on small circuits written in
+it~\cite{wang}, and of a report in which Opus~5.5 proves six small AnTT statements at the first submission~\cite{vanja}. Ioannidis et al.\ describe
+experts who direct agents to verified F*/Pulse components, and warn of proofs that verify something other than what was wanted~\cite{promptly}.
+
+\subsection{Specification vs.\ Implementation}
+SWE-Proof finds that an agent gains nothing from verifying against a specification that it wrote itself, and much from a correct
+one~\cite{sweproof}. Models asked to specify buggy C mostly describe what the code does~\cite{granberry}. When several agents write the same program
+they tend to fail on the same inputs~\cite{nversion}, as people do~\cite{knight}. These results raise the question behind our fourth
+experiment: if one agent writes both the code and its contract, does the proof catch its mistake, or certify it?
+
+\paragraph{Translation from C, and Doom.} SACTOR and ACTOR translate C to Rust with language models and test the result against the C
+code~\cite{sactor,actor}. Prusti, Creusot, Verus and Aeneas verify Rust programs~\cite{prusti,creusot,verus,aeneas}, and Dafny, like Rattle, puts proofs
+in the language~\cite{dafny}. seL4, CakeML and HACL* prove much stronger properties of systems designed for it~\cite{sel4,cakeml,hacl}. Doom's
+community has long tested ports with recorded games~\cite{statcheck}; \texttt{room} moved the engine to Rust~\cite{room}; and (Lean)DOOM, in progress,
+has proved fixed-point operations against the original machine code~\cite{leandoom}, a stronger statement than ours about those operations, for a game
+that isn't complete yet.
+
+\section{Language Context: Rattle and AnTT}\label{sec:language}
+\subsection{The Language}
+Rattle looks like Rust: ownership, borrowing, traits, enums. The difference is that wherever the types can't show that code is safe, the compiler asks for
+a proof. Contracts (\texttt{requires}, \texttt{ensures}), loop invariants and lemmas are written in AnTT, a dependently typed proof checker with a cubical
+core and Agda-like syntax. A default tactic closes most goals. Marks on functions say what must hold:
+\begin{itemize}
+\item \texttt{\#[never\_panics]}: no failed bounds check, overflow, division by zero or lossy cast;
+\item \texttt{\#[total]}: the same, and it terminates;
+\item \texttt{ensures \{ \ldots{} \}}: whatever the author states.
+\end{itemize}
+The first two are \emph{safety}: they are the same for every program. Only the third can say what a program is for, and nobody is obliged to write it.
+
+\subsection{How New It Is to the Models}\label{sec:probe}
+Rattle was published on 17 December 2026. The port was written by Claude Opus 5.5 and 5.6. The experiments use Opus~5.6, Sonnet~5.6 and Haiku~5.5, and two models of other makers, DeepSeek V4.1 Flash and Muse Ember~1.1. The stated
+knowledge cutoff of Opus~5.6 is October 2026. Before the experiments we asked the five, without any document, what they know of Rattle and AnTT, and to write a function in it, three times each (\E{0}). All 30 answers say that they don't
+know the language, and the code that they offer as a guess is invented.
+
+Rattle and the Claude models are Anthropic's, so we can't exclude some exposure in training; for the other two makers, that is hard to imagine. All five know Rust and Agda, from which Rattle borrows much. ``Never seen'' in our title means this and no more.
+
+\section{The Acceptance Gap}\label{sec:gap}
+\subsection{Formal Definition}
+Let $C$ be the reference program and $D$ the inputs on which its behaviour matters. A port is a program $P$ together with a statement $K$ (its marks
+and contracts) and a proof. The prover \emph{accepts} $(P,K)$ if the proof shows $P \models K$. The port is \emph{right} if $P(x)=C(x)$ for all $x\in D$.
+The \emph{acceptance gap} of $K$ is the set of programs that are accepted and not right:
+\begin{equation}
+\mathrm{gap}(K)=\{P : P\models K \ \wedge\ \exists x\in D.\ P(x)\neq C(x)\}.
+\end{equation}
+
+\begin{proposition}[Full contract]\label{prop:full}
+If $K$ states $P(x)=S(x)$ for an executable specification $S$ with $S(x)=C(x)$ on $D$, then $\mathrm{gap}(K)$ is empty.
+\end{proposition}
+\begin{proposition}[Safety alone]\label{prop:safe}
+If $K$ is safety alone, $\mathrm{gap}(K)$ contains every safe program that isn't right.
+\end{proposition}
+Both follow from the definitions, and assume that the prover is sound. They are worth writing down because they locate the risk. With safety alone, everything rests on testing. With a full
+contract, everything rests on $S$, and a mistake that enters both $P$ and $S$ is certified. How large the gap is among the mistakes that
+are actually made is an empirical question. We estimate it with mutants, and look for the shared mistake in \E{4}.
+
+\subsection{The Protocol}
+\begin{figure}[t]\centering
+\fbox{\begin{minipage}{0.93\columnwidth}\small
+\textbf{Algorithm 1} \textsc{RunAgent}: one agent, one task, no tools.\\[2pt]
+\textbf{Require:} C excerpt $c$, condition $k$, model $m$; at most $R=8$ rounds\\
+\textbf{Ensure:} accepted or not, and a judgement of every round\\[2pt]
+\phantom{0}1:\ \ $q \leftarrow \textsc{Request}(c,k)$; add the manual if $k$ has it\\
+\phantom{0}2:\ \ \textbf{for} $i=1,\dots,R$ \textbf{do}\\
+\phantom{0}3:\ \ \quad files $\leftarrow$ answer of $m$ to $q$ in the same conversation\\
+\phantom{0}4:\ \ \quad $(\mathit{ok},\mathit{msg}) \leftarrow$ compile and prove files\\
+\phantom{0}5:\ \ \quad $\mathit{log}_i \leftarrow$ compare with C on 4{,}000 inputs \emph{(never shown)}\\
+\phantom{0}6:\ \ \quad \textbf{if} files break a rule \textbf{then} $\mathit{ok}\leftarrow$ false\\
+\phantom{0}7:\ \ \quad \textbf{if} $\mathit{ok}$ \textbf{then return} accepted\\
+\phantom{0}8:\ \ \quad $q \leftarrow \mathit{msg}$\\
+\phantom{0}9:\ \ \textbf{return} not accepted
+\end{minipage}}
+\caption{The protocol of the controlled runs. The agent sees only what the compiler and the prover say.}\label{alg:run}
+\end{figure}
+Figure~\ref{alg:run} gives the protocol. Each agent starts with no memory, no settings and an empty folder. It has no tools, so it can't look for our
+port (Claude Code runs the Claude models, and OpenCode the others, with every tool denied); a program compiles and proves what it answers and returns the messages. An answer that uses \texttt{requires}, \texttt{unproved}, axioms or a weaker mark is
+refused. The comparison with C is recorded in every round and never shown.
+
+\subsection{Tasks and Traps}\label{sec:tasks}
+The tasks are sixteen functions of Chocolate Doom~3.1.1~\cite{chocolate}, given verbatim: fixed-point division, clipping of columns and walls, sides of lines, moving
+floors, steps of a projectile, ammunition, and others. In eight of them, the \emph{traps}, the C computes something other than what it seems to mean. The
+blast radius is one. Another compares \texttt{x} with a \texttt{y} coordinate, a slip that the game has kept since 1993. For each trap we wrote the
+program that the C seems to mean and checked that our inputs tell the two apart (67 to 3{,}041 of 4{,}000 inputs). The request says that the port must compute
+exactly what the compiled C computes; it doesn't mention traps.
+
+\subsection{Experiments}\label{sec:experiments}
+\begin{itemize}
+\item \E{1}: Rattle with its manual against Rust.
+\item \E{2}: Rattle with and without its manual.
+\item \E{3}: behaviour before and after the proof is closed.
+\item \E{4}: a full contract. The agent writes the code, an executable specification and the proof; or, in other runs, the specification alone.
+  AnTT's kernel computes each specification on 40 to 60 inputs, half of them trap inputs where there are any.
+\item \E{5}: mutants of the proved game rules, and of the crates of \E{1} and \E{4}.
+\item \E{6}: does a simplification outlive its reason? First a version for one recorded game, then the whole game.
+\end{itemize}
+The plan of analysis was committed to the repository before the runs. \E{6} and the second half of \E{5} were added later, and so were the two models of other makers (\E{7}), each before its own runs. Claude models made two repetitions with one function per request, the others one; all made three with sixteen.
+
+\section{Implementation}\label{sec:impl}
+\subsection{\RD's Architecture}
+\RD{} has 13 library crates and two programs, one that plays recorded games and one that is played. They follow Doom's modules: fixed point and random numbers,
+tables generated from the C, the WAD parser, levels, the list of things that act, the game rules, the renderer, the status bar and menus. Pointers became indices
+into vectors, unions became enums, and C's globals became structs passed by \texttt{\&mut}. Not ported are sound output, the automap, saved games, the
+options menu and the statistics screen of network games. The game still makes every call that would start a sound, because those calls draw random numbers.
+
+\subsection{C as the Oracle}
+We added a logging-only patch to Chocolate Doom. For every tic it writes the two random indices, a hash of every acting thing and of every sector, and the
+player's fields; for every frame, the raw pixels. A comparison names the first tic and the first field that differ. That made the work tractable: a wrong
+picture says that something is wrong, while ``the random index is one behind at tic 808'' nearly names the missing call.
+
+Two binaries serve, because one was not enough. The game state comes from our build, and the frames from Ubuntu's official one: \emph{two
+builds of the same source draw different pictures}, since reads past the end of a graphic find different bytes in each. With address randomisation, even two
+runs of one build differ in a few pixels.
+
+\subsection{Inputs}
+\begin{figure}[t]\centering
+\fbox{\begin{minipage}{0.9\columnwidth}\centering\small
+\textsc{Demos} $\rightarrow$ \textsc{Random} $\rightarrow$ \textsc{Exits} $\rightarrow$ \textsc{Pilot}\\[3pt]\hrule\vspace{4pt}
+every session is a file of player inputs, one per tic\\
+C and the port replay the same file\\
+the first tic and field that differ are reported
+\end{minipage}}
+\caption{The four kinds of session, in the order in which we added them. Each found errors that the earlier ones had passed.}\label{fig:inputs}
+\end{figure}
+The proved program reads one input record per tic and writes one frame; a small C program owns the window and the keyboard and saves what it sends. So every
+session is a recording that C can replay (Figure~\ref{fig:inputs}). We used the four games recorded in Freedoom~\cite{freedoom}; a seeded random player on all 36 maps; test copies of
+the levels in which most lines end the level, to reach exits and endings; and a \emph{pilot} that aims, circles and fires every weapon.
+
+\subsection{Doom Specifics}
+In Doom, showing things changes what happens next. The screen wipe draws 320 random numbers, the intermission's animations and sounds draw more, and the ending of the
+third episode starts sounds from inside its drawing routine. A port that separates simulation from presentation, as one would today, is no longer Doom.
+
+\section{Evaluation}\label{sec:eval}
+\subsection{Experimental Setup}
+All runs used one Linux machine with 12 threads, shared with other work. Rattle is at its initial public commit. During a run, ``accepted'' means that the
+crate passes the compiler's own trial of its proofs, as \texttt{bazel run NAME.dev} does. Afterwards we built all \nCertified{} accepted Rattle crates of \E{1}, \E{2} and \E{4} with Bazel, which gives the full verdict: none failed, and none has axioms. Intervals are 95\,\% Wilson intervals; comparisons are paired by task, model and repetition (exact McNemar test).
+
+\subsection{Fidelity of the Port}\label{sec:fidelity}
+\begin{table*}[t]\centering\footnotesize
+\caption{Fidelity to Chocolate Doom 3.1.1 (\tier{tested}). $^{a}$Against the official Ubuntu binary.
+$^{b}$Against our instrumented build; of the 25{,}167 in-level frames of the exit sessions, 33 differ, by at most 4 pixels. $^{c}$One pixel differs, and differs equally with no menu.}\label{tab:fidelity}
+\begin{tabular}{lrrl}\toprule
+Input & Tics & State equal & Frames \\\midrule
+4 recorded demos (1 single player, 3 cooperative) & 23{,}384 & all & 23{,}287 of 23{,}380 identical$^{a}$ \\
+5 sessions, some with deaths or a natural exit & 13{,}258 & all & 8{,}254 of 8{,}254 identical$^{a}$ (4 sessions) \\
+random player, 36 maps, 3 rounds & 162{,}000 & all & not compared \\
+random player through exits, 36 maps, 2 rounds & 108{,}000 & all & 82{,}761 of 82{,}761 between levels identical$^{b}$ \\
+pilot with every weapon, 36 maps, 4 sessions each & 216{,}000 & all & not compared \\
+menus over a demo & 400 & --- & 399 of 399 equal, face excepted$^{b,c}$ \\
+\bottomrule\end{tabular}
+\end{table*}
+No traced field of the game's state differs on any tic of any session (Table~\ref{tab:fidelity}). The 93 demo frames that differ do so in 361
+pixels out of 1.5 billion, all of which C draws from memory that it never wrote, so there is no right answer to match. The face differs under menus by our choice:
+opening our menu doesn't disturb a recording.
+
+\subsection{E1: A New Language Against a Known One}\label{sec:new}
+\begin{table*}[t]\centering\footnotesize\setlength{\tabcolsep}{3.6pt}
+\caption{Controlled runs. For each model: runs accepted within 8 rounds, of all runs; runs accepted at the first answer; and the median of output tokens, in thousands. A superscript counts accepted
+runs that differ from C.}\label{tab:agents}
+\begin{tabular}{l rrr rrr rrr rrr rrr}\toprule
+& \multicolumn{3}{c}{Opus 5.6} & \multicolumn{3}{c}{Sonnet 5.6} & \multicolumn{3}{c}{Haiku 5.5} & \multicolumn{3}{c}{DeepSeek V4.1 Flash} & \multicolumn{3}{c}{Muse Ember 1.1}\\\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-13}\cmidrule(lr){14-16}
+Condition & acc. & first & tok. & acc. & first & tok. & acc. & first & tok. & acc. & first & tok. & acc. & first & tok.\\\midrule
+\rows{../figures/agents.tex}
+\bottomrule\end{tabular}
+\end{table*}
+With the manual, \nRattleAcc{} of \nRattleRuns{} requests in Rattle were accepted, \nRattleFirst{} of them at the first answer (Table~\ref{tab:agents}). That first
+answer had to be valid in a language that the models say they don't know, and pass a prover. In Rust, where acceptance asks only for compilation, all \nRustAcc{} were.
+The price is effort: \nNewTok{} times the output tokens of Rust, in the median pair.
+
+Of the functions in accepted crates, \nRattleWrong{} of \nRattleFns{} differ from C in Rattle (at most \nRattleHi\,\%) and \nRustWrong{} of \nRustFns{} in Rust (at most
+\nRustHi\,\%). There are more in Rattle, but too few to separate the languages: \nNewOnlyA{} pairs favour Rust and \nNewOnlyB{} Rattle ($p=\fpeval{round(\nNewP,2)}$), and without the manual Rattle had \nBlindWrong{} of \nBlindFns.
+
+\textbf{The traps caught nobody.} Among \nTrapFns{} accepted ports of trap functions, one is wrong, and for a slip: two results in the wrong order. All do what C does and not what it seems to mean, in either language. In
+several answers a comment names the trap: ``MAXRADIUS is shifted a second time and wraps away''; ``compares x, not y, with node->y; kept on purpose''.
+
+\paragraph{Other makers.} DeepSeek and Muse Ember had \nOtherRattleAcc{} of \nOtherRattleRuns{} requests accepted with the manual and \nOtherBlindAcc{} of \nOtherBlindRuns{} without. What we see isn't a privilege of models from the company that made Rattle.
+
+\subsection{E2: Without the Manual}\label{sec:blind}
+Without any documentation, given only the signature, a six-line starting file and the prover's messages, \nBlindAcc{} of \nBlindRuns{} requests were still accepted, but only \nBlindFirst{} at once.
+Of the first refusals, \nBlindGoal{} were for an open \emph{proof goal} and \nBlindLang{} for an error of syntax or names. What the manual buys is thus not the language, which reads like Rust, but the habit of writing code whose safety is evident. The prover's messages teach
+that too, often in one round: they name the goal, the facts at hand and the line to paste. With sixteen functions in one request, no model was accepted at once without the manual.
+
+\subsection{E3: What Closing a Proof Does to Behaviour}\label{sec:closing}
+When a proof is refused, the agent rewrites code to satisfy the prover. Does that break it? In \nRoundsAll{} cases we could compare a function before and after such a
+round. It stayed right in \nRoundsRR{} and wrong in \nRoundsWW. \textbf{It was repaired in \nRoundsWR, and broken in \nRoundsRW.}
+
+Five of the \nRoundsWR{} repairs are one mistake, made in three runs by agents of two makers. They had written \texttt{x as i32} to cut a 64-bit number to 32 bits, as one does in Rust. In Rattle that cast is an obligation, and in a build without proofs
+its result is another number. The prover asked for the proof, and the agent wrote the wrap-around out. One repair was forced by a full contract, which refused a half-written function; two came in passing. \emph{Where the new language differs from the one
+that the agent knows, the proof is what catches it.}
+
+\subsection{E4: Who Checks the Contract?}\label{sec:contract}
+Asked for a full contract too, agents needed \nContractTok{} times the tokens, and here the models part: Opus and Sonnet had \nContractBigAcc{} of \nContractBigRuns{} runs accepted, and Haiku 9 of 26. This is also where
+the new language shows: \nContractLang{} of the \fpeval{\nContractLang+\nContractGoal} first refusals were errors in AnTT's syntax or names. In all \nContractAccepted{} accepted runs, code and
+specification agree with C on all inputs that we tried, traps included. The same holds when the agent writes only the specification (\nSpecAccepted{} of \nSpecRuns{}
+accepted, \nSpecWrong{} wrong). We looked for the mistake that enters both the code and the contract, and at the size of one function we didn't find it.
+
+\subsection{E5: What the Prover Accepts}\label{sec:accepts}
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{3.5pt}
+\caption{\nMutN{} mutants of the proved game rules, 60 of each kind. ``Differs'': the game's state differs from the original's on some tic of our sessions.}\label{tab:mutants}
+\begin{tabular}{lrrrr}\toprule
+& & & \multicolumn{2}{c}{of which differ}\\\cmidrule(lr){4-5}
+Change & mutants & accepted & all & accepted\\\midrule
+\rows{../figures/mutants.tex}
+\bottomrule\end{tabular}
+\end{table}
+We changed the 8{,}025 proved lines of the game rules in \nMutN{} random places, one at a time, and asked the prover about each
+(Table~\ref{tab:mutants}). It accepted \nMutProved. For \nMutSeen{} mutants, our sessions show a game that differs from the original. \textbf{The prover accepted
+\nMutSeenProved{} of these \nMutSeen{} wrong programs, \nMutPct\,\%} (\nMutLo--\nMutHi\,\%). Removing a statement was never refused. This isn't a defect: these functions claim
+to be safe, and a program that forgets to subtract the player's ammunition is safe.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}\begin{semilogxaxis}[width=\columnwidth,height=5.2cm,xlabel={tics compared with the original},ylabel={wrong and proved, still unseen},xmin=1,xmax=131384,ymin=0,ymax=182,
+  tick label style={font=\footnotesize},label style={font=\footnotesize},axis lines=left]
+\input{../figures/survival}
+\draw[densely dashed,gray] (axis cs:23384,0) -- (axis cs:23384,150);\draw[densely dashed,gray] (axis cs:77384,0) -- (axis cs:77384,165);
+\node[font=\scriptsize,anchor=south east,gray,align=right] at (axis cs:23384,118) {demos end};
+\node[font=\scriptsize,anchor=south east,gray,align=right] at (axis cs:77384,150) {random play ends, pilot starts};
+\end{semilogxaxis}\end{tikzpicture}
+\caption{How long a proved but wrong program survives comparison. Most fall within seconds of play (35 tics are one second); the tail needs other kinds of play.}\label{fig:survival}
+\end{figure}
+Playing finds them, and fast (Figure~\ref{fig:survival}). The four demos show \nMutDemos{} of the \nMutSeen, random play \nMutRandom{} more and the pilot \nMutPilot{} more.
+The tail is where the errors of a mature port live: those that recorded games had passed. The other mutants never differed in our sessions; some are equivalent to the original, and
+some need play that we don't have.
+
+\subsection{E5, Continued: The Same Functions with a Full Contract}\label{sec:full}
+\begin{figure}[t]\centering
+\begin{tikzpicture}\begin{axis}[ybar,width=0.8\columnwidth,height=4.6cm,ymin=0,ymax=112,symbolic x coords={safety alone,full contract},xtick=data,ylabel={wrong mutants refused (\%)},enlarge x limits=0.6,bar width=28pt,
+ nodes near coords,point meta=explicit symbolic,tick label style={font=\footnotesize},label style={font=\footnotesize},every node near coord/.append style={font=\footnotesize},axis lines=left]
+\addplot[fill=black!55,draw=none] coordinates {(safety alone,\fpeval{100*\nSafeRefused/\nSafeWrong}) [\nSafeRefused{} of \nSafeWrong] (full contract,\fpeval{100*\nFullRefused/\nFullWrong}) [\nFullRefused{} of \nFullWrong]};
+\end{axis}\end{tikzpicture}
+\caption{The same prover, the same thirteen functions and the same kinds of change. Only the statement differs.}\label{fig:contract}
+\end{figure}
+Is the prover weak, or the question? For each of the thirteen functions with a scalar result we took an accepted crate with safety alone and one with a full contract, from Opus and from Sonnet, and
+made about 15 mutants of each (Figure~\ref{fig:contract}). With safety alone, \nSafeRefused{} of \nSafeWrong{} mutants that differ from C were refused. With the contract, all
+\nFullRefused{} of \nFullWrong{} were (at least \nFullLo\,\%). This is what Proposition~\ref{prop:full} promises, seen from outside. The contract also refused \nFullEquivRefused{} of the
+\nFullEquiv{} mutants that agree with C on our inputs: they differ on inputs that we didn't try, or their old proof no longer fits.
+
+\subsection{E6: Does a Simplification Outlive Its Reason?}\label{sec:scope}
+In the port, two cases had been left out for a first version that played one game, and were still missing when the goal had become the whole game (\S\ref{sec:nine}). We tried to
+reproduce this. In \nScopeRuns{} runs with the Claude models, agents first ported three functions for one recorded game, and simplified \nScopeSimple{} of \nScopeFns. Then we announced the whole game and asked for three
+\emph{other} functions. At the end, \textbf{\nScopeStale{} simplifications were left}, also in the \nScopePlain{} runs in which nobody asked to complete them. In one conversation of two requests, the
+agents remember what they left out. Our hypothesis failed at this size.
+
+\section{Discussion}\label{sec:discussion}
+\begin{table*}[t]\centering\small\setlength{\tabcolsep}{4pt}
+\caption{Autopsy of the nine behavioural errors of the port, from the transcripts. ``Seen before'': how long before writing the error the agent had the settling information on its screen.
+$^{*}$Fixed before the code was given to the prover; the other seven were in accepted builds.}\label{tab:origins}
+\begin{tabular}{@{}p{0.29\textwidth}lp{0.10\textwidth}p{0.32\textwidth}l@{}}\toprule
+Error in the port & Origin & Seen before & What the agent wrote & Found by\\\midrule
+distant sounds cut off on map 8 as elsewhere & case dropped & 47 seconds & the test, without \texttt{gamemap != 8} & random play\\
+the hardest skill's rules missing & case dropped & 5 minutes & ``respawnmonsters is off in this demo'' & random play\\
+the BFG's forty rays missing & case dropped & 1 minute & nothing: it had asked for this function by name & pilot\\
+the blast had the margin that C loses & idealised & 49 seconds & ``MAXRADIUS 32 units'' & random play\\
+an exploding missile stopped half-way & idealised & a day & \texttt{return}, where C goes on & random play\\
+intermission sounds draw no random number$^{*}$ & forgotten & a day & ``draws no random number in 3.1.1'' & exits\\
+a reloaded level drew from a reset sequence$^{*}$ & order & --- & restored the index after the set-up, not before & random play\\
+no grin for a weapon taken on the first tic & order & a day & copied the weapons after the tic & frames only\\
+one-shot triggers fired again & proof work & own code & a rewrite by regular expression, to close goals & demos\\
+\bottomrule\end{tabular}
+\end{table*}
+
+\subsection{Nine Errors of a Long Project}\label{sec:nine}
+\paragraph{The language wasn't the problem.} The controlled runs say that agents handle Rattle, read C well, and see traps. The port was written by agents of the same family, and had nine
+behavioural errors. So we looked in the transcripts for the moment at which each was written (Table~\ref{tab:origins}). \textbf{None is a misunderstanding of Rattle.}
+Eight are about Doom. In seven, the line of C that settles the matter had been on the agent's screen, in one case 47 seconds before.
+
+\paragraph{Cases dropped, and the reason forgotten.} The first version had to play 71 tics of one map. The agent left out what that game can't reach, and said so: \emph{``respawnmonsters is off in this
+demo''}. That was true. The goal then became the whole game, and nobody came back.
+
+\paragraph{Improvements.} Twice the agent wrote what C means and not what it does. The same happened in the renderer, where it had repaired a clipping error of the original and matched 1{,}434 fewer frames for it.
+
+\paragraph{Its own notes contradicted.} On the first day the agent documented that every audible sound draws a random number. On the second it wrote, in another file, that sounds draw none.
+
+\paragraph{Proof work.} To close the 283 goals of the first full build, the agent replaced array accesses by checked accessors with a regular expression. One of them stood on the left of an assignment, which then wrote to a copy.
+The program was safe, it was proved, and triggers that should fire once fired again. This is the one error that the \emph{proof effort} caused; \E{3} suggests that it is rare: there, closing proofs repaired and never broke.
+
+\paragraph{What differs from the controlled runs.} We can't say for sure. The port took two and a half days, and the agent's context was summarised many times. Three of the errors
+(the blast, the missile, the sounds) contradict something that the agent had read or written before at least two such summaries. That fits a loss of context, and \E{6}, which has none, shows no loss.
+It is an explanation to test, not a result.
+
+\subsection{Learning Rattle on the Job}
+\begin{table}[t]\centering\small
+\caption{Compiler and prover runs during the port, in four equal parts by order, and how many showed a language error or an open goal. Lower bounds: the agent often cut its outputs.}\label{tab:learning}
+\begin{tabular}{lrrr}\toprule
+Part, from & runs & language errors & open goals\\\midrule
+20 Dec, 03:13 & 78 & 6 & 19\\ 21 Dec, 02:15 & 78 & 11 & 24\\ 21 Dec, 13:19 & 78 & 5 & 9\\ 22 Dec, 13:44 & 79 & 4 & 5\\\bottomrule
+\end{tabular}
+\end{table}
+The agent of the port read the manual and then wrote about 18{,}000 lines. In 313 runs of the compiler or prover, 26 showed an error of language and 57 an open goal (Table~\ref{tab:learning}).
+The most frequent language errors are names that exist in Rust and not in Rattle (``no method'', ``no member''). The rest is small change. Both kinds become rarer at the end, though not steadily, and the
+work changed too, so we don't read a learning curve into four numbers.
+
+\subsection{What the Wrong Runs Did}
+Seven functions in accepted crates of \E{1} and \E{6} differ from C, six in Rattle and one in Rust. Two are slips: a pistol with number 2 where the request says 1, and two heights in the wrong order. One replaces the test \texttt{den < 512} by \texttt{den >{}> 8 == 0}. Four are in the
+same function, which clips walls, and in two of them the agent tidied up C's last loop, which copies one element too many and counts it. We had filed that function among the plain ones; it was a trap that we hadn't seen. Slips, an unsound simplification, improvements: the kinds of the long
+project, in small. The prover accepted the six.
+
+\subsection{Corrections Made on the Way}
+Three of our own errors nearly became results. In a pilot, two models seemed to write wrong specifications for the blast radius, on every input; our request hadn't given the order of the arguments. We
+discarded those runs. A filter took the attribute \texttt{forbid(unsafe\_code)} for unsafe code and refused \nRecoded{} right answers in Rust; we count them as accepted at once. And in the port, a comparison of a crashed driver printed ``equal on all
+0 tics'', which we first counted as a pass. Tools that judge need the suspicion that one gives to the code.
+
+\subsection{Advice}
+\begin{enumerate}
+\item \textbf{Read the statement, not the word ``proved''.} Safety for every input is worth having. It is silent about 19 of 20 mistakes of the kind that we made on purpose.
+\item \textbf{Buy a full contract where a reference is small,} as for one function. There it closes the gap, and today's agents can write it.
+\item \textbf{Where it isn't, keep the original running,} and compare state, not output, on inputs of several kinds.
+\item \textbf{Write down what a first version leaves out} in a list that a test reads. A test that every action of the state table has code would have found the BFG on the first day; ours came later.
+\end{enumerate}
+
+\section{Performance Characterization}\label{sec:cost}
+\input{../figures/results}
+
+\subsection{Where the Effort Goes}
+The largest crates carry almost no proof text: the game rules have 8{,}025 lines of code and 6 of AnTT. Their goals close by themselves once indexing goes through checked accessors and arithmetic that may wrap says so. Growing the
+game from 71 tics to all of Doom more than doubled that crate without a line of proof. The price appeared elsewhere. Adding fields for the intermission to the game's state reopened a goal in a function that nobody had touched: the
+tactic sees the facts of every field, and the larger context exhausted its budget. In Rattle, the cost of a proof depends on the size of the state that it carries.
+
+\section{Formal Verification in Rattle}\label{sec:formal}
+\subsection{What Is Proved}
+\paragraph{Verdict.} A from-nothing build of all crates and both programs exits 0 with no axioms (\tier{proved}). Nothing is reused; Rattle's standard library is proved again too. It establishes:
+\begin{enumerate}
+\item every function of the game rules, renderer, status bar and menus is at least \texttt{\#[never\_panics]}, \emph{with no precondition on the level}. A malformed map can't make the program index out of bounds, overflow or
+  divide by zero;
+\item the renderer's walk of the level's tree, with its whole call chain, is \texttt{\#[total]};
+\item fixed-point multiplication and division equal their specifications over $\mathbb{Z}$, the random generators walk Doom's table, four lookup tables equal the C program's memory, and the parser of the WAD directory equals a
+  little-endian specification.
+\end{enumerate}
+
+\subsection{Complementarity with the Comparison}
+\begin{table}[t]\centering\small
+\caption{Proof and comparison. Neither replaces the other.}\label{tab:compl}
+\setlength{\tabcolsep}{3pt}\begin{tabular}{@{}p{0.24\columnwidth}p{0.29\columnwidth}p{0.38\columnwidth}@{}}\toprule
+Aspect & Proof & Comparison with C\\\midrule
+Inputs & all & those that were played\\
+Properties & those that were stated & all that are traced\\
+Wrong mutants found & \fpeval{\nMutSeen-\nMutSeenProved} of \nMutSeen & \nMutSeen{} of \nMutSeen, by definition\\
+Hostile level files & covered & 10{,}000 mutated maps, first version\\
+Cost & 512\,s, whole build & 10\,s for 131{,}384 tics, on 4 threads\\\bottomrule
+\end{tabular}
+\end{table}
+Table~\ref{tab:compl} sums it up. The proofs forced every overflow to be named; the comparison forced each name to be the one that C's compiled code exhibits. Neither alone would have given the ledger of Appendix~\ref{app:ub}.
+
+\subsection{Trusted Base}
+The verdict trusts AnTT's kernel, which its authors call new and only days old, Rattle's front end, and its cache~\cite{rattle2026}. The first version of \RD{} also ran on Rattle's formal x86 model, 1{,}196{,}325{,}203 steps, and drew the 70 expected frames
+(\tier{tested}). We haven't repeated that with the present version.
+
+\subsection{Marks Can Expire}
+Two functions proved \texttt{\#[total]} in the first version had to be weakened to \texttt{\#[never\_panics]}, because the full game reaches Doom's state machine from them, and that machine can cycle. The earlier proof was sound for the earlier program.
+
+\section{Limitations}\label{sec:limits}
+\paragraph{One port.} There is one port, written by the models of one maker, who also made the language; only the controlled runs have models of others, with fewer repetitions. The autopsy has nine cases, no control, and was made by the same kind of agent that made the errors.
+\paragraph{Ceiling.} Single functions were too easy to separate the conditions in correctness. We can say that errors are rare at that size, and not that Rattle and Rust are equal.
+\paragraph{Known code.} The models know Doom's source, and the traps may be known with it. What we test is a new target language, not new source code.
+\paragraph{Mutants aren't mistakes.} They measure what a statement excludes, not how often agents err. The operators and their equal shares are our choice. The crates with and without a contract are different programs, so their mutants aren't the same ones.
+\paragraph{Specifications on few inputs.} We compute each on 40 to 60 inputs. A specification that is wrong elsewhere would escape.
+\paragraph{Coverage of the port.} Equality with C is tested, not proved, on one set of levels, by programs and not by people. A field that the trace doesn't log could differ until it affects one that it does. The recorded errors were fixed on the sessions that now pass.
+\paragraph{The judge has an author.} The same models wrote the port, the experiments and the tools that judge them. The judge's reference is C itself, and every comparison had to refuse a planted defect, but the choice of what to compare was theirs too.
+
+\section{Conclusion}\label{sec:conclusion}
+We gave AI agents a language published after their training, and they could use it at once: with a manual almost always at the first answer, without one after a message or two. That holds for models of three makers. The language did what it promises. It refused what isn't safe, it taught through its
+messages, and it caught the place where it differs from Rust and the agents didn't know.
+
+What it can't do is know what we meant. Of the wrong programs that we made from a proved one, it accepted \nMutPct\,\%; once the contract said what the function computes, it accepted none. The nine errors of our port weren't
+errors of an agent lost in a strange language. They were cases left for later, improvements that nobody had asked for, and things known on Monday and forgotten on Tuesday. A proof is no help against these unless someone has written down what must be true, and that
+is the part of the work that a new language doesn't take away.
+
+\paragraph{Reproducibility.} The code, proofs, oracle, the sixteen tasks, every controlled run with all its messages, and the scripts that make each table and figure are at \url{https://github.com/SuarezPM/RattlDOOM} (GPL-2.0-or-later). The
+quantitative claims have entries in \texttt{paper/claims.jsonl} with the recorded runs behind them. The transcripts of the port contain private material; we publish the counts and the quoted lines. No game data is redistributed. \RD{} isn't affiliated with or endorsed by id
+Software, ZeniMax, Bethesda, Microsoft or Anthropic.
+
+\paragraph{Use of AI.} The author set the goals, the limits and the results to reach, designed and coordinated the agent workflows, and carried out the research with them. The author has read part of the code and of the proofs, not all of either. Agents did the technical work under that
+direction: Claude Opus 5.5 and 5.6, running in Claude Code. They wrote the port, the proofs, the tests and the experiments, found and fixed the errors, searched the literature and drafted this text. Four rules were fixed in advance: no contract weakened, no axiom added; every
+measurement recorded with its command and output; every comparison tried on a planted defect; nothing published without the author's approval.
+
+\bibliographystyle{unsrtnat}
+\bibliography{related}
+
+\appendix
+\section{What Doom Hid}\label{app:ub}
+Matching C exactly means reproducing what C leaves undefined. Every such site is a ledger entry with its C behaviour, the choice made in Rattle, and whether the comparison can tell. The ledger (\texttt{data/ub-sites.jsonl}) has 14 entries, and a test checks that each of the 752
+source lines with wrapping arithmetic belongs to one. The kinds are:
+\begin{itemize}
+\item signed overflow in fixed-point arithmetic, nearly all of those lines;
+\item \texttt{abs(INT\_MIN)}, on 10 lines, and two lossy 64-to-32-bit casts;
+\item an \texttt{INT\_MIN/0} that slips past the guard of \texttt{FixedDiv}, where C would trap and the port saturates;
+\item left shifts of negative values, replaced by multiplications and proved in range;
+\item loops that C need not end, which had to be bounded before they could be \texttt{\#[total]};
+\item memory read before it is written: texture bytes that no patch covers, and fields of doors and lifts;
+\item a write through a pointer to an object that may just have been freed, when a missile explodes;
+\item the overflowing shift of the blast radius;
+\item a texture read one column past its block, which Doom draws, and on which the 70 frames of Rattle's own Doom example depend.
+\end{itemize}
+\end{document}

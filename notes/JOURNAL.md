@@ -108,3 +108,11 @@
 - Filming found A_BFGSpray missing (F-39, RL-C23). New from-nothing verdict of the fixed code: 01MAFGCY2KXVZT648WMN4BW2X2, bazel exit 0, no axioms, hash equal (RL-C24). Its RunRecord says exit 255 and "refused": 255 is Doom's own status after a timed demo (the script passes it on, also in 01MAFAMTHJN96BKV94AJ6B6B2W), and the label came from `--verdict-from-exit`, which should not be used with fresh_verdict.sh.
 - The cost of the proofs (RL-C21, 1.72x) was measured before the BFG fix and not repeated.
 - Author name set (Pablo M. Suárez). Left for the owner: reading the paper, a keyboard session, Zenodo, approval.
+
+## 2026-12-22, evening: experiments and the new paper
+
+- The owner asked for the paper to be centred on Rattle and on how agents work in a language that they don't know, with the structure of their earlier paper (INV-15). The former text is `paper/v2-main.tex`.
+- Experiments E0 to E7 (`experiments/PLAN.md`): 685 runs, 300 mutants of `play`, 716 mutants of small crates. Results: `experiments/results/summary.json`; claims RL-C25 to RL-C32.
+- Discarded: a pilot whose request for specifications didn't give the order of the arguments, so that right specifications looked wrong. A hundred runs that died before any model call, because `tasks.py` was edited under a running batch; later batches ran from frozen copies.
+- Hypothesis that failed: E6 found no simplification that outlived its reason (48 runs). The errors of the long port remain without a demonstrated cause; context summaries are the candidate.
+- All accepted crates were built again with Bazel for a full verdict (`experiments/certify.py`).

@@ -9,7 +9,7 @@ license: GPL-2.0-or-later
 repository-code: "https://github.com/SuarezPM/RattlDOOM"
 preferred-citation:
   type: report
-  title: "Proved, and Wrong: Porting Doom to Rattle, a Systems Language with Proofs"
+  title: "Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen"
   authors:
     - family-names: "Suárez"
       given-names: "Pablo M."

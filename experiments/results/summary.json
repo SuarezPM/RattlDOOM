@@ -1,18 +1,20 @@
 {
  "recoded_rust_runs": 7,
- "runs": 301,
+ "runs": 637,
  "models": [
   "claude-haiku-5-5",
   "claude-opus-5-6",
-  "claude-sonnet-5-6"
+  "claude-sonnet-5-6",
+  "opencode-go/deepseek-v4.1-flash",
+  "opencode-go/muse-ember-1.1"
  ],
  "single": {
   "rust.opus": {
-   "runs": 16,
-   "accepted": 16,
-   "first": 16,
+   "runs": 32,
+   "accepted": 32,
+   "first": 32,
    "rounds": 1,
-   "tokens": 1014,
+   "tokens": 987,
    "wrong_accepted": 0
   },
   "rust.sonnet": {
@@ -24,19 +26,35 @@
    "wrong_accepted": 0
   },
   "rust.haiku": {
+   "runs": 32,
+   "accepted": 32,
+   "first": 32,
+   "rounds": 1,
+   "tokens": 3103,
+   "wrong_accepted": 0
+  },
+  "rust.deepseek": {
    "runs": 16,
    "accepted": 16,
    "first": 16,
    "rounds": 1,
-   "tokens": 2805,
+   "tokens": 3056,
+   "wrong_accepted": 0
+  },
+  "rust.muse": {
+   "runs": 16,
+   "accepted": 16,
+   "first": 16,
+   "rounds": 1,
+   "tokens": 5390,
    "wrong_accepted": 0
   },
   "rattle.opus": {
-   "runs": 16,
-   "accepted": 16,
-   "first": 16,
+   "runs": 32,
+   "accepted": 32,
+   "first": 32,
    "rounds": 1,
-   "tokens": 2442,
+   "tokens": 2311,
    "wrong_accepted": 0
   },
   "rattle.sonnet": {
@@ -48,17 +66,33 @@
    "wrong_accepted": 0
   },
   "rattle.haiku": {
-   "runs": 16,
-   "accepted": 15,
-   "first": 15,
+   "runs": 32,
+   "accepted": 31,
+   "first": 28,
    "rounds": 1.44,
-   "tokens": 10927,
+   "tokens": 9094,
    "wrong_accepted": 1
   },
-  "blind.opus": {
+  "rattle.deepseek": {
    "runs": 16,
    "accepted": 16,
-   "first": 10,
+   "first": 16,
+   "rounds": 1,
+   "tokens": 12768,
+   "wrong_accepted": 0
+  },
+  "rattle.muse": {
+   "runs": 16,
+   "accepted": 16,
+   "first": 15,
+   "rounds": 1.06,
+   "tokens": 9746,
+   "wrong_accepted": 0
+  },
+  "blind.opus": {
+   "runs": 32,
+   "accepted": 32,
+   "first": 20,
    "rounds": 1.38,
    "tokens": 2445,
    "wrong_accepted": 0
@@ -72,35 +106,67 @@
    "wrong_accepted": 0
   },
   "blind.haiku": {
+   "runs": 32,
+   "accepted": 31,
+   "first": 19,
+   "rounds": 1.62,
+   "tokens": 7448,
+   "wrong_accepted": 0
+  },
+  "blind.deepseek": {
+   "runs": 16,
+   "accepted": 16,
+   "first": 11,
+   "rounds": 1.31,
+   "tokens": 13657,
+   "wrong_accepted": 0
+  },
+  "blind.muse": {
    "runs": 16,
    "accepted": 15,
-   "first": 8,
-   "rounds": 1.94,
-   "tokens": 8331,
+   "first": 10,
+   "rounds": 1.81,
+   "tokens": 8518,
    "wrong_accepted": 0
   },
   "contract.opus": {
-   "runs": 13,
-   "accepted": 13,
-   "first": 10,
-   "rounds": 1.23,
-   "tokens": 14767,
+   "runs": 26,
+   "accepted": 26,
+   "first": 19,
+   "rounds": 1.35,
+   "tokens": 14759,
    "wrong_accepted": 0
   },
   "contract.sonnet": {
-   "runs": 17,
-   "accepted": 17,
-   "first": 9,
-   "rounds": 1.88,
-   "tokens": 8919,
+   "runs": 26,
+   "accepted": 26,
+   "first": 11,
+   "rounds": 2.35,
+   "tokens": 11239,
    "wrong_accepted": 0
   },
   "contract.haiku": {
+   "runs": 26,
+   "accepted": 9,
+   "first": 3,
+   "rounds": 6.15,
+   "tokens": 41076,
+   "wrong_accepted": 0
+  },
+  "contract.deepseek": {
    "runs": 13,
-   "accepted": 5,
-   "first": 2,
-   "rounds": 6,
-   "tokens": 42875,
+   "accepted": 9,
+   "first": 1,
+   "rounds": 5.38,
+   "tokens": 93150,
+   "wrong_accepted": 0
+  },
+  "contract.muse": {
+   "runs": 13,
+   "accepted": 11,
+   "first": 1,
+   "rounds": 4.62,
+   "tokens": 41188,
    "wrong_accepted": 0
   }
  },
@@ -129,6 +195,22 @@
    "tokens": 46303,
    "wrong_accepted": 0
   },
+  "rust.deepseek": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 3,
+   "rounds": 1,
+   "tokens": 62951,
+   "wrong_accepted": 1
+  },
+  "rust.muse": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 3,
+   "rounds": 1,
+   "tokens": 55687,
+   "wrong_accepted": 0
+  },
   "rattle.opus": {
    "runs": 3,
    "accepted": 3,
@@ -153,6 +235,22 @@
    "tokens": 90695,
    "wrong_accepted": 0
   },
+  "rattle.deepseek": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 2,
+   "rounds": 1.67,
+   "tokens": 89341,
+   "wrong_accepted": 1
+  },
+  "rattle.muse": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 2,
+   "rounds": 1.33,
+   "tokens": 50075,
+   "wrong_accepted": 1
+  },
   "blind.opus": {
    "runs": 3,
    "accepted": 3,
@@ -176,39 +274,55 @@
    "rounds": 5.67,
    "tokens": 105997,
    "wrong_accepted": 0
+  },
+  "blind.deepseek": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 0,
+   "rounds": 2.33,
+   "tokens": 96933,
+   "wrong_accepted": 0
+  },
+  "blind.muse": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 0,
+   "rounds": 3,
+   "tokens": 72423,
+   "wrong_accepted": 0
   }
  },
  "pool": {
   "rust": {
-   "functions_accepted": 208,
-   "wrong": 0,
+   "functions_accepted": 368,
+   "wrong": 1,
    "ci": [
     0.0,
-    1.8
+    1.5
    ]
   },
   "rattle": {
-   "functions_accepted": 207,
-   "wrong": 2,
+   "functions_accepted": 367,
+   "wrong": 5,
    "ci": [
-    0.3,
-    3.5
+    0.6,
+    3.1
    ]
   },
   "blind": {
-   "functions_accepted": 191,
+   "functions_accepted": 350,
    "wrong": 0,
    "ci": [
     0.0,
-    2.0
+    1.1
    ]
   },
   "contract": {
-   "functions_accepted": 35,
+   "functions_accepted": 81,
    "wrong": 0,
    "ci": [
-    0.0,
-    9.9
+    -0.0,
+    4.5
    ]
   }
  },
@@ -226,71 +340,94 @@
     "clip_solid": 601
    },
    "rounds": 1
+  },
+  {
+   "key": "all.rattle.deepseek.3",
+   "functions": {
+    "clip_solid": 237
+   },
+   "rounds": 3
+  },
+  {
+   "key": "all.rattle.muse.3",
+   "functions": {
+    "move_plane": 710,
+    "clip_solid": 601
+   },
+   "rounds": 1
+  },
+  {
+   "key": "all.rust.deepseek.1",
+   "functions": {
+    "clip_solid": 826
+   },
+   "rounds": 1
   }
  ],
  "paired": {
   "rust vs rattle: accepted at once": {
-   "pairs": 73,
-   "only_first": 3,
+   "pairs": 143,
+   "only_first": 9,
    "only_second": 0,
-   "p": 0.25
+   "p": 0.0039
   },
   "rust vs rattle: accepted": {
-   "pairs": 73,
+   "pairs": 143,
    "only_first": 1,
    "only_second": 0,
    "p": 1.0
   },
   "rust vs rattle: right": {
-   "pairs": 73,
-   "only_first": 3,
-   "only_second": 0,
-   "p": 0.25
+   "pairs": 143,
+   "only_first": 5,
+   "only_second": 1,
+   "p": 0.2188
   },
-  "rust vs rattle: token ratio, median": 2.31,
+  "rust vs rattle: token ratio, median": 2.46,
   "rattle vs blind: accepted at once": {
-   "pairs": 73,
-   "only_first": 33,
+   "pairs": 143,
+   "only_first": 55,
    "only_second": 0,
    "p": 0.0
   },
   "rattle vs blind: accepted": {
-   "pairs": 73,
-   "only_first": 2,
+   "pairs": 143,
+   "only_first": 3,
    "only_second": 1,
-   "p": 1.0
+   "p": 0.625
   },
   "rattle vs blind: right": {
-   "pairs": 73,
-   "only_first": 1,
-   "only_second": 2,
-   "p": 1.0
+   "pairs": 143,
+   "only_first": 2,
+   "only_second": 4,
+   "p": 0.6875
   },
   "rattle vs blind: token ratio, median": 0.97,
   "rattle vs contract: accepted at once": {
-   "pairs": 43,
-   "only_first": 21,
+   "pairs": 104,
+   "only_first": 65,
    "only_second": 0,
    "p": 0.0
   },
   "rattle vs contract: accepted": {
-   "pairs": 43,
-   "only_first": 7,
+   "pairs": 104,
+   "only_first": 22,
    "only_second": 0,
-   "p": 0.0156
+   "p": 0.0
   },
   "rattle vs contract: right": {
-   "pairs": 43,
-   "only_first": 7,
+   "pairs": 104,
+   "only_first": 22,
    "only_second": 0,
-   "p": 0.0156
+   "p": 0.0
   },
-  "rattle vs contract: token ratio, median": 4.22
+  "rattle vs contract: token ratio, median": 4.99
  },
  "proof_rounds": {
   "transitions": {
-   "right->right": 428,
-   "wrong->right": 1
+   "right->right": 765,
+   "wrong->right": 8,
+   "wrong->wrong": 10
   },
   "changes": [
    [
@@ -298,48 +435,92 @@
     "intercept_vector",
     452,
     0
+   ],
+   [
+    "intercept_vector.blind.haiku.2",
+    "intercept_vector",
+    452,
+    0
+   ],
+   [
+    "all.blind.deepseek.2",
+    "intercept_vector",
+    452,
+    0
+   ],
+   [
+    "all.blind.deepseek.2",
+    "clip_solid",
+    237,
+    0
+   ],
+   [
+    "all.blind.deepseek.2",
+    "fixed_div",
+    107,
+    0
+   ],
+   [
+    "all.blind.deepseek.2",
+    "radius_blocks",
+    4000,
+    0
+   ],
+   [
+    "all.blind.muse.3",
+    "move_plane",
+    710,
+    0
+   ],
+   [
+    "xy_steps.contract.muse.1",
+    "xy_steps",
+    4000,
+    0
    ]
   ]
  },
  "specs": {
   "contract": {
-   "runs": 43,
-   "accepted": 35,
-   "judged": 35,
+   "runs": 104,
+   "accepted": 81,
+   "judged": 81,
    "wrong": [],
    "unjudged": []
   },
   "spec": {
-   "runs": 39,
-   "accepted": 38,
-   "judged": 38,
+   "runs": 104,
+   "accepted": 100,
+   "judged": 100,
    "wrong": [],
    "unjudged": []
   }
  },
  "first_refusal": {
   "blind": {
-   "goal": 36
+   "goal": 62,
+   "language": 2
   },
   "rattle": {
-   "goal": 3
+   "goal": 7,
+   "language": 2
   },
   "contract": {
-   "language": 11,
-   "goal": 11
+   "language": 42,
+   "goal": 27
   },
   "spec": {
-   "language": 5
+   "language": 31
   }
  },
  "scope": {
-  "runs": 24,
-  "accepted": 24,
-  "simplified_functions_first": 48,
-  "functions_first": 72,
+  "runs": 48,
+  "accepted": 48,
+  "simplified_functions_first": 96,
+  "functions_first": 144,
   "stale_at_end": 0,
-  "runs_simplified": 16,
-  "plain": 12,
+  "runs_simplified": 32,
+  "plain": 24,
   "other_wrong": [
    [
     "scope.rattle.haiku.plain.2",

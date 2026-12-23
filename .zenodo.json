@@ -1,5 +1,5 @@
 {
-  "title": "RattlDOOM: Proved, and Wrong: Porting Doom to Rattle, a Systems Language with Proofs",
+  "title": "RattlDOOM: Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen",
   "upload_type": "software",
   "description": "A port of Doom's game logic, renderer, menus and endings to Rattle, with machine-checked proofs of safety, the tools that compare it with Chocolate Doom 3.1.1 tic by tic, the recorded data, and the technical report. Written with AI agents (Claude, Anthropic) under the author's direction; see the report's section on AI use.",
   "creators": [

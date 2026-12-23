@@ -5,7 +5,7 @@ def wilson(k, n, z=1.96):
     if not n: return [0, 0]
     p = k / n; d = 1 + z * z / n; c = p + z * z / (2 * n); h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [round(100 * (c - h) / d, 1), round(100 * (c + h) / d, 1)]
 def mcnemar(b, c): n = b + c; return 1.0 if not n else min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n)
-runs = [json.load(open(f)) for f in sorted(glob.glob(str(X / "main/*.json")))]; recoded = 0
+runs = [json.load(open(f)) for f in sorted(glob.glob(str(X / "main/*.json")) + glob.glob(str(X / "other/*.json")))]; MODELS = ("opus", "sonnet", "haiku", "deepseek", "muse"); recoded = 0
 for o in runs:  # our first filter took the attribute forbid(unsafe_code) for unsafe code: such an answer was right at once
     r = o["rounds"][0]
     if o["condition"] == "rust" and r["message"].startswith("error: unsafe code is not allowed") and not re.search(r"\bunsafe\b", re.sub(r"//[^\n]*", "", r["files"]["src/lib.rs"])) and (r.get("code") or r.get("codes")):
@@ -18,8 +18,8 @@ S = {"recoded_rust_runs": recoded, "runs": len(runs), "models": sorted({r["model
 def cell(v):
     a = [o for o in v if o["accepted"]]; tok = [sum(r["usage"]["output_tokens"] for r in o["rounds"]) for o in v]
     return {"runs": len(v), "accepted": len(a), "first": sum(o["accepted"] and len(o["rounds"]) == 1 for o in v), "rounds": round(st.mean(len(o["rounds"]) for o in v), 2), "tokens": int(st.median(tok)), "wrong_accepted": sum(bool(wrong(o)) for o in a)}
-S["single"] = {f"{c}.{m}": cell([o for o in runs if o["task"] != "all" and o["condition"] == c and o["model"] == m]) for c in ("rust", "rattle", "blind", "contract") for m in ("opus", "sonnet", "haiku") if any(o["task"] != "all" and o["condition"] == c and o["model"] == m for o in runs)}
-S["all"] = {f"{c}.{m}": cell([o for o in runs if o["task"] == "all" and o["condition"] == c and o["model"] == m]) for c in ("rust", "rattle", "blind") for m in ("opus", "sonnet", "haiku")}
+S["single"] = {f"{c}.{m}": cell([o for o in runs if o["task"] != "all" and o["condition"] == c and o["model"] == m]) for c in ("rust", "rattle", "blind", "contract") for m in MODELS if any(o["task"] != "all" and o["condition"] == c and o["model"] == m for o in runs)}
+S["all"] = {f"{c}.{m}": cell([o for o in runs if o["task"] == "all" and o["condition"] == c and o["model"] == m]) for c in ("rust", "rattle", "blind") for m in MODELS}
 S["pool"] = {}
 for c in ("rust", "rattle", "blind", "contract"):
     a = [(o["task"], o) for o in runs if o["condition"] == c and o["accepted"]]; n = sum(16 if t == "all" else 1 for t, _ in a); k = sum(wrong(o) for _, o in a); S["pool"][c] = {"functions_accepted": n, "wrong": k, "ci": wilson(k, n)}
@@ -70,7 +70,7 @@ N = {"Runs": len(runs) + len(sc), "MutN": S["mutants"]["n"], "MutProved": S["mut
      "MutLo": f"{S['mutants']['ci'][0]:.0f}", "MutHi": f"{S['mutants']['ci'][1]:.0f}", "MutDemos": S["mutants"]["by"]["demos"], "MutRandom": S["mutants"]["by"]["random"], "MutPilot": S["mutants"]["by"]["pilot"],
      "SafeWrong": S["mutfun"]["rattle"]["wrong"], "SafeRefused": S["mutfun"]["rattle"]["wrong_refused"], "FullWrong": S["mutfun"]["contract"]["wrong"], "FullRefused": S["mutfun"]["contract"]["wrong_refused"], "FullLo": S["mutfun"]["contract"]["ci"][0], "SafeLo": S["mutfun"]["rattle"]["ci"][0], "SafeHi": S["mutfun"]["rattle"]["ci"][1], "MfEach": S["mutfun"]["rattle"]["n"], "FullN": S["mutfun"]["contract"]["n"], "FullEquiv": S["mutfun"]["contract"]["n"] - S["mutfun"]["contract"]["wrong"], "FullEquivRefused": S["mutfun"]["contract"]["refused"] - S["mutfun"]["contract"]["wrong_refused"], "MfCrates": S["mutfun"]["rattle"]["crates"],
      "ScopeRuns": S["scope"]["runs"], "ScopeSimple": S["scope"]["simplified_functions_first"], "ScopeFns": S["scope"]["functions_first"], "ScopeStale": S["scope"]["stale_at_end"], "ScopePlain": S["scope"]["plain"],
-     "RoundsRR": S["proof_rounds"]["transitions"].get("right->right", 0), "RoundsWR": S["proof_rounds"]["transitions"].get("wrong->right", 0), "RoundsRW": S["proof_rounds"]["transitions"].get("right->wrong", 0), "RoundsWW": S["proof_rounds"]["transitions"].get("wrong->wrong", 0), "RoundsAll": sum(S["proof_rounds"]["transitions"].values()),
+     "ClaudeRuns": sum(o["model"] in MODELS[:3] for o in runs) + len(sc), "OtherRuns": sum(o["model"] in MODELS[3:] for o in runs), "OtherRattleRuns": sum(o["model"] in MODELS[3:] and o["condition"] == "rattle" for o in runs), "OtherRattleAcc": sum(o["model"] in MODELS[3:] and o["condition"] == "rattle" and o["accepted"] for o in runs), "OtherBlindRuns": sum(o["model"] in MODELS[3:] and o["condition"] == "blind" for o in runs), "OtherBlindAcc": sum(o["model"] in MODELS[3:] and o["condition"] == "blind" and o["accepted"] for o in runs), "ContractBigAcc": sum(o["condition"] == "contract" and o["accepted"] and o["model"] in ("opus", "sonnet") for o in runs), "ContractBigRuns": sum(o["condition"] == "contract" and o["model"] in ("opus", "sonnet") for o in runs), "TrapFns": sum(len([n for n in ("fixed_div", "divline_side", "radius_blocks", "draw_column", "tex_anim", "move_plane", "next_floor", "xy_steps")]) if o["task"] == "all" else int(bool(o["trap"])) for o in runs if o["accepted"] and o["condition"] in ("rust", "rattle", "blind", "contract")), "TrapWrong": sum(len(set(w["functions"]) & {"fixed_div", "divline_side", "radius_blocks", "draw_column", "tex_anim", "move_plane", "next_floor", "xy_steps"}) for w in S["wrong_list"]), "Certified": sum(json.load(open(f))["crates"] for f in glob.glob(str(X / "certify-*.json"))), "RoundsRR": S["proof_rounds"]["transitions"].get("right->right", 0), "RoundsWR": S["proof_rounds"]["transitions"].get("wrong->right", 0), "RoundsRW": S["proof_rounds"]["transitions"].get("right->wrong", 0), "RoundsWW": S["proof_rounds"]["transitions"].get("wrong->wrong", 0), "RoundsAll": sum(S["proof_rounds"]["transitions"].values()),
      "SpecAccepted": S["specs"]["spec"]["accepted"], "SpecRuns": S["specs"]["spec"]["runs"], "SpecWrong": len(S["specs"]["spec"]["wrong"]), "ContractAccepted": S["specs"]["contract"]["accepted"], "ContractRuns": S["specs"]["contract"]["runs"], "ContractSpecWrong": len(S["specs"]["contract"]["wrong"]),
      "BlindLang": S["first_refusal"].get("blind", {}).get("language", 0), "BlindGoal": S["first_refusal"].get("blind", {}).get("goal", 0), "ContractLang": S["first_refusal"].get("contract", {}).get("language", 0), "ContractGoal": S["first_refusal"].get("contract", {}).get("goal", 0), "Recoded": recoded}
 for c, k in (("rust", "Rust"), ("rattle", "Rattle"), ("blind", "Blind"), ("contract", "Contract")):
@@ -80,11 +80,11 @@ for a, b, k in (("rust", "rattle", "New"), ("rattle", "blind", "Manual"), ("ratt
 (F_ / "numbers.tex").write_text("% GENERATED by experiments/analyse.py. Do not edit.\n" + "".join(f"\\newcommand{{\\n{k}}}{{{v}}}\n" for k, v in N.items()))
 rows = []
 for part, title in (("single", "one function per request"), ("all", "sixteen functions in one request")):
-    rows.append(f"\\multicolumn{{14}}{{l}}{{\\emph{{{title}}}}}\\\\")
+    rows.append(f"\\multicolumn{{16}}{{l}}{{\\emph{{{title}}}}}\\\\")
     for c, name in (("rust", "Rust"), ("rattle", "Rattle, manual"), ("blind", "Rattle, no manual"), ("contract", "Rattle, full contract")):
         if f"{c}.opus" not in S[part]: continue
-        rows.append("\\quad " + name + "".join(f" & {x['runs']} & {x['accepted']} & {x['first']} & {th(x['tokens'])}" + (f"$^{{{x['wrong_accepted']}}}$" if x["wrong_accepted"] else "") for x in (S[part][f"{c}.{m}"] for m in ("opus", "sonnet", "haiku"))) + "\\\\")
-(F_ / "agents.tex").write_text("% GENERATED\n" + "\n".join(r.replace("{14}", "{13}") for r in rows) + "\n")
+        rows.append("\\quad " + name + "".join(f" & {x['accepted']}/{x['runs']}" + (f"$^{{{x['wrong_accepted']}}}$" if x["wrong_accepted"] else "") + f" & {x['first']} & {x['tokens'] / 1000:.1f}" for x in (S[part][f"{c}.{m}"] for m in MODELS)) + "\\\\")
+(F_ / "agents.tex").write_text("% GENERATED\n" + "\n".join(r for r in rows) + "\n")
 K = {"omission": "statement removed", "relation": "comparison changed", "sign": "$+$ and $-$ swapped", "logic": "and/or swapped", "constant": "constant one higher"}
 (F_ / "mutants.tex").write_text("% GENERATED\n" + "".join(f"{K[k]} & {a} & {b} & {c} & {d}\\\\\n" for k, (a, b, c, d) in S["mutants"]["kinds"].items()) + "\\midrule\n" + f"all & {S['mutants']['n']} & {S['mutants']['proved']} & {S['mutants']['seen']} & {S['mutants']['seen_proved']}\\\\\n")
 ps = sorted(m["tics_before"] for m in seen if m["proved"]); pts = [(1, len(ps))]

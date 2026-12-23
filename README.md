@@ -1,7 +1,7 @@
 <a href="media/rattldoom.mp4"><img src="media/wordmark.webp" width="100%" alt="RattlDOOM, written in 231 games of Doom, all of them running"></a>
 
 **Doom in [Rattle](https://github.com/anthropics/rattle), a language that only builds a program together with its proofs.**
-[Watch the film](media/rattldoom.mp4) (26 s, sound on) · [Play](#play) · [What is proved](#what-is-proved) · [What Doom hid](#what-doom-hid)
+[Watch the film](media/rattldoom.mp4) (26 s, sound on) · [Play](#play) · [The paper](#the-paper) · [What is proved](#what-is-proved) · [What Doom hid](#what-doom-hid)
 
 <img src="media/c-and-rattle.webp" width="100%" alt="One picture in eight strips, C and Rattle by turns, closing into a single frame">
 
@@ -14,8 +14,23 @@ Four strips are C. Four are Rattle.
 | **Frames** | 23 287 of the demos' 23 380 identical to the official Chocolate Doom binary; the other 93 differ only in pixels that C reads from memory it never wrote |
 | **Cost of the proofs** | 1.72 times the processor time of the same source without them; still about 20 times faster than the game needs |
 
-The equality with C is tested, not proved. The report in `paper/`, *Proved, and Wrong*, is about that difference: seven
-errors in the game's behaviour were in builds that the prover had accepted.
+The equality with C is tested, not proved. That difference is the subject of the paper.
+
+## The paper
+
+***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([`paper/`](paper/main.tex))
+
+Rattle was published on 17 December 2026. Five models from three makers, one of the port's authors among them, say that
+they don't know it. 685 controlled runs, with C as the judge:
+
+| We asked | We measured |
+|---|---|
+| Can agents use a language newer than their training? | 142 of 143 requests proved with the manual, 140 of 143 without it |
+| Does "proved" mean right? | we broke the proved game in 300 places; of the 179 changes that alter the game, the prover accepted **170** |
+| And with a full contract? | of 241 wrong changes to small functions, it accepted **0** |
+| Where did the port's nine errors come from? | none from the new language; in seven, the settling line of C had been on the agent's screen |
+
+The tasks, the judges and the plan are in [`experiments/`](experiments/PLAN.md), with every run and its messages.
 
 <img src="media/four-games.png" width="100%" alt="Four levels of Freedoom, played by the port">
 
@@ -93,6 +108,8 @@ RATTLE_ROOT=/path/to/rattle tools/vectors/app.sh /tmp/rl    # 70 frames, SHA-256
 | fights with every weapon | `tools/media/pilot.py`, `tools/live/fights.sh` |
 | menus | `tools/live/menu_test.py` |
 | cost of the proofs | `tools/perf_long.py` |
+| the agent experiments | `experiments/oracle.py`, `experiments/batch.sh`, `experiments/analyse.py` |
+| 300 mutants of the game | `experiments/mutants.py` |
 
 Every number has an entry in `paper/claims.jsonl` with the recorded runs behind it.
 
@@ -110,6 +127,7 @@ what vouch for it. See the report's section on AI use.
 | `crates/` | the port |
 | `app/`, `live/` | the program that plays demos, and the one you play |
 | `tools/`, `oracle/` | the C oracle, comparisons, play, measurements |
+| `experiments/` | agents in a new language: tasks, judges, runs, analysis |
 | `data/`, `figures/`, `notes/`, `paper/` | measured data, generated tables, findings, the report and its claims |
 
 ## License and trademarks
