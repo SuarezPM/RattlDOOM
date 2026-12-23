@@ -1,0 +1,3 @@
+{"id": "D1", "at": "2026-12-23T09:55:32-03:00", "commit": "84080fe", "what": "Plan v2 approved by the owner; rules before the rest of the game; no browser; new paper", "why": "rules in force while new code is written can meet real errors", "who": "owner"}
+{"id": "D2", "at": "2026-12-23T09:55:32-03:00", "commit": "84080fe", "what": "Gate 1: at most 3 h, proof time of play at most 3x, mutant 186 refused by the rule, no axioms", "why": "fixed before the first attempt", "who": "agent"}
+{"id": "D3", "at": "2026-12-23T10:01:28-03:00", "commit": "84080fe+", "what": "Gate 1 passed: go on with the rules", "why": "refuses mutant 186, 1.0x proof time, no axioms, in under an hour", "who": "agent"}

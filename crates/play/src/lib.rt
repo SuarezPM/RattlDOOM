@@ -5,6 +5,8 @@
 // the first tic where the port is incomplete instead of a silent divergence.
 #![targets("x86_64-linux")]
 
+ghost { from native.List use get_elem? };
+
 pub mod finale;
 pub mod inter;
 pub mod spec;
@@ -630,7 +632,9 @@ impl Game {
 
     /// R_PointToAngle2, which leaves viewx and viewy at its first point.
     #[total]
-    fn point_to_angle2(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+    fn point_to_angle2(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> u32
+        ensures still { specs.still self.old self.new }
+    {
         self.viewx = x1;
         self.viewy = y1;
         point_to_angle(x1, y1, x2, y2)
@@ -894,7 +898,9 @@ impl Game {
     /// cut-off and R_PointToAngle2 from the listener (which moves viewx/viewy); then, if audible, one M_Random
     /// for the pitch (none for sfx_itemup and sfx_tink). snd_SfxVolume is 64 (sfxVolume 8, the default).
     #[total]
-    fn start_sound(&mut self, origin: Option<(i32, i32)>, from_player: bool, sfx: i32) {
+    fn start_sound(&mut self, origin: Option<(i32, i32)>, from_player: bool, sfx: i32)
+        ensures still { specs.still self.old self.new }
+    {
         if sfx < 1 {
             return;
         }

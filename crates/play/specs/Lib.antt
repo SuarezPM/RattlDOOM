@@ -1,0 +1,19 @@
+-- The vocabulary of the rules of the game.
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleGenerated.Prelude use Bool, List, Some, false, pos, ℤ, ◌≡◌, ◌⊎◌
+from native.List use get_elem?
+from Rattle.play.types use Game
+pub from Rattle.level.types use Line
+
+-- No door, floor, lift or crusher starts, stops or turns, and the level (its sectors and lines with it) stays as it was.
+abbrev pub still : Game → Game → Type 0
+still old new =
+    (new.level ≡ old.level) × (new.world.doors ≡ old.world.doors) × (new.world.floors ≡ old.world.floors)
+  × (new.world.plats ≡ old.world.plats) × (new.world.ceilings ≡ old.world.ceilings)
+  × (new.world.specialdata ≡ old.world.specialdata)
+
+-- The player has neither the card nor the skull of a colour: 0 blue, 1 yellow, 2 red.
+abbrev pub lacks : ℕ → List Bool → Type 0
+lacks zero cards = (get_elem? cards 0 ≡ Some false) × (get_elem? cards 3 ≡ Some false)
+lacks (suc zero) cards = (get_elem? cards 1 ≡ Some false) × (get_elem? cards 4 ≡ Some false)
+lacks (suc (suc _)) cards = (get_elem? cards 2 ≡ Some false) × (get_elem? cards 5 ≡ Some false)

@@ -1,6 +1,8 @@
 // Sector and line specials: p_spec.c, p_doors.c, p_floor.c, p_plats.c, p_ceilng.c, p_switch.c, p_telept.c and
 // the line-triggered half of p_lights.c (Chocolate Doom 3.1.1, GPL-2.0-or-later), with P_ChangeSector from p_map.c.
 // Vanilla quirks kept on purpose are named where they occur.
+ghost { from native.List use get_elem? };
+
 use fixed::fixed_mul;
 use level::NONE;
 use world::{Ceiling, Door, Floor, Light, Plat, K_CEILING, K_CEILING_STASIS, K_DOOR, K_FLOOR, K_PLAT, K_PLAT_STASIS, K_STROBE, MAXCEILINGS, MAXPLATS};
@@ -111,7 +113,9 @@ impl Game {
     }
 
     #[total]
-    fn line_r(&self, l: usize) -> level::Line {
+    fn line_r(&self, l: usize) -> level::Line
+        ensures { (it : specs.Line) → get_elem? self.now.level.lines l ≡ Some it → result ≡ it }
+    {
         if l < self.level.lines.len() { self.level.lines[l] } else { zero_line() }
     }
 
@@ -756,7 +760,10 @@ impl Game {
     #[never_panics]
     /// The key check of EV_DoLockedDoor and EV_VerticalDoor: false (with "oof" and a message) when the player
     /// lacks both the card and the skull of the colour (0 blue, 1 yellow, 2 red).
-    fn has_key(&mut self, colour: usize, msg: i32) -> bool {
+    fn has_key(&mut self, colour: usize, msg: i32) -> bool
+        ensures barred { specs.lacks colour self.old.player.cards → result ≡ false }
+        ensures still { specs.still self.old self.new }
+    {
         let (card, skull) = if colour == 0 { (0, 3) } else if colour == 1 { (1, 4) } else { (2, 5) };
         if self.player.cards[card] || self.player.cards[skull] {
             return true;
@@ -768,7 +775,11 @@ impl Game {
 
     #[never_panics]
     /// EV_DoLockedDoor.
-    pub fn ev_do_locked_door(&mut self, line: usize, dtype: i32, thing: usize) -> bool {
+    pub fn ev_do_locked_door(&mut self, line: usize, dtype: i32, thing: usize) -> bool
+        ensures blue { (l : specs.Line) → get_elem? self.old.level.lines line ≡ Some l → (l.special ≡ pos 99) ⊎ (l.special ≡ pos 133) → specs.lacks 0 self.old.player.cards → specs.still self.old self.new }
+        ensures yellow { (l : specs.Line) → get_elem? self.old.level.lines line ≡ Some l → (l.special ≡ pos 136) ⊎ (l.special ≡ pos 137) → specs.lacks 1 self.old.player.cards → specs.still self.old self.new }
+        ensures red { (l : specs.Line) → get_elem? self.old.level.lines line ≡ Some l → (l.special ≡ pos 134) ⊎ (l.special ≡ pos 135) → specs.lacks 2 self.old.player.cards → specs.still self.old self.new }
+    {
         let isplayer = match self.mobj(thing) {
             Some(m) => m.player >= 0,
             None => false,
@@ -776,7 +787,7 @@ impl Game {
         if !isplayer {
             return false;
         }
-        let special = if line < self.level.lines.len() { self.line_r(line).special } else { 0 };
+        let special = self.line_r(line).special;
         if special == 99 || special == 133 {
             if !self.has_key(0, crate::MSG_LOCKED_BASE) {
                 return false;
@@ -790,13 +801,18 @@ impl Game {
                 return false;
             }
         }
+        prove! { ((special ≡ pos 99) ⊎ (special ≡ pos 133) → specs.lacks 0 args.self.old.player.cards → ⊥) × ((special ≡ pos 136) ⊎ (special ≡ pos 137) → specs.lacks 1 args.self.old.player.cards → ⊥) × ((special ≡ pos 134) ⊎ (special ≡ pos 135) → specs.lacks 2 args.self.old.player.cards → ⊥) };
         self.ev_do_door(line, dtype)
     }
 
     #[never_panics]
     /// EV_VerticalDoor: a manual door (use), including vanilla's cast of whatever sector->specialdata holds to a
     /// door; a plat there gets its `wait` set to -1.
-    pub fn ev_vertical_door(&mut self, line: usize, thing: usize) {
+    pub fn ev_vertical_door(&mut self, line: usize, thing: usize)
+        ensures blue { (l : specs.Line) → get_elem? self.old.level.lines line ≡ Some l → (l.special ≡ pos 26) ⊎ (l.special ≡ pos 32) → specs.lacks 0 self.old.player.cards → specs.still self.old self.new }
+        ensures yellow { (l : specs.Line) → get_elem? self.old.level.lines line ≡ Some l → (l.special ≡ pos 27) ⊎ (l.special ≡ pos 34) → specs.lacks 1 self.old.player.cards → specs.still self.old self.new }
+        ensures red { (l : specs.Line) → get_elem? self.old.level.lines line ≡ Some l → (l.special ≡ pos 28) ⊎ (l.special ≡ pos 33) → specs.lacks 2 self.old.player.cards → specs.still self.old self.new }
+    {
         if line >= self.level.lines.len() {
             return;
         }
@@ -819,6 +835,8 @@ impl Game {
                 return;
             }
         }
+        // Past this point no locked line is left without its key.
+        prove! { ((sp ≡ pos 26) ⊎ (sp ≡ pos 32) → specs.lacks 0 args.self.old.player.cards → ⊥) × ((sp ≡ pos 27) ⊎ (sp ≡ pos 34) → specs.lacks 1 args.self.old.player.cards → ⊥) × ((sp ≡ pos 28) ⊎ (sp ≡ pos 33) → specs.lacks 2 args.self.old.player.cards → ⊥) };
         let secn = self.side_sector(line, 1);
         if !self.sec_ok(secn) {
             return;

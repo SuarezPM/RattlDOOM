@@ -2,5 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.play.crate.needs use spec-impl-Game-line_r-returns-goal
 
 pub ruleset default_tactic = (auto)
+
+pub spec-impl-Game-line_r-returns {𝓁} : spec-impl-Game-line_r-returns-goal {𝓁}
+spec-impl-Game-line_r-returns known it at =
+  let inside = at_bound known.args.self.now.level.lines known.args.l at in grind (inside)
