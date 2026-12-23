@@ -1,0 +1,26 @@
+{
+ "194": {
+  "fn": "bfg_spray",
+  "old": "damage = damage.wrapping_add((self.world.rng.p_random() & 7) as i32).wrapping_add(1);",
+  "new": "damage = damage.wrapping_sub((self.world.rng.p_random() & 7) as i32).wrapping_add(1);",
+  "sessions": 798,
+  "differ": 153,
+  "first": "armed.wad E1M1-k4-s24 tic 588"
+ },
+ "217": {
+  "fn": "credit",
+  "old": "self.select(prev);",
+  "new": "",
+  "sessions": 798,
+  "differ": 0,
+  "first": null
+ },
+ "226": {
+  "fn": "ev_do_locked_door",
+  "old": "} else if special == 136 || special == 137 {",
+  "new": "} else if special == 136 && special == 137 {",
+  "sessions": 798,
+  "differ": 2,
+  "first": "gift.wad E3M6-k3-s21 tic 1391"
+ }
+}
