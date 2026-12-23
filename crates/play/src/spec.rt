@@ -1284,7 +1284,7 @@ impl Game {
     }
 
     #[never_panics]
-    fn add_active_plat(&mut self, index: usize) {
+    pub(crate) fn add_active_plat(&mut self, index: usize) {
         let mut i = 0;
         while i < MAXPLATS {
             if self.world.activeplats[i] < 0 {
@@ -1448,16 +1448,20 @@ impl Game {
                 Some(i) => i,
                 None => break,
             };
-            let mut i = 0;
-            while i < MAXCEILINGS {
-                if self.world.activeceilings[i] < 0 {
-                    self.world.activeceilings[i] = crate::idx(index);
-                    break;
-                }
-                i += 1;
-            }
+            self.add_active_ceiling(index);
         }
         rtn
+    }
+
+    /// P_AddActiveCeiling.
+    #[total]
+    pub(crate) fn add_active_ceiling(&mut self, index: usize) {
+        for i in 0..MAXCEILINGS {
+            if self.world.activeceilings[i] < 0 {
+                self.world.activeceilings[i] = crate::idx(index);
+                return;
+            }
+        }
     }
 
     #[never_panics]

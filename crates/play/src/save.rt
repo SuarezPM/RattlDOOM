@@ -1,0 +1,674 @@
+// Saved games in the format of p_saveg.c and G_DoSaveGame/G_DoLoadGame (Chocolate Doom 3.1.1, GPL-2.0-or-later), version 109. C
+// writes its pointers raw; here they are 0, and C ignores them when it loads. What vanilla forgets is forgotten here too: flickering
+// lights, lifts in stasis, switches that are down, targets. A file is checked where C trusts it: a player whose health or armour is
+// not between 0 and 200, or an index that names nothing, refuses the file.
+use thinkers::Thinkers;
+use world::{Ceiling, Door, Floor, Light, MapThing, Mobj, Plat, K_CEILING, K_CEILING_STASIS, K_DOOR, K_FLOOR, K_GLOW, K_LIGHTFLASH, K_MOBJ, K_PLAT, K_STROBE};
+
+use crate::{idx, inter, Cmd, Game, Player, Psp};
+
+const VERSION: [u8; 16] = [118, 101, 114, 115, 105, 111, 110, 32, 49, 48, 57, 0, 0, 0, 0, 0];
+
+#[total]
+fn w8(o: &mut Vec<u8>, v: u8) {
+    o.push(v);
+}
+
+#[total]
+fn w16(o: &mut Vec<u8>, v: i16) {
+    for b in v.to_le_bytes() {
+        o.push(b);
+    }
+}
+
+#[total]
+fn w32(o: &mut Vec<u8>, v: i32) {
+    for b in v.to_le_bytes() {
+        o.push(b);
+    }
+}
+
+#[total]
+fn w_bool(o: &mut Vec<u8>, v: bool) {
+    w32(o, if v { 1 } else { 0 });
+}
+
+#[total]
+fn pad(o: &mut Vec<u8>) {
+    for _ in 0..(4 - o.len() % 4) % 4 {
+        o.push(0);
+    }
+}
+
+/// `n` pointers.
+#[total]
+fn nulls(o: &mut Vec<u8>, n: usize) {
+    for _ in 0..n {
+        w32(o, 0);
+    }
+}
+
+/// The upper half of a fixed-point number, which is all that a height keeps.
+#[total]
+fn units(v: i32) -> i16 {
+    i16::from_le_bytes([v.to_le_bytes()[2], v.to_le_bytes()[3]])
+}
+
+#[total]
+fn fixed(v: i16) -> i32 {
+    (v as i32) * 65536
+}
+
+#[total]
+fn w_mobj(o: &mut Vec<u8>, m: &Mobj) {
+    nulls(o, 3);
+    w32(o, m.x);
+    w32(o, m.y);
+    w32(o, m.z);
+    nulls(o, 2);
+    w32(o, crate::signed32(m.angle));
+    w32(o, m.sprite as i32);
+    w32(o, crate::signed32(m.frame));
+    nulls(o, 3);
+    w32(o, m.floorz);
+    w32(o, m.ceilingz);
+    w32(o, m.radius);
+    w32(o, m.height);
+    w32(o, m.momx);
+    w32(o, m.momy);
+    w32(o, m.momz);
+    w32(o, 0);
+    w32(o, idx(m.mtype));
+    nulls(o, 1);
+    w32(o, m.tics);
+    w32(o, idx(m.state));
+    w32(o, m.flags);
+    w32(o, m.health);
+    w32(o, m.movedir);
+    w32(o, m.movecount);
+    nulls(o, 1);
+    w32(o, m.reactiontime);
+    w32(o, m.threshold);
+    w32(o, m.player.wrapping_add(1));
+    w32(o, m.lastlook);
+    w16(o, m.spawnpoint.x);
+    w16(o, m.spawnpoint.y);
+    w16(o, m.spawnpoint.angle);
+    w16(o, m.spawnpoint.kind);
+    w16(o, m.spawnpoint.options);
+    nulls(o, 1);
+}
+
+#[total]
+fn w_player(o: &mut Vec<u8>, p: &Player) {
+    nulls(o, 1);
+    w32(o, p.playerstate);
+    for b in p.cmd.forwardmove.to_le_bytes() {
+        w8(o, b);
+    }
+    for b in p.cmd.sidemove.to_le_bytes() {
+        w8(o, b);
+    }
+    w16(o, p.cmd.angleturn);
+    w16(o, 0);
+    w8(o, 0);
+    w8(o, p.cmd.buttons);
+    for v in [p.viewz, p.viewheight, p.deltaviewheight, p.bob, p.health, p.armorpoints, p.armortype] {
+        w32(o, v);
+    }
+    for v in p.powers {
+        w32(o, v);
+    }
+    for v in p.cards {
+        w_bool(o, v);
+    }
+    w_bool(o, p.backpack);
+    for v in p.frags {
+        w32(o, v);
+    }
+    w32(o, idx(p.readyweapon));
+    w32(o, idx(p.pendingweapon));
+    for v in p.weaponowned {
+        w_bool(o, v);
+    }
+    for v in p.ammo {
+        w32(o, v);
+    }
+    for v in p.maxammo {
+        w32(o, v);
+    }
+    w_bool(o, p.attackdown);
+    w_bool(o, p.usedown);
+    for v in [p.cheats, p.refire, p.killcount, p.itemcount, p.secretcount, 0, p.damagecount, p.bonuscount, 0, p.extralight, p.fixedcolormap, 0] {
+        w32(o, v);
+    }
+    for s in p.psprites {
+        w32(o, idx(s.state));
+        w32(o, s.tics);
+        w32(o, s.sx);
+        w32(o, s.sy);
+    }
+    w_bool(o, p.didsecret);
+}
+
+/// A thinker's header: prev, next and its function, which only says whether it is one.
+#[total]
+fn w_head(o: &mut Vec<u8>, class: u8, moving: bool) {
+    w8(o, class);
+    pad(o);
+    nulls(o, 2);
+    w_bool(o, moving);
+}
+
+#[total]
+fn w_all(o: &mut Vec<u8>, v: &[i32]) {
+    for &x in v {
+        w32(o, x);
+    }
+}
+
+/// A file being read. Past its end it gives zeros and says so in `bad`.
+#[derive(Drop)]
+struct Reader<'a> {
+    d: &'a [u8],
+    at: usize,
+    bad: bool,
+}
+
+impl<'a> Reader<'a> {
+    #[total]
+    fn r8(&mut self) -> u8 {
+        if self.at < self.d.len() {
+            let v = self.d[self.at];
+            self.at += 1;
+            v
+        } else {
+            self.bad = true;
+            0
+        }
+    }
+
+    #[total]
+    fn r16(&mut self) -> i16 {
+        let a = self.r8();
+        let b = self.r8();
+        i16::from_le_bytes([a, b])
+    }
+
+    #[total]
+    fn r32(&mut self) -> i32 {
+        let a = self.r8();
+        let b = self.r8();
+        let c = self.r8();
+        let d = self.r8();
+        i32::from_le_bytes([a, b, c, d])
+    }
+
+    #[total]
+    fn skip(&mut self, words: usize) {
+        for _ in 0..words {
+            let _ = self.r32();
+        }
+    }
+
+    #[total]
+    fn pad(&mut self) {
+        for _ in 0..(4 - self.at % 4) % 4 {
+            let _ = self.r8();
+        }
+    }
+
+    /// An index below `n`; anything else makes the file bad.
+    #[total]
+    fn index(&mut self, n: usize) -> usize
+        ensures { 0 < n → result < n }
+    {
+        let v = self.r32();
+        if v >= 0 && (v as usize) < n {
+            v as usize
+        } else {
+            self.bad = true;
+            0
+        }
+    }
+
+    #[total]
+    fn flag(&mut self) -> bool {
+        self.r32() != 0
+    }
+}
+
+#[never_panics]
+fn r_player(r: &mut Reader, states: usize) -> Option<Player> {
+    let mut p = crate::new_player(0);
+    r.skip(1);
+    p.playerstate = r.r32();
+    p.cmd = Cmd { forwardmove: i8::from_le_bytes([r.r8()]), sidemove: i8::from_le_bytes([r.r8()]), angleturn: r.r16(), buttons: 0 };
+    let _ = r.r16();
+    let _ = r.r8();
+    p.cmd.buttons = r.r8();
+    p.viewz = r.r32();
+    p.viewheight = r.r32();
+    p.deltaviewheight = r.r32();
+    p.bob = r.r32();
+    let health = r.r32();
+    let armorpoints = r.r32();
+    if health < 0 || health > 200 || armorpoints < 0 || armorpoints > 200 {
+        return None;
+    }
+    p.health = health;
+    p.armorpoints = armorpoints;
+    p.armortype = r.r32();
+    p.powers = [r.r32(), r.r32(), r.r32(), r.r32(), r.r32(), r.r32()];
+    p.cards = [r.flag(), r.flag(), r.flag(), r.flag(), r.flag(), r.flag()];
+    p.backpack = r.flag();
+    p.frags = [r.r32(), r.r32(), r.r32(), r.r32()];
+    p.readyweapon = r.index(9);
+    p.pendingweapon = r.index(11);
+    p.weaponowned = [r.flag(), r.flag(), r.flag(), r.flag(), r.flag(), r.flag(), r.flag(), r.flag(), r.flag()];
+    p.ammo = [r.r32(), r.r32(), r.r32(), r.r32()];
+    p.maxammo = [r.r32(), r.r32(), r.r32(), r.r32()];
+    p.attackdown = r.flag();
+    p.usedown = r.flag();
+    p.cheats = r.r32();
+    p.refire = r.r32();
+    p.killcount = r.r32();
+    p.itemcount = r.r32();
+    p.secretcount = r.r32();
+    r.skip(1);
+    p.damagecount = r.r32();
+    p.bonuscount = r.r32();
+    r.skip(1);
+    p.extralight = r.r32();
+    p.fixedcolormap = r.r32();
+    r.skip(1);
+    p.psprites = [
+        Psp { state: r.index(states), tics: r.r32(), sx: r.r32(), sy: r.r32() },
+        Psp { state: r.index(states), tics: r.r32(), sx: r.r32(), sy: r.r32() },
+    ];
+    p.didsecret = r.flag();
+    p.attacker = -1;
+    p.message = 0;
+    if r.bad { None } else { Some(p) }
+}
+
+#[never_panics]
+fn r_mobj(r: &mut Reader, states: usize) -> Mobj {
+    r.skip(3);
+    let (x, y, z) = (r.r32(), r.r32(), r.r32());
+    r.skip(2);
+    let angle = crate::unsigned(r.r32());
+    let sprite = r.index(138) as u16;
+    let frame = crate::unsigned(r.r32());
+    r.skip(3);
+    let (floorz, ceilingz, radius, height) = (r.r32(), r.r32(), r.r32(), r.r32());
+    let (momx, momy, momz) = (r.r32(), r.r32(), r.r32());
+    r.skip(1);
+    let mtype = r.index(137);
+    r.skip(1);
+    let tics = r.r32();
+    let state = r.index(states);
+    let (flags, health, movedir, movecount) = (r.r32(), r.r32(), r.r32(), r.r32());
+    r.skip(1);
+    let (reactiontime, threshold) = (r.r32(), r.r32());
+    let player = r.index(5);
+    let lastlook = r.r32();
+    let spawnpoint = MapThing { x: r.r16(), y: r.r16(), angle: r.r16(), kind: r.r16(), options: r.r16() };
+    r.skip(1);
+    Mobj {
+        x, y, z, angle, mtype, tics, state, sprite, frame, flags, health, radius, height, floorz, ceilingz, subsector: 0, reactiontime, lastlook, movedir, spawnpoint,
+        player: idx(player).wrapping_sub(1), momx, momy, momz, target: -1, threshold, movecount, snext: -1, sprev: -1, bnext: -1, bprev: -1, thinker: 0,
+    }
+}
+
+impl Game {
+    /// G_DoSaveGame, without the file: its bytes.
+    #[never_panics]
+    pub fn save(&self, description: &[u8]) -> Vec<u8> {
+        let mut o = Vec::new();
+        let mut ended = false;
+        for k in 0..24 {
+            ended = ended || k >= description.len() || description[k] == 0;
+            w8(&mut o, if !ended && k < description.len() { description[k] } else { 0 });
+        }
+        for b in VERSION {
+            w8(&mut o, b);
+        }
+        w8(&mut o, self.world.skill.to_le_bytes()[0]);
+        w8(&mut o, self.gameepisode.to_le_bytes()[0]);
+        w8(&mut o, self.gamemap.to_le_bytes()[0]);
+        for b in self.world.playeringame {
+            w8(&mut o, if b { 1 } else { 0 });
+        }
+        let t = self.leveltime.to_le_bytes();
+        w8(&mut o, t[2]);
+        w8(&mut o, t[1]);
+        w8(&mut o, t[0]);
+        // P_ArchivePlayers.
+        for k in 0..4 {
+            if self.world.playeringame[k] {
+                pad(&mut o);
+                w_player(&mut o, &self.player_of(k));
+            }
+        }
+        // P_ArchiveWorld.
+        for s in &self.level.sectors {
+            for v in [units(s.floorheight), units(s.ceilingheight), s.floorpic, s.ceilingpic, s.lightlevel, s.special, s.tag] {
+                w16(&mut o, v);
+            }
+        }
+        for l in &self.level.lines {
+            for v in [l.flags, l.special, l.tag] {
+                w16(&mut o, v);
+            }
+            for n in l.sidenum {
+                if n >= 0 && (n as usize) < self.level.sides.len() {
+                    let s = self.level.sides[n as usize];
+                    for v in [units(s.textureoffset), units(s.rowoffset), s.toptexture, s.bottomtexture, s.midtexture] {
+                        w16(&mut o, v);
+                    }
+                }
+            }
+        }
+        self.save_thinkers(&mut o);
+        self.save_specials(&mut o);
+        w8(&mut o, 29);
+        o
+    }
+
+    /// P_ArchiveThinkers.
+    #[never_panics]
+    fn save_thinkers(&self, o: &mut Vec<u8>) {
+        let mut cur = self.world.thinkers.first();
+        while cur != thinkers::CAP {
+            if self.world.thinkers.kind_of(cur) == K_MOBJ {
+                match self.mobj(self.world.thinkers.tag_of(cur) as usize) {
+                    Some(m) => {
+                        w8(o, 1);
+                        pad(o);
+                        w_mobj(o, &m);
+                    }
+                    None => {}
+                }
+            }
+            cur = self.world.thinkers.next_of(cur);
+        }
+        w8(o, 0);
+    }
+
+    /// P_ArchiveSpecials.
+    #[never_panics]
+    fn save_specials(&self, o: &mut Vec<u8>) {
+        let w = &self.world;
+        let mut cur = w.thinkers.first();
+        while cur != thinkers::CAP {
+            let kind = w.thinkers.kind_of(cur);
+            let i = w.thinkers.tag_of(cur) as usize;
+            if (kind == K_CEILING || kind == K_CEILING_STASIS) && i < w.ceilings.len() {
+                let c = w.ceilings[i];
+                w_head(o, 0, kind == K_CEILING);
+                w_all(o, &[c.ctype, idx(c.sector), c.bottomheight, c.topheight, c.speed, c.crush, c.direction, c.tag, c.olddirection]);
+            } else if kind == K_DOOR && i < w.doors.len() {
+                let d = w.doors[i];
+                w_head(o, 1, true);
+                w_all(o, &[d.dtype, idx(d.sector), d.topheight, d.speed, d.direction, d.topwait, d.topcountdown]);
+            } else if kind == K_FLOOR && i < w.floors.len() {
+                let f = w.floors[i];
+                w_head(o, 2, true);
+                w_all(o, &[f.ftype, f.crush, idx(f.sector), f.direction, f.newspecial]);
+                w16(o, i16::from_le_bytes([f.texture.to_le_bytes()[0], f.texture.to_le_bytes()[1]]));
+                w_all(o, &[f.floordestheight, f.speed]);
+            } else if kind == K_PLAT && i < w.plats.len() {
+                let p = w.plats[i];
+                w_head(o, 3, true);
+                w_all(o, &[idx(p.sector), p.speed, p.low, p.high, p.wait, p.count, p.status, p.oldstatus, p.crush, p.tag, p.ptype]);
+            } else if i < w.lights.len() {
+                let l = w.lights[i];
+                if kind == K_LIGHTFLASH {
+                    w_head(o, 4, true);
+                    w_all(o, &[idx(l.sector), l.count, l.maxlight, l.minlight, l.maxtime, l.mintime]);
+                } else if kind == K_STROBE {
+                    w_head(o, 5, true);
+                    w_all(o, &[idx(l.sector), l.count, l.minlight, l.maxlight, l.darktime, l.brighttime]);
+                } else if kind == K_GLOW {
+                    w_head(o, 6, true);
+                    w_all(o, &[idx(l.sector), l.minlight, l.maxlight, l.direction]);
+                }
+            }
+            cur = w.thinkers.next_of(cur);
+        }
+        w8(o, 7);
+    }
+
+    /// G_InitNew: PST_REBORN.
+    #[total]
+    fn unborn(&mut self, k: usize) {
+        self.select(k);
+        self.player.playerstate = 2;
+    }
+
+    /// The body of a player, by its index.
+    #[total]
+    fn embody(&mut self, k: usize, i: usize) {
+        self.select(k);
+        self.player.mo = i;
+        if k < 4 {
+            self.world.player_mo[k] = idx(i);
+        }
+    }
+
+    /// G_DoLoadGame: G_InitNew's level, then what the file says of it. False if the file isn't one of ours or Doom's; if it is
+    /// refused half way the game has ended (C stops with an error there).
+    #[never_panics]
+    pub fn load(&mut self, bytes: &[u8], wad: &wad::Wad, file: &[u8]) -> bool {
+        self.gameaction = 0;
+        let mut r = Reader { d: file, at: 24, bad: false };
+        for b in VERSION {
+            if r.r8() != b {
+                return false;
+            }
+        }
+        let skill = r.r8();
+        let episode = r.r8();
+        let map = r.r8();
+        let playeringame = [r.r8() != 0, r.r8() != 0, r.r8() != 0, r.r8() != 0];
+        let (a, b, c) = (r.r8() as i32, r.r8() as i32, r.r8() as i32);
+        if r.bad || skill > 4 || episode < 1 || episode > 4 || map < 1 || map > 9 || !playeringame[if self.consoleplayer < 4 { self.consoleplayer } else { 0 }] {
+            return false;
+        }
+        self.world.skill = skill as i32;
+        self.world.playeringame = playeringame;
+        self.world.rng.clear();
+        self.gameepisode = episode as i32;
+        self.gamemap = map as i32;
+        for k in 0..4 {
+            self.unborn(k);
+        }
+        self.wipegamestate = inter::GS_LEVEL;
+        if !self.load_level(bytes, wad) || !self.load_state(&mut r) || r.r8() != 29 {
+            self.demo_ended = true;
+            return false;
+        }
+        self.leveltime = a * 65536 + b * 256 + c;
+        self.select(self.consoleplayer);
+        true
+    }
+
+    #[never_panics]
+    fn load_state(&mut self, r: &mut Reader) -> bool {
+        // P_UnArchivePlayers.
+        for k in 0..4 {
+            if self.world.playeringame[k] {
+                r.pad();
+                match r_player(r, self.world.states.len()) {
+                    Some(p) => {
+                        self.select(k);
+                        self.player = p;
+                    }
+                    None => return false,
+                }
+            }
+        }
+        // P_UnArchiveWorld.
+        for i in 0..self.level.sectors.len() {
+            if i < self.level.sectors.len() {
+                let mut s = self.level.sectors[i];
+                s.floorheight = fixed(r.r16());
+                s.ceilingheight = fixed(r.r16());
+                s.floorpic = r.r16();
+                s.ceilingpic = r.r16();
+                s.lightlevel = r.r16();
+                s.special = r.r16();
+                s.tag = r.r16();
+                self.level.sectors[i] = s;
+            }
+            if i < self.world.specialdata.len() {
+                self.world.specialdata[i] = (0, 0);
+            }
+            if i < self.soundtarget.len() {
+                self.soundtarget[i] = -1;
+            }
+        }
+        for i in 0..self.level.lines.len() {
+            if i < self.level.lines.len() {
+                let mut l = self.level.lines[i];
+                l.flags = r.r16();
+                l.special = r.r16();
+                l.tag = r.r16();
+                self.level.lines[i] = l;
+                for n in l.sidenum {
+                    if n >= 0 && (n as usize) < self.level.sides.len() {
+                        let mut s = self.level.sides[n as usize];
+                        s.textureoffset = fixed(r.r16());
+                        s.rowoffset = fixed(r.r16());
+                        s.toptexture = r.r16();
+                        s.bottomtexture = r.r16();
+                        s.midtexture = r.r16();
+                        self.level.sides[n as usize] = s;
+                    }
+                }
+            }
+        }
+        // P_UnArchiveThinkers: the level's own creatures and movers go.
+        self.world.thinkers = Thinkers::new();
+        self.world.mobjs = Vec::new();
+        self.world.lights = Vec::new();
+        self.world.doors = Vec::new();
+        self.world.floors = Vec::new();
+        self.world.plats = Vec::new();
+        self.world.ceilings = Vec::new();
+        self.world.activeplats = [-1; 30];
+        self.world.activeceilings = [-1; 30];
+        self.world.blocklinks = Vec::new();
+        self.world.thinglist = Vec::new();
+        self.world.size_lists(&self.level);
+        self.bodyque = [-1; 32];
+        loop {
+            let class = r.r8();
+            if class == 0 && !r.bad {
+                break;
+            }
+            if class != 1 || r.bad || self.world.mobjs.len() >= 1000000 {
+                return false;
+            }
+            r.pad();
+            let mut m = r_mobj(r, self.world.states.len());
+            let i = self.world.mobjs.len();
+            m.thinker = self.world.thinkers.add(K_MOBJ, i as u32);
+            self.world.mobjs.push(m);
+            if !self.world.set_thing_position(&self.level, i) {
+                return false;
+            }
+            let mut m = match self.mobj(i) {
+                Some(m) => m,
+                None => return false,
+            };
+            let s = self.sector_of(&m);
+            if s >= 0 && (s as usize) < self.level.sectors.len() {
+                m.floorz = self.level.sectors[s as usize].floorheight;
+                m.ceilingz = self.level.sectors[s as usize].ceilingheight;
+            }
+            self.put_mobj(i, m);
+            if m.player >= 0 && m.player < 4 {
+                self.embody(m.player as usize, i);
+            }
+        }
+        // Every player in the game has a body.
+        for k in 0..4 {
+            if self.world.playeringame[k] {
+                let mo = self.player_of(k).mo;
+                match self.mobj(mo) {
+                    Some(m) => {
+                        if m.player != k as i32 {
+                            return false;
+                        }
+                    }
+                    None => return false,
+                }
+            }
+        }
+        self.load_specials(r)
+    }
+
+    /// P_UnArchiveSpecials.
+    #[never_panics]
+    fn load_specials(&mut self, r: &mut Reader) -> bool {
+        let n = self.level.sectors.len();
+        loop {
+            let class = r.r8();
+            if class == 7 && !r.bad {
+                return true;
+            }
+            if class > 6 || r.bad {
+                return false;
+            }
+            r.pad();
+            r.skip(2);
+            let moving = r.flag();
+            if class == 0 {
+                let c = Ceiling { ctype: r.r32(), sector: r.index(n), bottomheight: r.r32(), topheight: r.r32(), speed: r.r32(), crush: r.r32(), direction: r.r32(), tag: r.r32(), olddirection: r.r32(), thinker: 0 };
+                match self.world.add_ceiling(c) {
+                    Some(i) => {
+                        if !moving && i < self.world.ceilings.len() {
+                            self.world.thinkers.set_kind(self.world.ceilings[i].thinker, K_CEILING_STASIS);
+                        }
+                        self.add_active_ceiling(i);
+                    }
+                    None => return false,
+                }
+            } else if class == 1 {
+                self.world.add_door(Door { dtype: r.r32(), sector: r.index(n), topheight: r.r32(), speed: r.r32(), direction: r.r32(), topwait: r.r32(), topcountdown: r.r32() });
+            } else if class == 2 {
+                self.world.add_floor(Floor { ftype: r.r32(), crush: r.r32(), sector: r.index(n), direction: r.r32(), newspecial: r.r32(), texture: r.r16() as i32, floordestheight: r.r32(), speed: r.r32() });
+            } else if class == 3 {
+                let p = Plat { sector: r.index(n), speed: r.r32(), low: r.r32(), high: r.r32(), wait: r.r32(), count: r.r32(), status: r.r32(), oldstatus: r.r32(), crush: r.r32(), tag: r.r32(), ptype: r.r32(), thinker: 0 };
+                match self.world.add_plat(p) {
+                    Some(i) => self.add_active_plat(i),
+                    None => return false,
+                }
+            } else {
+                let mut l = Light { sector: r.index(n), count: 0, minlight: 0, maxlight: 0, maxtime: 0, mintime: 0, darktime: 0, brighttime: 0, direction: 0 };
+                if class == 4 {
+                    l.count = r.r32();
+                    l.maxlight = r.r32();
+                    l.minlight = r.r32();
+                    l.maxtime = r.r32();
+                    l.mintime = r.r32();
+                    self.world.add_light(K_LIGHTFLASH, l);
+                } else if class == 5 {
+                    l.count = r.r32();
+                    l.minlight = r.r32();
+                    l.maxlight = r.r32();
+                    l.darktime = r.r32();
+                    l.brighttime = r.r32();
+                    self.world.add_light(K_STROBE, l);
+                } else {
+                    l.minlight = r.r32();
+                    l.maxlight = r.r32();
+                    l.direction = r.r32();
+                    self.world.add_light(K_GLOW, l);
+                }
+            }
+        }
+    }
+}

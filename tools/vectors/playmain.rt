@@ -176,6 +176,11 @@ fn main() -> u8 {
     let tics = word(&input, 8 + wlen + dlen);
     let mfrom = if input.len() >= 20 + wlen + dlen { word(&input, 12 + wlen + dlen) } else { 1 };
     let mto = if input.len() >= 20 + wlen + dlen { word(&input, 16 + wlen + dlen) } else { 0 };
+    // T064: optionally a saved game to load before a tic: u32 tic, u32 length, bytes.
+    let at = 20 + wlen + dlen;
+    let load_at = if input.len() >= at + 8 { word(&input, at) } else { 0 };
+    let file: &[u8] = if load_at > 0 { &input[at + 8..at + 8 + word(&input, at + 4)] } else { b"" };
+    let mut loaded = false;
     let wad = match wad::parse(bytes) {
         Some(w) => w,
         None => return 2,
@@ -197,6 +202,13 @@ fn main() -> u8 {
                 field(&mut out, b"index", i as i64);
                 field(&mut out, b"gametic", gt as i64);
                 text(&mut out, b"}\n");
+                if load_at > 0 && t == load_at && !loaded {
+            loaded = true;
+            if !d.game.load(bytes, &wad, file) {
+                text(&mut out, b"{\"k\":\"refused\"}\n");
+                break;
+            }
+        }
                 continue;
             }
             Step::Ended(n) => {
@@ -208,6 +220,13 @@ fn main() -> u8 {
                 break;
             }
             Step::Tic(_) => {}
+        }
+        let saved = d.game.take_saved();
+        if saved.len() > 0 {
+            text(&mut out, b"{\"k\":\"save\",\"hex\":\"");
+            let digits = b"0123456789abcdef";
+            for &b in &saved { out.push(digits[(b >> 4) as usize]); out.push(digits[(b & 15) as usize]); }
+            text(&mut out, b"\"}\n");
         }
         let g = &d.game;
         let (n, _nm, m, a) = hashes(&g.level, &g.world);

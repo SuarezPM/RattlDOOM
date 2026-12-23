@@ -17,14 +17,14 @@ RULES = {
  11: ("A moving floor or ceiling stops where it was sent.", "It never passes that height, and it never moves away from it.", "Stated for each step."),
  12: ("A sound changes nothing in the game.", "No creature, player, door or random number of the game.", "Drawing and menus get the game by shared reference, so the language already forbids them to change it."),
 }
-C = {  # (function, clause) -> rule; "" is an unnamed clause, "requires" a precondition, "ghost" an invariant
+C = {  # (function, clause) -> rule, 0 for safety alone; "" is an unnamed clause, "requires" a precondition, "ghost" an invariant
  ("has_key", "barred"): 1, ("has_key", "still"): 1, ("line_r", ""): 1, **{(f, c): 1 for f in ("ev_do_locked_door", "ev_vertical_door") for c in ("blue", "yellow", "red")},
  ("give_card", "only"): 2, ("give_card", "given"): 2, **{(f, "keys"): 2 for f in ("set_player_mobj_health", "give_body", "give_armor", "give_power", "give_weapon", "remove_mobj", "touch_special_body")},
  ("give_ammo", "requires"): 3, ("give_ammo", "most"): 3, ("give_ammo", "others"): 3, ("give_ammo", "more"): 3, ("give_ammo", "rest"): 3, ("rounds", "requires"): 3, ("rounds", ""): 3, ("filled", "most"): 3, ("filled", "more"): 3,
  ("weapon", "kind"): 4, ("decrease_ammo", "requires"): 4, ("decrease_ammo", "others"): 4, ("decrease_ammo", "paid"): 4,
  ("move_player", "alive"): 5, ("fire_weapon", "alive"): 5,
  ("Player", "living"): 6, ("Shot", "force"): 6, ("info", "harm"): 6, ("a_melee_or_missile", "requires"): 6, ("line_attack", "hurts"): 6, ("damage_mobj", "hurts"): 6, ("damage_mobj_body", "hurts"): 6,
- ("give_body", "requires"): 6, ("give_armor", "requires"): 6, ("wounded", "floor"): 6, ("wounded", "less"): 6, ("wounded", "exact"): 6,
+ ("index", ""): 0, ("give_body", "requires"): 6, ("give_armor", "requires"): 6, ("wounded", "floor"): 6, ("wounded", "less"): 6, ("wounded", "exact"): 6,
  ("damage_mobj_body", "invulnerable"): 7, ("mobj", ""): 7, ("put_mobj", "player"): 7,
  ("absorb", "requires"): 8, ("absorb", "none"): 8, ("absorb", "shared"): 8, ("absorb", "left"): 8, ("absorb", "third"): 8, ("absorb", "half"): 8,
  ("credit", "requires"): 9, ("credit", "one"): 9, ("credit", "others"): 9, ("credit", "rest"): 9, ("count_kill", "rest"): 9, ("select", "same"): 9, ("select", "now"): 9, ("select", "rest"): 9,

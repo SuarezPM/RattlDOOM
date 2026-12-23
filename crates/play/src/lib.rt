@@ -9,6 +9,7 @@ ghost { from native.List use get_elem? };
 
 pub mod finale;
 pub mod inter;
+pub mod save;
 pub mod sound;
 pub mod spec;
 
@@ -53,6 +54,7 @@ const MF_COUNTKILL: i32 = 4194304;
 /// Player messages: MSG_BASE + sprite for a pickup, MSG_MEDINEED for a medikit taken under 25 %.
 pub const MSG_BASE: i32 = 1000;
 pub const MSG_MEDINEED: i32 = 999;
+pub const MSG_SAVED: i32 = 998;
 /// Locked-door messages: + 0, 1, 2 PD_BLUEO, PD_YELLOWO, PD_REDO; + 3, 4, 5 PD_BLUEK, PD_YELLOWK, PD_REDK.
 pub const MSG_LOCKED_BASE: i32 = 2000;
 const MF_AMBUSH: i32 = 32;
@@ -133,6 +135,8 @@ pub struct Player {
     /// it_bluecard, it_yellowcard, it_redcard, it_blueskull, it_yellowskull, it_redskull.
     pub cards: [bool; 6],
     pub backpack: bool,
+    /// Kills of each player, one's own deaths by accident among them.
+    pub frags: [i32; 4],
     pub itemcount: i32,
     pub killcount: i32,
     pub secretcount: i32,
@@ -236,6 +240,10 @@ pub struct Game {
     /// What the game asked of the sound card since sound::take_sounds, and snd_SfxVolume (0 to 120).
     pub sounds: Vec<sound::Event>,
     pub sfx_volume: i32,
+    /// The slot of a save that the next tic will make, its name, and the file once made (take_saved).
+    pub save_slot: i32,
+    pub save_name: Vec<u8>,
+    pub saved: Vec<u8>,
     /// paused: P_Ticker doesn't run.
     pub paused: bool,
 }
@@ -4351,6 +4359,17 @@ impl Game {
         }
     }
 
+    /// players[who]->frags[victim]++.
+    #[total]
+    fn frag(&mut self, who: usize, victim: usize) {
+        let prev = self.cp;
+        self.select(who);
+        if victim < 4 {
+            self.player.frags[victim] = self.player.frags[victim].wrapping_add(1);
+        }
+        self.select(prev);
+    }
+
     /// One more kill for players[who], and nothing else.
     #[total]
     fn credit(&mut self, who: usize)
@@ -4383,6 +4402,10 @@ impl Game {
             self.count_kill(source);
         }
         if t.player >= 0 && t.player < 4 {
+            let by = if source >= 0 { match self.mobj(source as usize) { Some(m) => m.player, None => -1 } } else { t.player };
+            if by >= 0 && by < 4 {
+                self.frag(by as usize, t.player as usize);
+            }
             let prev = self.cp;
             self.select(t.player as usize);
             match self.mobj(target) {
@@ -4932,6 +4955,24 @@ impl Game {
         self.demo_p = p + 4;
     }
 
+    /// G_DoSaveGame: the file waits in `saved`.
+    #[never_panics]
+    fn do_save_game(&mut self) {
+        self.gameaction = 0;
+        self.saved = if self.save_name.len() == 0 { self.save(b"NET GAME") } else { self.save(&self.save_name) };
+        self.save_name = Vec::new();
+        let prev = self.cp;
+        self.select(self.consoleplayer);
+        self.player.message = MSG_SAVED;
+        self.select(prev);
+    }
+
+    /// The file of the last save, once.
+    #[total]
+    pub fn take_saved(&mut self) -> Vec<u8> {
+        std::mem::replace(&mut self.saved, Vec::new())
+    }
+
     /// P_Ticker.
     #[never_panics]
     fn p_ticker(&mut self) {
@@ -4979,6 +5020,8 @@ impl Game {
                     self.demo_ended = true;
                     return;
                 }
+            } else if a == inter::GA_SAVEGAME {
+                self.do_save_game();
             } else if a == inter::GA_VICTORY {
                 self.start_finale(bytes, wad);
             }
@@ -4998,8 +5041,12 @@ impl Game {
         // G_Ticker's special buttons: BTS_PAUSE.
         let mut k = 0;
         while k < 4 {
-            if self.world.playeringame[k] && self.player_of(k).cmd.buttons & (BT_SPECIAL | 3) == BT_SPECIAL | 1 {
+            let buttons = self.player_of(k).cmd.buttons;
+            if self.world.playeringame[k] && buttons & (BT_SPECIAL | 3) == BT_SPECIAL | 1 {
                 self.toggle_pause();
+            } else if self.world.playeringame[k] && buttons & (BT_SPECIAL | 3) == BT_SPECIAL | 2 {
+                self.save_slot = ((buttons & 28) >> 2) as i32;
+                self.gameaction = inter::GA_SAVEGAME;
             }
             k += 1;
         }
@@ -5118,6 +5165,9 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         slide_line: 0,
         sounds: Vec::new(),
         sfx_volume: 64,
+        save_slot: 0,
+        save_name: Vec::new(),
+        saved: Vec::new(),
         paused: false,
     };
     game.sounds_of_level();
@@ -5278,6 +5328,7 @@ fn new_player(mo: usize) -> Player {
         armortype: 0,
         cards: [false; 6],
         backpack: false,
+        frags: [0; 4],
         itemcount: 0,
         killcount: 0,
         secretcount: 0,
