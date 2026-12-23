@@ -4,8 +4,8 @@ cd "$(dirname "$0")/../.."; . tools/env.sh; T=$(mktemp -d); st=0
 no() { if "$@" > $T/o 2>&1; then echo "NOT REFUSED: $name"; st=1; else echo "refused: $name | $(grep -hE 'DIFFER|over the limit|frames equal' $T/o | tail -1 | cut -c1-110)"; fi; }
 yes_() { if "$@" > $T/o 2>&1; then echo "accepted: $name"; else echo "WRONGLY REFUSED: $name"; st=1; fi; }
 B=${RL_LIVE:-$rl/../lab/scratch/rl-live}/bin/rattlive.unproved; M="${RL_LIVE:-$rl/../lab/scratch/rl-live}/menu.lmp ${RL_LIVE:-$rl/../lab/scratch/rl-live}/menu.oracle/trace.jsonl.vbuf ${RL_LIVE:-$rl/../lab/scratch/rl-live}/menu.plain/trace.jsonl.vbuf"
-name='menu: one key fewer (the cursor is one item off)'; no python3 tools/live/menu_test.py $B $WAD $M 50:27,70:173,80:13,95:175,110:13,125:175,135:175,150:13,170:110,190:27,200:113,210:13,230:110,240:27,256:13,280:110,300:27,305:108,310:127,320:27 400
-name='menu: unchanged'; yes_ python3 tools/live/menu_test.py $B $WAD $M 50:27,60:175,70:173,80:13,95:175,110:13,125:175,135:175,150:13,170:110,190:27,200:113,210:13,230:110,240:27,256:13,280:110,300:27,305:108,310:127,320:27 400
+name='menu: one key fewer (the cursor is one item off)'; DROP=1 no python3 tools/keys/frames.py $rl/work/DEMO1.lmp $WAD 200 "20:27,40:175,60:13,80:175,100:13,120:27" menu
+name='menu: unchanged'; yes_ python3 tools/keys/frames.py $rl/work/DEMO1.lmp $WAD 200 "20:27,40:175,60:13,80:175,100:13,120:27" menu
 # A program that alters its output: one 3x3 block of pixels in one intermission frame; one ticcmd changed in the input.
 cat > $T/block.py <<'P'
 import subprocess,sys
