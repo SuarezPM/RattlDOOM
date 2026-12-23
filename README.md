@@ -1,7 +1,7 @@
 <a href="media/rattldoom.mp4"><img src="media/wordmark.webp" width="100%" alt="RattlDOOM, written in 231 games of Doom, all of them running"></a>
 
 **Doom in [Rattle](https://github.com/anthropics/rattle), a language that only builds a program together with its proofs.**
-[Watch the film](media/rattldoom.mp4) (26 s, sound on) · [Play](#play) · [The paper](#the-paper) · [What is proved](#what-is-proved) · [What Doom hid](#what-doom-hid)
+[Watch the film](media/rattldoom.mp4) (26 s, sound on) · [Play](#play) · [The papers](#the-papers) · [What is proved](#what-is-proved) · [What Doom hid](#what-doom-hid)
 
 <img src="media/c-and-rattle.webp" width="100%" alt="One picture in eight strips, C and Rattle by turns, closing into a single frame">
 
@@ -21,7 +21,7 @@ The equality with C is tested, not proved. That difference is the subject of the
 
 One operator apart. Both were proved safe; the [rule](LAWS.md) tells them apart.
 
-## The paper
+## The papers
 
 ***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex), DOI [10.5281/zenodo.25563812](https://doi.org/10.5281/zenodo.25563812))
 
@@ -37,6 +37,21 @@ they don't know it. 685 controlled runs, with C as the judge:
 | Where did the port's nine errors come from? | none from the new language. Five passed because our plan called the work done when four recorded games agreed with C; one contradicts a note that the agent had filed three hours before |
 
 The tasks, the judges and the plan are in [`experiments/`](experiments/PLAN.md), with every run and its messages.
+
+***What Should We Ask? Twelve Proved Rules of Doom, and the 169 Wrong Games They Allow*** ([PDF](paper2/what-should-we-ask.pdf), [source](paper2/main.tex))
+
+So we asked for more: twelve [rules](LAWS.md) that a player would name, proved for every level and every input. Then we broke the game in 300 new places.
+
+| We asked | We measured |
+|---|---|
+| How many wrong games do the rules stop? | 7 of 176. Safety alone stops 5 |
+| Are they worth it? | they also stopped 3 changes that 131 384 tics of play had missed, one of them a door that opens without its key |
+| Are the rules true in Doom? | 4 of the 15 sentences that we wrote are false in the C program |
+| Can agents write them as contracts? | 64 of 64 were accepted, and refused every wrong version that we had prepared |
+
+The plan, the mutants and the results are in [`experiments/v2/`](experiments/v2/PLAN.md).
+
+Two companion studies look at the other links of the same chain: *What Did You Prove?*, on the contracts of public Rattle projects, and *TwinRattle*, on the compiler's reading of a program.
 
 <img src="media/four-games.png" width="100%" alt="Four levels of Freedoom, played by the port">
 
@@ -141,7 +156,7 @@ tests and a draft of the report. The build and the comparison with C are what vo
 | `app/`, `live/` | the program that plays demos, and the one you play |
 | `tools/`, `oracle/` | the C oracle, comparisons, play, measurements |
 | `experiments/` | agents in a new language: tasks, judges, runs, analysis |
-| `data/`, `figures/`, `notes/`, `paper/` | measured data, generated tables, findings, the report and its claims |
+| `data/`, `figures/`, `notes/`, `paper/`, `paper2/` | measured data, generated tables, findings, the two papers and their claims |
 
 ## License and trademarks
 

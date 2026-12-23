@@ -40,7 +40,7 @@ It does. This paper is about everything else.
 
 Rattle is a systems language, published on 17 December 2026, in which a program builds only with machine-checked proofs~\cite{rattle2026}. By default it proves safety: no undefined behaviour and, if one asks for it, no panics. More has to be stated in
 contracts. An earlier study measured the two ends of that scale. With safety alone the prover accepted 170 of 179 wrong versions of Doom's rules, and with a full contract it refused 241 of 241 wrong versions of small functions, at six times the
-work~\cite{rattldoom}. It calls the wrong programs that a statement accepts its \emph{acceptance gap}. Nobody writes full contracts for a whole game. What people can write is the middle: a handful of rules in plain words. We ask three questions about it.
+work~\cite{rattldoom}. It calls the wrong programs that a statement accepts its \emph{acceptance gap}; this paper measures the gap that twelve rules leave. (The \emph{statement gap} of~\cite{whatproved} lies between a contract and the documents, and the \emph{translation gap} of~\cite{twinrattle} between a text and what the compiler reads.) Nobody writes full contracts for a whole game. What people can write is the middle: a handful of rules in plain words. We ask three questions about it.
 \begin{enumerate}
 \item How many wrong programs do a dozen plain rules stop, and at what price (Section~\ref{sec:ladder})?
 \item Are the rules that one would write true (Section~\ref{sec:ask})?
