@@ -160,7 +160,7 @@ tests and a draft of the report. The build and the comparison with C are what vo
 
 ## License and trademarks
 
-GPL-2.0-or-later, like Chocolate Doom and id Software's 1997 source release (see `LICENSE` and `NOTICE`). No game data is
+GPL-2.0-or-later, like Chocolate Doom and id Software's 1997 source release (see `LICENSE` and `NOTICE`). The two papers, text and PDF, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No game data is
 included; tests and pictures use [Freedoom](https://freedoom.github.io/) (BSD-3-Clause).
 
 Music of the film: ["Dragged Through Hellfire (Abomination)"](https://opengameart.org/content/dragged-through-hellfire-abomination)
