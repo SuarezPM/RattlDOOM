@@ -2,6 +2,7 @@
 \usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
 \usepackage[a4paper,margin=2.1cm,columnsep=0.8cm]{geometry}
 \usepackage{amsmath,amssymb,amsthm,booktabs,xcolor,microtype,array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \usepackage{pgfplots}\pgfplotsset{compat=1.18}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks,allcolors=blue!50!black,pdftitle={Proved, and Wrong},pdfauthor={Pablo M. Suárez}]{hyperref}
@@ -12,7 +13,7 @@
 \setlength{\emergencystretch}{2em}
 \title{\textbf{Proved, and Wrong}: An AI Agent Ports Doom to Rattle,\\a Programming Language It Had Never Seen}
 \author{Pablo M. Suárez\\[2pt]\normalsize Independent researcher}
-\date{\normalsize December 23, 2026 $\cdot$ v2 $\cdot$ preprint, not peer reviewed $\cdot$ DOI assigned on deposit}
+\date{\normalsize December 23, 2026 $\cdot$ v2.1 $\cdot$ preprint, not peer reviewed $\cdot$ \href{https://doi.org/10.5281/zenodo.25563812}{doi:10.5281/zenodo.25563812}}
 \makeatletter\newcommand{\rows}[1]{\@@input #1 }\makeatother
 \begin{document}
 \twocolumn[\begin{@twocolumnfalse}\maketitle
@@ -61,6 +62,21 @@ differs in one random number soon plays another game. We make four contributions
 \item \textbf{\RD,} to our knowledge the first port of a whole game to a language with proofs, compared with C tic by tic, and all that is
   needed to repeat this study (\S\ref{sec:impl}, \S\ref{sec:fidelity}).
 \end{enumerate}
+
+\paragraph{Three studies of one chain.}
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{3.5pt}
+\caption{The chain from what someone means to what the processor does, and what examines each link. This paper is in bold.}\label{tab:chain}
+\begin{tabular}{@{}L{0.31\columnwidth}L{0.33\columnwidth}L{0.27\columnwidth}@{}}\toprule
+From \dots{} to & What can go wrong & Examined by\\\midrule
+intention to contract & the contract says less than the documents & \emph{What Did You Prove?}~\cite{whatproved}\\
+contract to program & the program breaks it & Rattle's prover\\
+source text to MIR & another program is read & \emph{TwinRattle}~\cite{twinrattle}\\
+MIR to machine code & the code does something else & Rattle's theorem\\\midrule
+\textbf{an author to all of these} & \textbf{an agent errs, and the proof accepts it} & \textbf{this paper}\\\bottomrule
+\end{tabular}
+\end{table}
+This is one of three studies of Rattle that share their tools and rules, and each asks about another link (Table~\ref{tab:chain}). \emph{What Did You Prove?} asks whether the contracts of public projects say what their documents say~\cite{whatproved}. \emph{TwinRattle} asks whether the compiler reads a program as it is written, before its theorem
+starts~\cite{twinrattle}. Here an agent is the author, the reference is a program, and the question is what a proof buys and costs.
 
 The paper is organised as follows. Section~\ref{sec:background} reviews what is known. Section~\ref{sec:language} presents Rattle and what the models
 know of it. Section~\ref{sec:gap} defines the acceptance gap and the protocol of the experiments. Section~\ref{sec:impl} describes the
@@ -334,7 +350,7 @@ none to all.
 There is a second price, which is paid later. The full contract also refused \nFullEquivRefused{} of the \nFullEquiv{} mutants that agree with C on our inputs, against \nSafeAgreeRef{} of \nSafeAgreeN{} with safety alone. Some of them differ on inputs that we didn't try. For the others the function is still right and its proof no longer fits. Whoever changes such code pays for the proof
 again.
 
-\paragraph{Contracts in the wild.} What do people buy? In a companion study, in preparation, we took 35 entries from the community's Rattle projects and changed the code of their proved functions in 4{,}726 places. The prover refused 3{,}777 of the changes, 80\,\%: between our two extremes. A public order-matching engine shows what is left. Its function for filling an order promised a result at most the amount
+\paragraph{Contracts in the wild.} What do people buy? \emph{What Did You Prove?} changed the code of the proved functions of public Rattle projects in more than 4{,}700 places, and the prover refused 80\,\% of the changes: between our two extremes, with most projects near the full contract~\cite{whatproved}. A public order-matching engine shows what is left. Its function for filling an order promised a result at most the amount
 requested and at most the amount available. A body that always returns 0, and so never fills anything, was accepted. We reported it, with the exact contract, which the published body proves unchanged~\cite{orderbook}.
 
 \subsection{E6: Does a Simplification Outlive Its Reason?}\label{sec:scope}
@@ -444,8 +460,12 @@ Cost & 512\,s, whole build & 10\,s for 131{,}384 tics, on 4 threads\\\bottomrule
 Table~\ref{tab:compl} sums it up. The proofs forced every overflow to be named; the comparison forced each name to be the one that C's compiled code exhibits. Neither alone would have given the ledger of Appendix~\ref{app:ub}.
 
 \subsection{Trusted Base}
-The verdict trusts AnTT's kernel, which its authors call new and only days old, Rattle's front end, and its cache~\cite{rattle2026}. The first version of \RD{} also ran on Rattle's formal x86 model, 1{,}196{,}325{,}203 steps, and drew the 70 expected frames
+The verdict trusts AnTT's kernel, which its authors call new and only days old, Rattle's front end, and its cache~\cite{rattle2026}. \emph{TwinRattle} tested that front end on 57{,}120 generated programs and found no fault that the documents don't list; of the faults that they do list, it would have shown about two thirds~\cite{twinrattle}. The first version of \RD{} also ran on Rattle's formal x86 model, 1{,}196{,}325{,}203 steps, and drew the 70 expected frames
 (\tier{tested}). We haven't repeated that with the present version.
+
+\subsection{What \texttt{main} Promises}
+Nothing. Both programs have a \texttt{main} that reads files and writes frames, marked \texttt{\#[partial]} and without a contract. So the theorem about each executable excludes undefined behaviour, and says nothing of what it draws; the statements above are about the functions that \texttt{main} calls. That is the usual state of things: of 37 programs that
+public projects ship, 35 are like ours~\cite{whatproved}. What connects our functions to the screen is the comparison with C.
 
 \subsection{Marks Can Expire}
 Two functions proved \texttt{\#[total]} in the first version had to be weakened to \texttt{\#[never\_panics]}, because the full game reaches Doom's state machine from them, and that machine can cycle. The earlier proof was sound for the earlier program.
@@ -468,6 +488,9 @@ at a time.
 
 The nine errors of our port weren't errors of an agent lost in a strange language. They were cases that a weak plan called done, improvements that nobody had asked for, and things known on Monday and forgotten on Tuesday. The lesson is the same at both sizes. A proof, a test and a plan each refuse only what someone wrote down, and writing it down is the part of the work that a new language doesn't
 take away.
+
+The two companion studies looked at the same chain from its other ends. The compiler's reading of a program held~\cite{twinrattle}. In public projects the contracts of functions were mostly tight, and what was missing was the last step, from the functions to the program~\cite{whatproved}. In all three, the weak link is the statement, and the statement is the part
+that a person can read.
 
 \paragraph{Reproducibility.} The code, proofs, oracle, the sixteen tasks, every controlled run with all its messages, and the scripts that make each table and figure are at \url{https://github.com/SuarezPM/RattlDOOM} (GPL-2.0-or-later). The
 quantitative claims have entries in \texttt{paper/claims.jsonl} with the recorded runs behind them. The transcripts of the port contain private material; we publish the counts and the quoted lines. No game data is redistributed. \RD{} isn't affiliated with or endorsed by id
