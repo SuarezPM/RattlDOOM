@@ -5068,8 +5068,10 @@ impl Game {
             }
             k += 1;
         }
+        self.select(self.consoleplayer);
         if self.gamestate == inter::GS_INTERMISSION {
             self.inter_ticker();
+            self.select(self.consoleplayer);
             return;
         }
         if self.gamestate == finale::GS_FINALE {

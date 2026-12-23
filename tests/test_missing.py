@@ -6,4 +6,4 @@ def test_list():
     assert len({r["id"] for r in rows}) == len(rows) and {r["status"] for r in rows} <= {"missing", "ported", "excluded"}
     left = [r["id"] for r in rows if r["status"] == "missing"]
     menu = (R / "crates/hud/src/menu.rt").read_text()
-    if "do nothing when chosen" in menu: assert {"options", "save-menus", "read-this"} <= set(left)
+    assert "do nothing when chosen" not in menu or {"options", "save-menus", "read-this"} <= set(left)

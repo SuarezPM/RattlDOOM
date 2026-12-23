@@ -141,3 +141,7 @@
 - S4, saved games (T064): the format of p_saveg.c. On 76 sessions the file asked for by the demo's own button equals C's but for C's pointers, fields that C leaves uninitialised (a lift's
   oldstatus and a crusher's olddirection are new to the F-11 family) and ML_MAPPED; after loading either file in either program, the rest of the session is equal. 3 sessions don't save on either side.
 - S4, automap (T065): crates/automap, proved at the first run. Frames equal C's on three sessions with keys (tools/keys/frames.py). C's renderer writes ML_MAPPED into the level; ours reports the lines.
+- S4, menus, options, view sizes, low detail, gamma, cheats, title loop (T066, T067): crates/hud/src/menu.rt written again, View::resize, play::cheat, live and shim. tools/keys/suite.sh: 3,035 frames with keys,
+  two known differences (one frame after the help page; one pixel in a small view). Freedoom's DEHACKED changes a cheat, now read. A scripted session goes from the title to a new game, saves, opens the map, loads and quits.
+- S4, cooperative statistics (T068): eight three-player sessions through intermissions equal C's state on 12,000 tics; four of them compared frame by frame, 5,996 frames equal.
+- X1's batch stopped at mutant 220 (a line in a table, above any function; the script failed). Rest run from the same copies.

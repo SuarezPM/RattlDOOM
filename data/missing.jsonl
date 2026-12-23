@@ -1,17 +1,17 @@
 {"id": "sound", "c_file": "s_sound.c", "what": "S_StartSound's mixing parameters, S_UpdateSounds, S_StopSound, channels", "task": "RL-T062", "status": "ported"}
 {"id": "music", "c_file": "s_sound.c", "what": "S_ChangeMusic, S_StartMusic, S_PauseSound, S_ResumeSound", "task": "RL-T063", "status": "ported"}
 {"id": "save", "c_file": "p_saveg.c, g_game.c", "what": "G_DoSaveGame, G_DoLoadGame, all of p_saveg.c", "task": "RL-T064", "status": "ported"}
-{"id": "save-menus", "c_file": "m_menu.c", "what": "M_DrawLoad, M_DrawSave, M_SaveSelect, M_LoadSelect, quicksave, quickload", "task": "RL-T066", "status": "missing"}
+{"id": "save-menus", "c_file": "m_menu.c", "what": "M_DrawLoad, M_DrawSave, M_SaveSelect, M_LoadSelect, quicksave, quickload", "task": "RL-T066", "status": "ported"}
 {"id": "automap", "c_file": "am_map.c", "what": "all of am_map.c", "task": "RL-T065", "status": "ported"}
-{"id": "options", "c_file": "m_menu.c", "what": "M_Options, messages, sensitivity, sound volumes, end game, M_StartMessage", "task": "RL-T066", "status": "missing"}
-{"id": "view-size", "c_file": "r_main.c, r_draw.c", "what": "R_SetViewSize, low detail drawers, R_FillBackScreen, R_DrawViewBorder", "task": "RL-T066", "status": "missing"}
-{"id": "read-this", "c_file": "m_menu.c", "what": "M_ReadThis, M_ReadThis2, M_QuitResponse", "task": "RL-T066", "status": "missing"}
-{"id": "cheats", "c_file": "st_stuff.c, m_cheat.c", "what": "ST_Responder, HU messages of the cheats", "task": "RL-T067", "status": "missing"}
-{"id": "net-statistics", "c_file": "wi_stuff.c", "what": "WI_*NetgameStats, WI_*DeathmatchStats, WI_fragSum", "task": "RL-T068", "status": "missing"}
-{"id": "title-loop", "c_file": "d_main.c", "what": "D_AdvanceDemo, D_DoAdvanceDemo: demos and credits behind the menu", "task": "RL-T066", "status": "missing"}
+{"id": "options", "c_file": "m_menu.c", "what": "M_Options, messages, sensitivity, sound volumes, end game, M_StartMessage", "task": "RL-T066", "status": "ported"}
+{"id": "view-size", "c_file": "r_main.c, r_draw.c", "what": "R_SetViewSize, low detail drawers, R_FillBackScreen, R_DrawViewBorder", "task": "RL-T066", "status": "ported"}
+{"id": "read-this", "c_file": "m_menu.c", "what": "M_ReadThis, M_ReadThis2, M_QuitResponse", "task": "RL-T066", "status": "ported"}
+{"id": "cheats", "c_file": "st_stuff.c, m_cheat.c", "what": "ST_Responder, HU messages of the cheats", "task": "RL-T067", "status": "ported"}
+{"id": "net-statistics", "c_file": "wi_stuff.c", "what": "WI_*NetgameStats, WI_fragSum: the cooperative statistics", "task": "RL-T068", "status": "ported"}
+{"id": "title-loop", "c_file": "d_main.c", "what": "D_AdvanceDemo, D_DoAdvanceDemo: demos and credits behind the menu", "task": "RL-T066", "status": "ported"}
 {"id": "network", "c_file": "d_net.c, net_*.c, hu_stuff.c chat", "what": "play over a network and chat", "task": "", "status": "excluded"}
 {"id": "doom2", "c_file": "p_enemy.c, f_finale.c cast", "what": "actions, monsters and endings that Ultimate Doom's data never reach", "task": "", "status": "excluded"}
-{"id": "deathmatch-play", "c_file": "g_game.c, p_mobj.c", "what": "deathmatch starts and P_RespawnSpecials: no way to start one without a network", "task": "", "status": "excluded"}
+{"id": "deathmatch-play", "c_file": "g_game.c, p_mobj.c", "what": "deathmatch starts, P_RespawnSpecials and WI_*DeathmatchStats: no way to start one without a network", "task": "", "status": "excluded"}
 {"id": "recording-options", "c_file": "d_main.c, g_game.c", "what": "command-line switches of Chocolate Doom, joystick, screenshots, ENDOOM, statdump", "task": "", "status": "excluded"}
 {"id": "dehacked-files", "c_file": "deh_*.c", "what": "loading other DEHACKED patches; Freedoom's own is applied when tables are generated", "task": "", "status": "excluded"}
 {"id": "dead-code", "c_file": "p_doors.c, f_wipe.c", "what": "code that C never calls: sliding doors, the colour wipe", "task": "", "status": "excluded"}

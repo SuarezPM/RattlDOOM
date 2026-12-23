@@ -33,11 +33,13 @@ fn lname(epsd: i32, level: i32) -> [u8; 6] {
 }
 
 /// WI_drawNum: right-aligned digits; at least `digits` of them, or as many as needed if it is negative. Returns the
-/// new x. The single-player screen draws no negative number, so WIMINUS is left out.
+/// new x. A negative number shows only in the frags.
 #[never_panics]
 fn draw_num(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, x: i32, y: i32, n: i32, digits: i32) -> i32 {
     let fontwidth = patch_width(bytes, wad, b"WINUM0");
     // "if non-number, do not draw it"
+    let negative = n < 0;
+    let n = if negative { n.wrapping_neg() } else { n };
     if n == 1994 || n < 0 {
         return 0;
     }
@@ -59,6 +61,10 @@ fn draw_num(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, x: i32, y: i32, n: i3
         x = x.wrapping_sub(fontwidth);
         draw_patch(screen, bytes, wad, &[b'W', b'I', b'N', b'U', b'M', dig(n)], x, y);
         n = n / 10;
+    }
+    if negative {
+        x = x.wrapping_sub(8);
+        draw_patch(screen, bytes, wad, b"WIMINUS", x, y);
     }
     x
 }
@@ -169,6 +175,42 @@ fn background(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, w: &Inter) {
     }
 }
 
+/// WI_drawNetgameStats, after the background and the title.
+#[never_panics]
+fn netgame_stats(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, w: &Inter) {
+    let left = 32i32.wrapping_add(patch_width(bytes, wad, b"STFST01") / 2).wrapping_add(if w.dofrags { 0 } else { 32 });
+    let percent = patch_width(bytes, wad, b"WIPCNT");
+    let titles: [&[u8]; 4] = [b"WIOSTK", b"WIOSTI", b"WISCRT2", b"WIFRGS"];
+    for i in 0..4 {
+        if i < 3 || w.dofrags {
+            let x = left.wrapping_add((i as i32 + 1) * 64);
+            draw_patch(screen, bytes, wad, titles[i], x.wrapping_sub(patch_width(bytes, wad, titles[i])), 50);
+        }
+    }
+    let (_, _, _, high) = patch_box(bytes, wad, b"WIOSTK");
+    let mut y = 50i32.wrapping_add(high);
+    for i in 0..4 {
+        let r = w.rows[i];
+        if !r.here {
+            continue;
+        }
+        let face = [b'S', b'T', b'P', b'B', b'0' + i as u8];
+        let x = left.wrapping_sub(patch_width(bytes, wad, &face));
+        draw_patch(screen, bytes, wad, &face, x, y);
+        if i == w.me {
+            draw_patch(screen, bytes, wad, b"STFST01", x, y);
+        }
+        let low = y.wrapping_add(10);
+        for c in 0..3 {
+            draw_percent(screen, bytes, wad, left.wrapping_add((c as i32 + 1) * 64).wrapping_sub(percent), low, r.shown[c]);
+        }
+        if w.dofrags {
+            draw_num(screen, bytes, wad, left.wrapping_add(256), low, r.shown[3], -1);
+        }
+        y = y.wrapping_add(33);
+    }
+}
+
 /// WI_Drawer: the whole screen for the intermission's present state.
 #[never_panics]
 pub fn draw(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, w: &Inter) {
@@ -178,6 +220,10 @@ pub fn draw(screen: &mut Vec<u8>, bytes: &[u8], wad: &Wad, w: &Inter) {
         let name = lname(w.epsd, w.last);
         centred(screen, bytes, wad, &name, WI_TITLEY);
         centred(screen, bytes, wad, b"WIF", below_title(bytes, wad, &name));
+        if w.coop {
+            netgame_stats(screen, bytes, wad, w);
+            return;
+        }
         let (_, _, _, h) = patch_box(bytes, wad, b"WINUM0");
         let lh = h.wrapping_mul(3).wrapping_div(2);
         let y2 = SP_STATSY.wrapping_add(lh);
