@@ -11,7 +11,7 @@
 \makeatletter\newcommand{\rows}[1]{\@@input #1 }\makeatother
 \title{\textbf{What Should We Ask?}\\Twelve Proved Rules of Doom, and the \nFree{} Wrong Games They Allow}
 \author{Pablo M. Suárez\\[2pt]\normalsize Independent researcher}
-\date{\normalsize December 23, 2026 $\cdot$ draft 1 $\cdot$ preprint, not peer reviewed}
+\date{\normalsize December 23, 2026 $\cdot$ v1 $\cdot$ preprint, not peer reviewed}
 \begin{document}
 \twocolumn[\begin{@twocolumnfalse}\maketitle
 \begin{abstract}\noindent
@@ -33,14 +33,14 @@ What is hard is to know which rules there are.
 \end{abstract}\vspace{1.2em}\end{@twocolumnfalse}]
 
 \section{Introduction}
-In a proved port of Doom, one wrong operator opened the red doors without the red key. The prover accepted it: it had been asked whether the program was safe, and it was~\cite{firstpaper}. The obvious answer is to ask more. Write down
+In a proved port of Doom, one wrong operator opened the red doors without the red key. The prover accepted it: it had been asked whether the program was safe, and it was~\cite{rattldoom}. The obvious answer is to ask more. Write down
 what a player would call the rules of the game, prove them, and that door stays shut.
 
 It does. This paper is about everything else.
 
 Rattle is a systems language, published on 17 December 2026, in which a program builds only with machine-checked proofs~\cite{rattle2026}. By default it proves safety: no undefined behaviour and, if one asks for it, no panics. More has to be stated in
 contracts. An earlier study measured the two ends of that scale. With safety alone the prover accepted 170 of 179 wrong versions of Doom's rules, and with a full contract it refused 241 of 241 wrong versions of small functions, at six times the
-work~\cite{firstpaper}. Nobody writes full contracts for a whole game. What people can write is the middle: a handful of rules in plain words. We ask three questions about it.
+work~\cite{rattldoom}. It calls the wrong programs that a statement accepts its \emph{acceptance gap}. Nobody writes full contracts for a whole game. What people can write is the middle: a handful of rules in plain words. We ask three questions about it.
 \begin{enumerate}
 \item How many wrong programs do a dozen plain rules stop, and at what price (Section~\ref{sec:ladder})?
 \item Are the rules that one would write true (Section~\ref{sec:ask})?
@@ -48,6 +48,22 @@ work~\cite{firstpaper}. Nobody writes full contracts for a whole game. What peop
 \end{enumerate}
 That mutants show how weak a contract is has been known since at least Knüppel et al.~\cite{knuppel}. New here are a whole stateful program instead of small examples, a reference program that says which mutants matter, rules that were fixed before the
 mutants were drawn, predictions that were written down and failed, and rules that were in force while a sixth of the program was still to be written.
+
+\paragraph{Four studies of one chain.}
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{3.5pt}
+\caption{The chain from what someone means to what the processor does, and what examines each link. This paper is in bold.}\label{tab:chain}
+\begin{tabular}{@{}L{0.31\columnwidth}L{0.33\columnwidth}L{0.27\columnwidth}@{}}\toprule
+From \dots{} to & What can go wrong & Examined by\\\midrule
+\textbf{intention to rules} & \textbf{a rule is false, or the rules say too little} & \textbf{this paper}\\
+documents to contract & the contract says less than the documents & \emph{What Did You Prove?}~\cite{whatproved}\\
+contract to program & the program breaks it & Rattle's prover\\
+source text to MIR & another program is read & \emph{TwinRattle}~\cite{twinrattle}\\
+MIR to machine code & the code does something else & Rattle's theorem\\\midrule
+an author to all of these & an agent errs, and the proof accepts it & \emph{Proved, and Wrong}~\cite{rattldoom}\\\bottomrule
+\end{tabular}
+\end{table}
+This is one of four studies of Rattle that share their tools and rules, and each asks about another link (Table~\ref{tab:chain}). \emph{Proved, and Wrong} gives the language to AI agents and measures, on this same port, what a proof buys and what a better statement costs~\cite{rattldoom}. \emph{What Did You Prove?} takes the contracts of public
+projects as it finds them, and asks whether they say what the documents say~\cite{whatproved}. \emph{TwinRattle} asks whether the compiler reads a program as it is written, before its theorem starts~\cite{twinrattle}. Here we choose the statement ourselves, before the program is changed, and ask what that choice was worth.
 
 \section{The Game and the Judge}
 \RD{} ports Chocolate Doom 3.1.1~\cite{chocolate} to Rattle. For this study we finished it: sound and music, saved games, the automap, every menu, all sizes of the view, cheats, the title loop and the statistics of cooperative games. Left out are play over a
@@ -135,6 +151,9 @@ the pain animation, and a rule about invulnerability is silent about all of it.
 \paragraph{Why.} A rule cuts the space of programs along one line, and the changes that alter a game are spread over all of it. \nOutside{} of the \nAlter{} lie in functions of which no rule speaks. Most of what makes Doom Doom isn't a rule that a player could name: how far a monster turns, which of two sounds is
 drawn, how fast an imp's fireball flies. To specify it is to write the program again. Where that is needed, a running reference does it better: the comparison with C sees all \nAlter{} of them, by definition, in seconds.
 
+\paragraph{On one scale.} The studies now have four points of the same measure, the share of small changes that the prover refuses. Safety alone refused 5\,\% of the changes that alter this game in the earlier study~\cite{rattldoom}, and \nBarePct\,\% here. Twelve rules: \nRuledPct\,\%. The contracts of public Rattle projects: about 80\,\%, of all changes and not
+only of those that alter something~\cite{whatproved}. Full contracts on small functions: all~\cite{rattldoom}. The programs and the changes differ, so the scale is rough, but the order isn't in doubt. A few rules for the whole program lie next to safety, not halfway to a contract for each function.
+
 \subsection{What the Rules Saw and the Tests Didn't}
 Three further changes were refused by a rule alone, though they hadn't altered any of the 131{,}384 tics. Our plan counts these as false alarms. They aren't (Table~\ref{tab:extra}). We ran each on 798 more sessions, a check that wasn't in the plan. One, a damage that goes below zero, shows in 153 of them. One opens yellow locked
 switches without the key, and shows in two. One leaves the wrong player selected after a kill; reading says that it is wrong, and no session shows it.
@@ -184,7 +203,7 @@ cheat code that gives all keys didn't break rule 2 only because we had proved it
 
 \section{Related Work}
 Knüppel et al. mutate Java programs with contracts and ask the KeY prover which mutants survive, to show how incomplete a specification is~\cite{knuppel}. Spec-Harness measures the pre- and postconditions that language models write, without running the code~\cite{specharness}. Vempaty et al. describe verified code whose
-proofs say nothing~\cite{vacuous}. These look at the contracts of functions; we ask what rules of a whole program buy, and take the C program as the judge of which mutants matter. Two companion studies look at the contracts of public Rattle projects~\cite{whatproved} and at the compiler's reading of a program~\cite{twinrattle}.
+proofs say nothing~\cite{vacuous}. These look at the contracts of functions; we ask what rules of a whole program buy, and take the C program as the judge of which mutants matter.
 
 GameLogicBench checks rules of games at every tick by running them, on tasks for coding agents~\cite{gamelogic}. In the Lean world, \emph{(Lean)DOOM} proves facts of arithmetic and geometry~\cite{leandoom}, and a project on top of it proves complete passages through maps, for given inputs~\cite{leanproofs}. Our rules are about every level
 and every input, and about much less. At the other end, Kaashoek and Zeldovich proved the xv6 kernel functionally correct with agents~\cite{xvsix}: with a full specification, the middle that we study isn't needed. A constant number of mutants gives a good estimate whatever the size of the program~\cite{gopinath}.
@@ -196,16 +215,19 @@ and every input, and about much less. At the other end, Kaashoek and Zeldovich p
 \paragraph{Equality.} Whether a change alters the game is judged on recorded sessions. Section~\ref{sec:ladder} shows that this misses some. Of the \nSame{} changes that seemed to alter nothing, \nSameRef{} are refused, and some of these are errors too.
 \paragraph{Small numbers.} The rules' part of the ladder is two programs, or five. The interval is what the reader should remember.
 \paragraph{The judge has an author.} The same models wrote the port, the rules and the tools, and logged their own errors. The commits, the C program and the prover don't depend on them.
-\paragraph{Trust.} The verdict of all crates and both programs was repeated from nothing, with Rattle's library, in 512 seconds. It trusts AnTT's kernel and Rattle's front end, both days old and not maintained by their authors. The sound card's mixing, the window and the keyboard are C, outside the proofs.
+\paragraph{Trust.} The verdict of all crates and both programs was repeated from nothing, with Rattle's library, in 512 seconds. It trusts AnTT's kernel and Rattle's front end, both days old and not maintained by their authors. \emph{TwinRattle} tested that front end on 57{,}120 generated programs and found no fault that the documents don't list~\cite{twinrattle}. The sound card's mixing, the window and the keyboard are C, outside the proofs.
 
 \section{Conclusion}
 We asked a proved program for twelve more things, and it gave them, for every level and every input, in half an hour. Then we counted: of \nAlter{} wrong games, \nFree{} still pass. Rules like ours don't make a program right. They make a few things impossible, and it is worth choosing which.
+
+The four studies end at the same place. The compiler's reading of a program held~\cite{twinrattle}. The contracts that people publish for their functions are mostly tight, and stop short of the program~\cite{whatproved}. Agents can write the code, the proof and the contract, and are wrong where nobody asked~\cite{rattldoom}. The link that no
+machine closes is the first one, to know what to ask.
 
 The door stays shut now. It was the first thing we asked for, because we had seen it open.
 
 \section*{Statements}
 \paragraph{Reproducibility.} Code, proofs, the rules as a page (\texttt{LAWS.md}), plan, mutants, conversations, logs and the scripts behind each number are in \url{https://github.com/SuarezPM/RattlDOOM} (GPL-2.0-or-later). Game data isn't redistributed. \RD{} isn't affiliated with or endorsed by id Software, ZeniMax, Bethesda, Microsoft or Anthropic.
-\paragraph{Use of AI.} The author set the goals and limits, chose the order of the work and approved the plan before it began. Claude Opus~5.6, in Claude Code, did the technical work under that direction: the rules, the proofs, the port, the experiments and this draft. \emph{What the author has read of this version will be stated here before it is published.}
+\paragraph{Use of AI.} The author set the goals and limits, chose the order of the work and approved the plan before it began. Claude Opus~5.6, in Claude Code, did the technical work under that direction: the rules, the proofs, the port, the experiments and this draft. The author has read and approved this paper and the page of rules (\texttt{LAWS.md}), and hasn't read the code and the data line by line.
 
 \bibliographystyle{unsrtnat}\bibliography{related}
 \end{document}

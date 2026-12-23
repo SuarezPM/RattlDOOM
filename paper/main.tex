@@ -63,20 +63,21 @@ differs in one random number soon plays another game. We make four contributions
   needed to repeat this study (\S\ref{sec:impl}, \S\ref{sec:fidelity}).
 \end{enumerate}
 
-\paragraph{Three studies of one chain.}
+\paragraph{Four studies of one chain.}
 \begin{table}[t]\centering\small\setlength{\tabcolsep}{3.5pt}
 \caption{The chain from what someone means to what the processor does, and what examines each link. This paper is in bold.}\label{tab:chain}
 \begin{tabular}{@{}L{0.31\columnwidth}L{0.33\columnwidth}L{0.27\columnwidth}@{}}\toprule
 From \dots{} to & What can go wrong & Examined by\\\midrule
-intention to contract & the contract says less than the documents & \emph{What Did You Prove?}~\cite{whatproved}\\
+intention to rules & a rule is false, or the rules say too little & \emph{What Should We Ask?}~\cite{whatweask}\\
+documents to contract & the contract says less than the documents & \emph{What Did You Prove?}~\cite{whatproved}\\
 contract to program & the program breaks it & Rattle's prover\\
 source text to MIR & another program is read & \emph{TwinRattle}~\cite{twinrattle}\\
 MIR to machine code & the code does something else & Rattle's theorem\\\midrule
 \textbf{an author to all of these} & \textbf{an agent errs, and the proof accepts it} & \textbf{this paper}\\\bottomrule
 \end{tabular}
 \end{table}
-This is one of three studies of Rattle that share their tools and rules, and each asks about another link (Table~\ref{tab:chain}). \emph{What Did You Prove?} asks whether the contracts of public projects say what their documents say~\cite{whatproved}. \emph{TwinRattle} asks whether the compiler reads a program as it is written, before its theorem
-starts~\cite{twinrattle}. Here an agent is the author, the reference is a program, and the question is what a proof buys and costs.
+This is one of four studies of Rattle that share their tools and rules, and each asks about another link (Table~\ref{tab:chain}). \emph{What Did You Prove?} asks whether the contracts of public projects say what their documents say~\cite{whatproved}. \emph{TwinRattle} asks whether the compiler reads a program as it is written, before its theorem
+starts~\cite{twinrattle}. \emph{What Should We Ask?} goes on with this same port: it proves twelve plain rules of the game, and counts the wrong games that still pass~\cite{whatweask}. Here an agent is the author, the reference is a program, and the question is what a proof buys and costs.
 
 The paper is organised as follows. Section~\ref{sec:background} reviews what is known. Section~\ref{sec:language} presents Rattle and what the models
 know of it. Section~\ref{sec:gap} defines the acceptance gap and the protocol of the experiments. Section~\ref{sec:impl} describes the
@@ -489,7 +490,7 @@ at a time.
 The nine errors of our port weren't errors of an agent lost in a strange language. They were cases that a weak plan called done, improvements that nobody had asked for, and things known on Monday and forgotten on Tuesday. The lesson is the same at both sizes. A proof, a test and a plan each refuse only what someone wrote down, and writing it down is the part of the work that a new language doesn't
 take away.
 
-The two companion studies looked at the same chain from its other ends. The compiler's reading of a program held~\cite{twinrattle}. In public projects the contracts of functions were mostly tight, and what was missing was the last step, from the functions to the program~\cite{whatproved}. In all three, the weak link is the statement, and the statement is the part
+The companion studies looked at the same chain from its other ends. The compiler's reading of a program held~\cite{twinrattle}. In public projects the contracts of functions were mostly tight, and what was missing was the last step, from the functions to the program~\cite{whatproved}. And a dozen sensible rules for the whole program, the obvious remedy, refused hardly more wrong games than safety alone~\cite{whatweask}. In all four, the weak link is the statement, and the statement is the part
 that a person can read.
 
 \paragraph{Reproducibility.} The code, proofs, oracle, the sixteen tasks, every controlled run with all its messages, and the scripts that make each table and figure are at \url{https://github.com/SuarezPM/RattlDOOM} (GPL-2.0-or-later). The
