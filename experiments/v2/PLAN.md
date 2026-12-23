@@ -26,6 +26,11 @@ as development material (one of them, 186, was the target of rule 1), so none of
   Accepted by the prover and refusing no defect: *empty*. A pilot of 8 runs may correct the request; its runs don't count.
 - **Predicted.** At most one in ten accepted clauses is empty.
 
+**Settled before any run of X2 (2026-12-23, 11:55).** Rules 1, 4 and 9 speak of the whole game in `crates/play`; here each is a function of a few values with the same
+decision (`experiments/v2/x2.py`). Each has four wrong versions, and a reference contract that the right code meets and that refuses the four. The agent
+sees the signature and what the arguments mean, not the code, so it can't mend a proof: only the default tactic is used. Pilot: rules 6 and 10, all four models.
+A contract is *whole* if it refuses the four wrong versions, *partial* if some, *empty* if none.
+
 ## X3 and X4: real errors and upkeep, while the rest of the game is ported
 - `data/v2/errors.jsonl`: each behavioural or safety error of new code when it is found, with what found it, and whether a rule was in force that should have. Described, not generalised.
 - `data/v2/upkeep.jsonl`: each goal of a rule that new code reopens.
