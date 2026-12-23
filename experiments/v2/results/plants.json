@@ -110,6 +110,17 @@
   "other": ""
  },
  {
+  "rule": "6",
+  "old": "    if health < 0 || health > 200 || armorpoints < 0 || armorpoints > 200 {\n        return None;\n    }\n",
+  "new": "",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "invariant_of-p"
+  ],
+  "other": ""
+ },
+ {
   "rule": "7",
   "old": "self.player.cheats & 2 != 0 || self.player.powers[0] != 0",
   "new": "self.player.cheats & 2 != 0 || self.player.powers[1] != 0",
@@ -209,8 +220,8 @@
  },
  {
   "rule": "12",
-  "old": "sfx != 87 {\n            self.world.rng.m_random();",
-  "new": "sfx != 87 {\n            self.world.rng.p_random();",
+  "old": "16 - (self.world.rng.m_random() & 31)",
+  "new": "16 - (self.world.rng.p_random() & 31)",
   "wrong": true,
   "refused": true,
   "goals": [

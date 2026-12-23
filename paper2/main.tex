@@ -1,0 +1,211 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage[a4paper,margin=2.1cm,columnsep=0.8cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,xcolor,microtype,array}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks,allcolors=blue!50!black,pdftitle={What Should We Ask?},pdfauthor={Pablo M. Suárez}]{hyperref}
+\newcommand{\RD}{RattlDOOM}\input{numbers}\input{effort}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\emergencystretch}{2em}
+\makeatletter\newcommand{\rows}[1]{\@@input #1 }\makeatother
+\title{\textbf{What Should We Ask?}\\Twelve Proved Rules of Doom, and the \nFree{} Wrong Games They Allow}
+\author{Pablo M. Suárez\\[2pt]\normalsize Independent researcher}
+\date{\normalsize December 23, 2026 $\cdot$ draft 1 $\cdot$ preprint, not peer reviewed}
+\begin{document}
+\twocolumn[\begin{@twocolumnfalse}\maketitle
+\begin{abstract}\noindent
+A proof is as good as the question that it answers. When AI agents write programs together with their proofs, somebody has to choose the question, and the natural choice is a few plain rules: a locked door
+needs its key, the dead don't shoot, nobody has more than 200 health. We measured how far that gets. In \RD, a port of Doom to the proof-carrying language Rattle, we proved twelve such rules for every level and every input, after
+asking each of the original C program on 528 recorded sessions. Then we broke the game in 300 new places, chosen after the rules were fixed.
+
+\hspace*{1em}\textbf{Twelve sensible rules stop almost nothing.} Of the \nAlter{} changes that alter the game, the prover refuses \nBare{} (\nBarePct\,\%) because they aren't safe, and \nRuled{} (\nRuledPct\,\%) with the rules. We had
+predicted 12\,\%. Even among the \nInside{} inside the functions that a rule speaks of, it refuses \nInRuled.
+
+\hspace*{1em}\textbf{What they stop is what tests miss.} The rules refused three more changes that 131{,}384 tics of play hadn't told from the original. With 798 further sessions two of them turned out to be real errors, one of them a door that opens without its key.
+
+\hspace*{1em}\textbf{The rules people would write are often false.} Of fifteen sentences that we took for rules, the C program broke four. A locked door in Doom \emph{can} open without its key.
+
+\hspace*{1em}\textbf{Writing the rule isn't the hard part.} In \nXRuns{} conversations with four models, agents that saw a sentence and a signature, but no code, wrote a contract that the prover accepted in \nXAcc, and \nXWhole{} of these refused every wrong version that we had prepared.
+What is hard is to know which rules there are.
+
+\smallskip\noindent\textbf{Keywords:} program verification, specifications, AI agents, mutation analysis, Rattle, Doom.
+\end{abstract}\vspace{1.2em}\end{@twocolumnfalse}]
+
+\section{Introduction}
+In a proved port of Doom, one wrong operator opened the red doors without the red key. The prover accepted it: it had been asked whether the program was safe, and it was~\cite{firstpaper}. The obvious answer is to ask more. Write down
+what a player would call the rules of the game, prove them, and that door stays shut.
+
+It does. This paper is about everything else.
+
+Rattle is a systems language, published on 17 December 2026, in which a program builds only with machine-checked proofs~\cite{rattle2026}. By default it proves safety: no undefined behaviour and, if one asks for it, no panics. More has to be stated in
+contracts. An earlier study measured the two ends of that scale. With safety alone the prover accepted 170 of 179 wrong versions of Doom's rules, and with a full contract it refused 241 of 241 wrong versions of small functions, at six times the
+work~\cite{firstpaper}. Nobody writes full contracts for a whole game. What people can write is the middle: a handful of rules in plain words. We ask three questions about it.
+\begin{enumerate}
+\item How many wrong programs do a dozen plain rules stop, and at what price (Section~\ref{sec:ladder})?
+\item Are the rules that one would write true (Section~\ref{sec:ask})?
+\item Can agents turn a rule in words into a contract (Section~\ref{sec:agents}), and do the rules catch real errors while they are in force (Section~\ref{sec:real})?
+\end{enumerate}
+That mutants show how weak a contract is has been known since at least Knüppel et al.~\cite{knuppel}. New here are a whole stateful program instead of small examples, a reference program that says which mutants matter, rules that were fixed before the
+mutants were drawn, predictions that were written down and failed, and rules that were in force while a sixth of the program was still to be written.
+
+\section{The Game and the Judge}
+\RD{} ports Chocolate Doom 3.1.1~\cite{chocolate} to Rattle. For this study we finished it: sound and music, saved games, the automap, every menu, all sizes of the view, cheats, the title loop and the statistics of cooperative games. Left out are play over a
+network, Doom~II, and the program's own switches; a list that a test reads holds each omission. All crates and both programs have a verdict without axioms.
+
+The C program is the judge throughout. Table~\ref{tab:equal} says what was compared for the new parts. The comparison of the state uses 76 recorded sessions, 131{,}384 tics: the four recorded demos, random play on the 36 maps, and a bot that uses every weapon.
+
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{3pt}
+\caption{New parts of the port against C.}\label{tab:equal}
+\begin{tabular}{@{}L{0.23\columnwidth}L{0.47\columnwidth}L{0.23\columnwidth}@{}}\toprule
+Part & Compared & Result\\\midrule
+Sound, music & 326{,}364 calls to the sound card, 148 sessions & equal\\
+Pause & state and calls, 2 demos with 251 presses & equal\\
+Saved games & files, and the play after loading either file in either program & 73 of 73\,\textsuperscript{a}\\
+Automap & 2{,}497 frames with keys & equal\\
+Menus, sizes, cheats & 2{,}336 frames with keys & 2 differ\,\textsuperscript{b}\\
+Co-op statistics & 12{,}000 tics; 5{,}996 frames & equal\\\bottomrule
+\end{tabular}\\[2pt]
+\parbox{\columnwidth}{\footnotesize\textsuperscript{a}Except pointers, fields that C leaves uninitialised, and a flag that C's renderer sets. In 3 more sessions neither program saves. \textsuperscript{b}One frame after the help page closes, and one pixel.}
+\end{table}
+
+\section{Asking the Program First}\label{sec:ask}
+We wrote fifteen sentences and, for each, whether we expected Doom to obey it. Then we built the C program with a check for each sentence, which changes nothing of the game, and ran it on 528 recorded sessions, about a million tics. For the sentences that recorded play never tries,
+a second set of 281 sessions ran on levels where health bonuses are spheres of invulnerability and armour bonuses are keys. Table~\ref{tab:rules} has the answers.
+
+\begin{table*}[t]\centering\small
+\caption{Sentences asked of the C program. \emph{Asked} counts the occasions on which the sentence could have failed; the last column is what we proved.}\label{tab:rules}
+\begin{tabular}{@{}rL{0.41\textwidth}rrL{0.36\textwidth}@{}}\toprule
+ & Sentence & Asked & Broken & Proved for every level and input\\\midrule
+1 & A locked line does nothing without its key & \naskOne & \nbrkOne & yes, for the two functions of locked doors\\
+1n & A locked door doesn't open without its key & \naskOneN & \textbf{\nbrkOneN} & false\\
+2 & Only touching a key gives it & \naskTwo\,+\,\ngiftTwo & \nbrkTwo & for pickups\\
+3 & Ammunition stays between 0 and its maximum & \naskThree & \nbrkThree & the maximum; not the 0\\
+4 & Each shot costs exactly its rounds & \naskFour & \textbf{\nbrkFour} & restated: what a shot takes comes from the weapon in hand\\
+5 & The dead neither walk nor shoot & \naskFive & \nbrkFive & they don't walk or pull the trigger\\
+6 & Health is between 0 and 200 & \naskSix & \nbrkSix & yes, armour too, in every record of a player\\
+6b & \dots{} and so is that of the player's body & \naskSixB & \textbf{\nbrkSixB} & false\\
+7 & Invulnerable means unhurt & \naskSeven\,+\,\ngiftSeven & \nbrkSeven & yes, if the body's health is at most 1000\\
+8 & Armour takes a third or half of a hit & \naskEight & \nbrkEight & yes\\
+9 & A kill counts once & \naskNine & \nbrkNine & one more for one player\\
+10 & An explosion hurts nobody beyond its reach & \naskTen & \nbrkTen & yes\\
+10n & An explosion hurts everybody within its reach & \naskTenN & \textbf{\nbrkTenN} & false\\
+11 & A moving door stays between floor and top & \naskEleven & \nbrkEleven & for each step\\
+12 & Showing and sounding don't change the game & \naskTwelve & \nbrkTwelve & sounds; for drawing, the language forbids it\\\bottomrule
+\end{tabular}
+\end{table*}
+
+Four sentences are false in Doom. On one map a second line, without a lock, moves the sector behind a locked door, so the door does open without its key. What is true is that the locked line does nothing. The chaingun's last click costs no round. A dead player's
+body has negative health. And explosions spare some monsters within reach, since an overflow in C drops a margin of 32 units. We had expected all four to fail, because we know the program. Someone who writes rules for a program that they don't know would have learned it from
+the prover, one failed proof at a time, or not at all: a rule that is false for a reason that never gets proved is just a rule that one gives up.
+
+We recommend the order. To ask the running program costs minutes, and a sentence that survives a million occasions is worth a proof.
+
+\section{Proving the Rules}
+Twelve rules were proved in \minRules{} minutes of an agent's work (\tokRules{} output tokens), as 77 clauses over 8{,}000 lines of game rules, with 119 lines of definitions and proofs in AnTT. The time to prove the crate didn't grow. For each rule we planted at least one wrong change, 21 in all, and the prover
+refused every one; it accepted two harmless changes. Three things decided what could be proved.
+
+\paragraph{A rule needs a place to stand.} Most rules were first a line or two in the middle of a long function, and there the prover lost them among the function's other facts. Moved to a small function of their own (what armour takes, how an explosion fades, where a door stops) they were proved at once.
+The state stayed equal to C's after each move.
+
+\paragraph{Data that drives control stops a rule.} Doom's weapons and monsters are run by a table of states, each with an action, and the table is read from the game's files when it starts. So no contract can say what a shot may lead to: after the state changes, anything in the table can run. We can prove that a shot
+takes its rounds from the right pocket. That it never fires with none left is true in C only because of the order of the table, and we couldn't state it.
+
+\paragraph{An invariant is cheap on a small thing.} \emph{Health is between 0 and 200} was first an attempt to say something of the whole state; it opened 60 obligations in 24 functions. As an invariant of the player's record it opened 9 in 6, and now it holds for every record that the program ever makes. It
+needed one more fact, that no hit is negative, and so that no entry of a table of 137 creatures is. The prover checked that by itself.
+
+\section{The Ladder}\label{sec:ladder}
+\paragraph{Method.} With the rules fixed and committed, we drew 300 changes of the crate with the game's rules, 60 of each of five kinds: a comparison, a sign, a constant, a logical operator, and a statement left out. None is among those that we had used while writing the rules. 299 compile, and \nAlter{} alter the state on the 76 sessions. Each was
+proved with the contracts and, if refused, again with every rule removed. The plan, with our predictions, was committed before the first result~(\texttt{experiments/v2/PLAN.md}).
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}\begin{axis}[width=\columnwidth,height=5cm,xlabel={rules proved},ylabel={wrong games refused (\%)},ymin=0,ymax=14,xmin=0,xmax=12.3,xtick={0,2,4,6,8,10,12},grid=major,grid style={gray!20},legend style={font=\footnotesize,draw=none,at={(0.03,0.97)},anchor=north west},legend cell align=left]
+\addplot[thick,blue!60!black,mark=*,mark size=1.4pt] coordinates {\rows{ladder}};\addlegendentry{measured, mean over all orders}
+\addplot[thick,dashed,red!70!black] coordinates {(0,5) (12,12)};\addlegendentry{predicted}
+\end{axis}\end{tikzpicture}
+\caption{What twelve rules add to safety, of \nAlter{} changes that alter the game. A full contract on small functions refused 241 of 241 in the earlier study.}\label{fig:ladder}
+\end{figure}
+
+\paragraph{Result.} Safety alone refuses \nBare{} of \nAlter{} (\nBarePct\,\%, 95\,\% interval \nBareCI). With twelve rules it is \nRuled{} (\nRuledPct\,\%, \nRuledCI). The rules add \nExtra: a lift that moves the wrong way, and a kill that subtracts one (Figure~\ref{fig:ladder}). The difference isn't statistically
+significant, and that is the finding: twelve rules that anyone would call important are, by this measure, nearly nothing.
+
+We had predicted 12\,\% for the program, and 50\,\% inside the functions that carry a rule. There it is \nInRuled{} of \nInside{} (\nInPct\,\%, \nInCI). A function that decides a rule also does ten other things. The function that hurts a player also pushes them, wakes monsters, and picks
+the pain animation, and a rule about invulnerability is silent about all of it.
+
+\paragraph{Why.} A rule cuts the space of programs along one line, and the changes that alter a game are spread over all of it. \nOutside{} of the \nAlter{} lie in functions of which no rule speaks. Most of what makes Doom Doom isn't a rule that a player could name: how far a monster turns, which of two sounds is
+drawn, how fast an imp's fireball flies. To specify it is to write the program again. Where that is needed, a running reference does it better: the comparison with C sees all \nAlter{} of them, by definition, in seconds.
+
+\subsection{What the Rules Saw and the Tests Didn't}
+\nExtras{} further changes were refused by a rule alone, though they hadn't altered any of the 131{,}384 tics. Our plan counts these as false alarms. They aren't (Table~\ref{tab:extra}). We ran each on 798 more sessions, a check that wasn't in the plan. One, a damage that goes below zero, shows in 153 of them. One opens yellow locked
+switches without the key, and shows in two. One leaves the wrong player selected after a kill; reading says that it is wrong, and no session shows it.
+
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{3pt}
+\caption{Refused by a rule, unseen by 76 sessions.}\label{tab:extra}
+\begin{tabular}{@{}L{0.47\columnwidth}cL{0.3\columnwidth}@{}}\toprule
+Change & Rule & 798 more sessions\\\midrule
+the BFG's damage subtracts & 6 & differs in 153\\
+\texttt{==136\,||\,==137} becomes \texttt{\&\&} & 1 & differs in 2\\
+the player isn't restored after a kill & 9 & differs in none\\\bottomrule
+\end{tabular}
+\end{table}
+
+So the twelve rules stopped five wrong programs that safety let through, and the tests had missed three of the five. The numbers are small. But they agree with what each tool is: a comparison sees everything on the paths that somebody walked, and a rule sees one thing on all paths. A door that opens
+without its key when nobody tries it is where the second is worth having.
+
+\section{Can Agents Write the Rule?}\label{sec:agents}
+If rules are few, perhaps because they are hard to write, agents could help. We took eight of the rules, each as a function of a few numbers, and prepared four wrong versions of each. An agent got the sentence, the signature and what the arguments mean. It didn't see the code. It answered
+with clauses, which we put on the right code and proved with the default tactic; if they were refused it got the messages, up to eight times. A contract is \emph{whole} if it refuses the four wrong versions, and \emph{empty} if none. The models were Claude Opus~5.6 and Sonnet~5.6, DeepSeek V4.1 Flash and Muse Ember~1.1, without
+tools, with Rattle's manual, two conversations for each rule.
+
+In \nXRuns{} conversations, \nXAcc{} contracts were accepted, \nXFirst{} of them at the first answer. \nXWhole{} were whole, \nXPartial{} partial and \nXEmpty{} empty. We had predicted that one in ten would be empty.
+
+This is a ceiling, and a narrow result: the functions were small, the sentence was right, and somebody had already found the place where the rule is decided. That was the work. Once it is done, today's models can write the contract.
+
+\section{Rules in Force}\label{sec:real}
+Mutants aren't mistakes. So we proved the rules first and wrote the rest of the game with them in force: 3{,}400 more lines of Rattle, and the window and sound card around them, in \minPort{} minutes of an agent's work (\tokPort{} output tokens). Each error was logged when it was found, with what found it.
+
+The rules caught none. Eight entries are in the log. The comparison with C found five, such as a message drawn over a border that C draws later. Reading found two, one of them old and published: our game ignored the pause button of a recorded demo, and no recorded demo presses it. A test found a program that waited for ever. None was about anything that a rule
+says. Eight is few, and all were at the edges, in drawing and in the program around the game, where no rule stood.
+
+The rules did shape one thing. A saved game is a file, and Doom trusts it: with a hex editor a player can have 30{,}000 health. Our loader makes a player's record from that file, and that record has an invariant, so the loader has to check the file: without the check the prover refuses the crate. We knew that when we wrote it. The rule turned an intention
+into something that can't be forgotten.
+
+\paragraph{Upkeep.} New code reopened obligations of the rules three times: twice in a loop that writes a field of the player's record, which has to say that the invariant survives, and once at a branch too many for the prover. Each time the fix was to move a few lines to a function of their own, in minutes. No rule had to be weakened. A
+cheat code that gives all keys didn't break rule 2 only because we had proved it for pickups; the sentence \emph{only touching a key gives it}, which passed 361 occasions in C, would have been false from that day on.
+
+\section{What to Ask}
+\begin{enumerate}
+\item \textbf{Don't count rules, or proofs.} \emph{Twelve properties proved} sounds like much. Here it was one wrong program in ninety.
+\item \textbf{Ask for what must never happen, where tests don't go.} Doors, money, permissions: rare paths with a clear sentence. That is where a rule beat 131{,}384 tics.
+\item \textbf{Keep a reference running for the rest.} If there is one, it's worth more than any list of rules.
+\item \textbf{Ask the program before the prover.} Four of our fifteen sentences were false.
+\item \textbf{Give each rule its own small function.} It makes the proof easy, and shows a reader where the rule is decided.
+\end{enumerate}
+
+\section{Related Work}
+Knüppel et al. mutate Java programs with contracts and ask the KeY prover which mutants survive, to show how incomplete a specification is~\cite{knuppel}. Spec-Harness measures the pre- and postconditions that language models write, without running the code~\cite{specharness}. Vempaty et al. describe verified code whose
+proofs say nothing~\cite{vacuous}. These look at the contracts of functions; we ask what rules of a whole program buy, and take the C program as the judge of which mutants matter.
+
+GameLogicBench checks rules of games at every tick by running them, on tasks for coding agents~\cite{gamelogic}. In the Lean world, \emph{(Lean)DOOM} proves facts of arithmetic and geometry~\cite{leandoom}, and a project on top of it proves complete passages through maps, for given inputs~\cite{leanproofs}. Our rules are about every level
+and every input, and about much less. At the other end, Kaashoek and Zeldovich proved the xv6 kernel functionally correct with agents~\cite{xvsix}: with a full specification, the middle that we study isn't needed. A constant number of mutants gives a good estimate whatever the size of the program~\cite{gopinath}.
+
+\section{Limitations}
+\paragraph{Our twelve rules.} They were chosen by the agent that wrote the program, from what it knew of Doom, and some were chosen because they looked provable. Other rules would stop other programs. A set aimed at the functions that change most would do better by this measure, and would no longer be what a player calls a rule.
+\paragraph{Mutants.} Small changes, of five kinds, in equal parts. A rule about doors is worth more than its share of random edits, since the edits that matter to a user aren't random.
+\paragraph{One program.} A game has few sentences that must hold. A bank or a file system has more.
+\paragraph{Equality.} Whether a change alters the game is judged on recorded sessions. Section~\ref{sec:ladder} shows that this misses some. Of the \nSame{} changes that seemed to alter nothing, \nSameRef{} are refused, and some of these are errors too.
+\paragraph{Small numbers.} The rules' part of the ladder is two programs, or five. The interval is what the reader should remember.
+\paragraph{The judge has an author.} The same models wrote the port, the rules and the tools, and logged their own errors. The commits, the C program and the prover don't depend on them.
+\paragraph{Trust.} The verdict trusts AnTT's kernel and Rattle's front end, both days old and not maintained by their authors. The sound card's mixing, the window and the keyboard are C, outside the proofs.
+
+\section{Conclusion}
+We asked a proved program for twelve more things, and it gave them, for every level and every input, in half an hour. Then we counted: of \nAlter{} wrong games, \nFree{} still pass. Rules like ours don't make a program right. They make a few things impossible, and it is worth choosing which.
+
+The door stays shut now. It was the first thing we asked for, because we had seen it open.
+
+\section*{Statements}
+\paragraph{Reproducibility.} Code, proofs, the rules as a page (\texttt{LAWS.md}), plan, mutants, conversations, logs and the scripts behind each number are in \url{https://github.com/SuarezPM/RattlDOOM} (GPL-2.0-or-later). Game data isn't redistributed. \RD{} isn't affiliated with or endorsed by id Software, ZeniMax, Bethesda, Microsoft or Anthropic.
+\paragraph{Use of AI.} The author set the goals and limits, chose the order of the work and approved the plan before it began. Claude Opus~5.6, in Claude Code, did the technical work under that direction: the rules, the proofs, the port, the experiments and this draft. \emph{What the author has read of this version will be stated here before it is published.}
+
+\bibliographystyle{unsrtnat}\bibliography{related}
+\end{document}

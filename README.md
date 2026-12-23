@@ -12,6 +12,7 @@ Four strips are C. Four are Rattle.
 | **Proved** | no panics and no undefined behaviour in the game, the renderer and the interface, for any level; no axioms |
 | **Compared with C** | the same game state on all 522 642 tics: recorded demos, deaths and exits, random play and fights on all 36 maps |
 | **Frames** | 23 287 of the demos' 23 380 identical to the official Chocolate Doom binary; the other 93 differ only in pixels that C reads from memory it never wrote |
+| **[Twelve rules](LAWS.md)** | proved for every level and every input: a locked line does nothing without its key, the dead don't shoot, health stays between 0 and 200, … |
 | **Cost of the proofs** | 1.72 times the processor time of the same source without them; still about 20 times faster than the game needs |
 
 The equality with C is tested, not proved. That difference is the subject of the paper.
@@ -43,13 +44,14 @@ tools/live/play.sh -skill 2   # straight into E1M1
 ```
 
 Arrows move and turn, Shift runs, Alt or comma and period side-step, Ctrl fires, Space opens doors and presses switches
-(once: a second press turns a moving door back), 1-7 choose a weapon, Esc opens the menu. It needs SDL2, a C compiler and
-the build requirements below. Every session is saved as a `.lmp` demo that Chocolate Doom replays.
+(once: a second press turns a moving door back), 1-7 choose a weapon. Tab opens the map, Esc the menu; F1 to F11, `-` and `=` do what
+they do in Doom, and so do the cheats. It needs SDL2, a C compiler and the build requirements below. Every session is saved as a `.lmp`
+demo that Chocolate Doom replays, and saved games are Doom's own files: each program loads the other's.
 
-The window, keyboard and clock are a small C program outside the proofs (`tools/live/shim.c`). The proved program reads one
-input record per tic and writes one frame.
+The window, keyboard, clock and the mixing of sound are a small C program outside the proofs (`tools/live/shim.c`, `audio.h`). The proved
+program reads one input record per tic, writes one frame, and says what the sound card should play.
 
-**Not ported:** sound output, the automap, saved games, the options menu, and the statistics screen of network games.
+**Not included:** play over a network, Doom II, and the program's own switches ([the whole list](data/missing.jsonl)).
 
 ## What is proved
 
@@ -107,7 +109,12 @@ RATTLE_ROOT=/path/to/rattle tools/vectors/app.sh /tmp/rl    # 70 frames, SHA-256
 | random play on 36 maps | `tools/live/maps.sh 1500 7001` |
 | exits, intermissions, endings | `tools/live/exit_wad.py`, `tools/live/exits.sh 52 1500 900` |
 | fights with every weapon | `tools/media/pilot.py`, `tools/live/fights.sh` |
-| menus | `tools/live/menu_test.py` |
+| the map, menus, view sizes and cheats | `tools/keys/build.py`, `tools/keys/suite.sh` |
+| sound and music, call by call | `tools/sound/build.py`, `tools/sound/compare.py` |
+| saved games, both ways | `tools/save/build.py`, `tools/save/cross.py` |
+| the twelve rules, asked of C | `tools/laws/build.py`, `tools/laws/ask.py` |
+| a wrong change for each rule | `tools/laws/plants.py` |
+| what the rules stop | `experiments/v2/ladder.py`, `experiments/v2/analyse.py` |
 | cost of the proofs | `tools/perf_long.py` |
 | the agent experiments | `experiments/oracle.py`, `experiments/batch.sh`, `experiments/analyse.py` |
 | 300 mutants of the game | `experiments/mutants.py` |
