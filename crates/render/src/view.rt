@@ -413,6 +413,12 @@ impl View {
         View::shade(data, map, c)
     }
 
+    /// scaledviewwidth.
+    #[total]
+    pub fn wide(&self) -> i32 {
+        if self.low != 0 { ad(self.vw, self.vw) } else { self.vw }
+    }
+
     /// The place on the screen of the view's (x, y).
     #[total]
     fn at(&self, x: i32, y: i32) -> Option<usize>

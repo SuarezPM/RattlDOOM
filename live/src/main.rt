@@ -81,6 +81,14 @@ struct Desk {
     dir: Option<String>,
 }
 
+/// A setting as the byte that it is: they are all between 0 and 15.
+#[total]
+fn small(v: i32) -> u8
+    ensures { result ≤ 15 }
+{
+    if v < 0 { 0 } else if v > 15 { 15 } else { v as u8 }
+}
+
 #[unconfined]
 fn save_path(dir: &String, slot: usize) -> String {
     format!("{}/doomsav{}.dsg", dir, slot)
@@ -120,10 +128,10 @@ fn serve(k: &mut Desk, now: i32) {
     }
     let asked = std::mem::replace(&mut k.menu.sounds, Vec::new());
     for s in asked {
-        let e = [play::sound::Event { op: play::sound::START, origin: -1, id: s as i32, vol: k.menu.set.sfx * 8, sep: 128, pitch: 127 }];
+        let e = [play::sound::Event { op: play::sound::START, origin: -1, id: s as i32, vol: small(k.menu.set.sfx) as i32 * 8, sep: 128, pitch: 127 }];
         k.mixer.hear(&e, now);
     }
-    k.mixer.card.push([7, 0, 0, k.menu.set.music as u8, 0, 0]);
+    k.mixer.card.push([7, 0, 0, small(k.menu.set.music), 0, 0]);
 }
 
 /// Writes a frame: the palette, the screen with the menu over it, and with a menu sixteen more bytes: whether it is showing (1), the
@@ -132,7 +140,7 @@ fn serve(k: &mut Desk, now: i32) {
 #[unconfined]
 #[partial]
 fn send(playpal: &[u8], pal: usize, screen: &Vec<u8>, bytes: &[u8], wad: &wad::Wad, k: &mut Desk, status: bool) -> bool {
-    let palette = frame::palette(playpal, pal, k.menu.set.gamma as usize);
+    let palette = frame::palette(playpal, pal, small(k.menu.set.gamma) as usize);
     if std::io::write_all(1, &palette).is_err() {
         return false;
     }
@@ -155,8 +163,8 @@ fn send(playpal: &[u8], pal: usize, screen: &Vec<u8>, bytes: &[u8], wad: &wad::W
     let flags = (if k.menu.showing() { 1u8 } else { 0 }) | (if k.map.active && !k.map.follow { 2 } else { 0 }) | (if k.menu.typing() { 4 } else { 0 });
     let mut out = Vec::new();
     let set = k.menu.set;
-    for b in [flags, k.menu.action, k.menu.skill, k.menu.episode, k.warp as u8, k.menu.slot as u8, 0, 0,
-        set.sfx as u8, set.music as u8, if set.messages { 1 } else { 0 }, if set.low_detail { 1 } else { 0 }, (set.blocks - 3) as u8, set.mouse as u8, set.gamma as u8, 0] {
+    for b in [flags, k.menu.action, k.menu.skill, k.menu.episode, small(k.warp), if k.menu.slot < 6 { k.menu.slot as u8 } else { 0 }, 0, 0,
+        small(set.sfx), small(set.music), if set.messages { 1 } else { 0 }, if set.low_detail { 1 } else { 0 }, small(set.blocks.wrapping_sub(3)), small(set.mouse), small(set.gamma), 0] {
         out.push(b);
     }
     k.menu.action = hud::menu::ACT_NONE;
@@ -237,7 +245,7 @@ fn key(k: &mut Desk, d: &mut game::Demo, bar: &mut hud::Bar, bytes: &[u8], wad: 
             k.force = k.force || k.menu.say == hud::menu::MSG_ON || k.menu.say == hud::menu::MSG_OFF;
             k.menu.say = 0;
         }
-        d.game.sfx_volume = k.menu.set.sfx * 8;
+        d.game.sfx_volume = small(k.menu.set.sfx) as i32 * 8;
         if k.menu.set.blocks != blocks && blocks == 11 {
             bar.refresh();
         }
@@ -257,15 +265,15 @@ fn key(k: &mut Desk, d: &mut game::Demo, bar: &mut hud::Bar, bytes: &[u8], wad: 
         match d.game.cheat(&mut k.cheats, rec[1]) {
             Some(w) => {
                 k.menu.action = hud::menu::ACT_NEW_GAME;
-                k.menu.skill = d.game.world.skill as u8;
-                k.menu.episode = w.episode as u8;
+                k.menu.skill = small(d.game.world.skill);
+                k.menu.episode = small(w.episode);
                 k.warp = w.map;
             }
             None => {}
         }
         k.place = d.game.mypos();
         if k.map.active && k.cheats.check(play::cheat::MAP, rec[1]).is_some() {
-            k.map.cheating = (k.map.cheating + 1) % 3;
+            k.map.cheating = if k.map.cheating == 0 { 1 } else if k.map.cheating == 1 { 2 } else { 0 };
         }
     }
     let was = k.map.active;
@@ -383,7 +391,7 @@ fn main() -> u8 {
         Some(d) => d,
         None => return fail("cannot start the game\n"),
     };
-    d.game.sfx_volume = k.menu.set.sfx * 8;
+    d.game.sfx_volume = small(k.menu.set.sfx) as i32 * 8;
     let mut view = render::view::new(&data, d.game.skyflatnum, sky);
     let mut face = hud::new_face(d.game.player.weaponowned);
     let mut bar = hud::new_bar(&bytes, &wad, if d.game.netgame() { 0 } else { -1 });
@@ -499,7 +507,7 @@ fn main() -> u8 {
                     if k.map.active {
                         k.map.draw(&mut view.screen, &bytes, &wad, g);
                     } else {
-                        let (x, y, wide, high) = (view.wx, view.wy, view.vw << view.low, view.vh);
+                        let (x, y, wide, high) = (view.wx, view.wy, view.wide(), view.vh);
                         hud::draw_border(&mut view.screen, &bytes, &wad, x, y, wide, high);
                         view.setup_frame(p.x, p.y, g.player.viewz, p.angle, g.player.extralight, g.player.fixedcolormap);
                         let ps = [
@@ -532,13 +540,13 @@ fn main() -> u8 {
                     k.help = false;
                     messages.draw(&mut view.screen, &bytes, &wad);
                     // The border goes over the messages for three frames after a menu, the map or a change of size.
-                    if !k.map.active && (view.vw << view.low) != 320 {
+                    if !k.map.active && view.wide() != 320 {
                         if k.menu.active || k.menu_was || !k.view_was {
                             k.border = 3;
                         }
                         if k.border > 0 {
                             k.border = k.border - 1;
-                            let (x, y, wide, high) = (view.wx, view.wy, view.vw << view.low, view.vh);
+                            let (x, y, wide, high) = (view.wx, view.wy, view.wide(), view.vh);
                             hud::draw_border(&mut view.screen, &bytes, &wad, x, y, wide, high);
                         }
                     }
@@ -583,7 +591,7 @@ fn main() -> u8 {
                 if saved.len() > 0 {
                     match &k.dir {
                         Some(p) => {
-                            let path = save_path(p, d.game.save_slot as usize);
+                            let path = save_path(p, small(d.game.save_slot) as usize);
                             let half = format!("{}.new", path);
                             if std::fs::write(&half, &saved).is_err() || std::fs::rename(&half, &path).is_err() {
                                 let _ = std::io::write_all(2, b"cannot write the saved game\n");
