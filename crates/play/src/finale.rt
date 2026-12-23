@@ -29,6 +29,7 @@ impl Game {
     pub fn start_finale(&mut self, bytes: &[u8], wad: &wad::Wad) {
         self.gameaction = 0;
         self.gamestate = GS_FINALE;
+        self.change_music(31, true);
         let e = if self.gameepisode >= 1 && self.gameepisode <= 4 { self.gameepisode as u8 } else { 1 };
         self.finale.text = match world::bex_string(bytes, wad, &[b'E', b'0' + e, b'T', b'E', b'X', b'T']) {
             Some(t) => t,
@@ -47,6 +48,9 @@ impl Game {
             self.finale.count = 0;
             self.finale.art = true;
             self.wipegamestate = -1;
+            if self.gameepisode == 3 {
+                self.change_music(30, false);
+            }
         }
     }
 
@@ -62,7 +66,7 @@ impl Game {
         }
         let stage = end_stage(self.finale.count);
         if stage > self.finale.laststage {
-            self.start_sound(None, false, 1);
+            self.start_sound(-1, None, 1);
             self.finale.laststage = stage;
         }
     }

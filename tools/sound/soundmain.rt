@@ -1,0 +1,65 @@
+// T062 driver (unproved test harness, no claims). stdin: u32 LE length, the WAD, u32 LE length, the demo. stdout: the calls to the
+// sound card, one a line, as tools/sound/rl_sound.h writes C's (sounds by number).
+#![targets("x86_64-linux")]
+
+use game::Step;
+
+fn number(out: &mut Vec<u8>, value: i32) {
+    if value >= 10 { number(out, value / 10); }
+    out.push(b'0' + (value % 10) as u8);
+}
+
+fn show(out: &mut Vec<u8>, m: &mut sound::Mixer, now: i32) {
+    for c in &m.card {
+        number(out, now);
+        let (name, n): (&[u8], usize) = match c[0] { 1 => (b" start", 5), 2 => (b" stop", 1), 3 => (b" move", 4), 4 => (b" music", 2), 5 => (b" pause", 0), _ => (b" resume", 0) };
+        for b in name { out.push(*b); }
+        // music: song and loop come after the unused channel
+        let from = if c[0] == 4 { 2 } else { 1 };
+        for k in from..from + n {
+            if c[0] == 3 && k == 2 { continue; }
+            out.push(b' ');
+            number(out, c[k] as i32);
+        }
+        out.push(b'\n');
+    }
+    m.card = Vec::new();
+}
+
+fn u32_at(b: &[u8], i: usize) -> usize { b[i] as usize + 256 * (b[i + 1] as usize) + 65536 * (b[i + 2] as usize) + 16777216 * (b[i + 3] as usize) }
+
+#[unconfined]
+fn main() {
+    let mut input = Vec::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        match std::io::read(0, &mut buf) { Ok(0) => break, Ok(n) => { for k in 0..n { input.push(buf[k]); } } Err(_) => break }
+    }
+    let n = u32_at(&input, 0);
+    let bytes = &input[4..4 + n];
+    let k = u32_at(&input, 4 + n);
+    let mut demo = Vec::new();
+    for b in &input[8 + n..8 + n + k] { demo.push(*b); }
+    let wad = match wad::parse(bytes) { Some(w) => w, None => return };
+    let mut m = sound::new_mixer(bytes, &wad);
+    let mut d = match game::start(bytes, &wad, demo) { Some(d) => d, None => return };
+    let mut out = Vec::new();
+    loop {
+        match d.step(bytes, &wad) {
+            Step::Tic(t) => {
+                let e = d.game.take_sounds();
+                m.hear(&e, t);
+                show(&mut out, &mut m, t);
+                m.update(&d.game, t + 1);
+                show(&mut out, &mut m, t + 1);
+            }
+            Step::Frame(_, t) => {
+                let e = d.game.take_sounds();
+                m.hear(&e, t);
+                show(&mut out, &mut m, t);
+            }
+            Step::Ended(_) => break,
+        }
+    }
+    let _ = std::io::write_all(1, &out);
+}

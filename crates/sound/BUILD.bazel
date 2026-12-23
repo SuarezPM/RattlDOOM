@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "sound",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/level",
+        "//crates/play",
+        "//crates/wad",
+        "@rattle//library/std",
+    ],
+)

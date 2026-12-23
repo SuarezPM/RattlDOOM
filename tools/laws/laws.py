@@ -30,7 +30,7 @@ C = {  # (function, clause) -> rule; "" is an unnamed clause, "requires" a preco
  ("credit", "requires"): 9, ("credit", "one"): 9, ("credit", "others"): 9, ("credit", "rest"): 9, ("count_kill", "rest"): 9, ("select", "same"): 9, ("select", "now"): 9, ("select", "rest"): 9,
  ("blast", "reach"): 10, ("blast", "near"): 10, ("blast", "bounded"): 10,
  **{("travel", c): 11 for c in ("top", "bottom", "arrives", "rises", "sinks", "steady")},
- **{(f, "quiet"): 12 for f in ("point_to_angle2", "heard", "start_sound", "mobj_sound")},
+ **{(f, "quiet"): 12 for f in ("point_to_angle2", "heard", "pitch_of", "start_sound", "mobj_sound")},
 }
 def clauses():
     out = []

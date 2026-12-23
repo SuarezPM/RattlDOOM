@@ -9,6 +9,7 @@ ghost { from native.List use get_elem? };
 
 pub mod finale;
 pub mod inter;
+pub mod sound;
 pub mod spec;
 
 use fixed::{fixed_div, fixed_mul};
@@ -232,6 +233,11 @@ pub struct Game {
     pub slide_mo: usize,
     pub slide_best: i32,
     pub slide_line: usize,
+    /// What the game asked of the sound card since sound::take_sounds, and snd_SfxVolume (0 to 120).
+    pub sounds: Vec<sound::Event>,
+    pub sfx_volume: i32,
+    /// paused: P_Ticker doesn't run.
+    pub paused: bool,
 }
 
 /// The globals of p_map.c's line attacks and p_maputl.c's trace.
@@ -808,7 +814,7 @@ impl Game {
             };
             // MT_SPIDER (19) and MT_CYBORG (21) are heard everywhere: S_StartSound(NULL, …).
             if mo.mtype == 19 || mo.mtype == 21 {
-                self.start_sound(None, false, sound);
+                self.start_sound(-1, None, sound);
             } else {
                 self.mobj_sound(actor, sound);
             }
@@ -867,7 +873,7 @@ impl Game {
                 death
             };
             if m.mtype == 19 || m.mtype == 21 {
-                self.start_sound(None, false, sound);
+                self.start_sound(-1, None, sound);
             } else {
                 self.mobj_sound(i, sound);
             }
@@ -966,52 +972,59 @@ impl Game {
         }
     }
 
-    /// S_AdjustSoundParams: whether the console player hears a sound made at (sx, sy).
+    /// S_AdjustSoundParams for the console player: volume and separation, or None if the sound at (sx, sy) isn't heard.
     #[total]
-    fn heard(&mut self, sx: i32, sy: i32) -> bool
+    fn heard(&mut self, sx: i32, sy: i32) -> Option<(i32, i32)>
         ensures quiet { specs.quiet self.old self.new }
     {
         let listener = match self.mobj(self.console_mo()) {
             Some(m) => m,
-            None => return false,
+            None => return None,
         };
-        let adx = cabs(listener.x.wrapping_sub(sx));
-        let ady = cabs(listener.y.wrapping_sub(sy));
-        let small = if adx < ady { adx } else { ady };
-        let dist = adx.wrapping_add(ady).wrapping_sub(small >> 1);
-        let clip = 1200 * FRACUNIT;
-        // Map 8 of an episode has no cut-off, and a volume of at least 15.
-        if dist > clip && self.gamemap != 8 {
-            return false;
-        }
+        let (vol, sep) = sound::adjust(listener.x, listener.y, listener.angle, sx, sy, self.gamemap, self.sfx_volume);
         self.point_to_angle2(listener.x, listener.y, sx, sy);
-        let vol = if dist < 200 * FRACUNIT { 64 } else { 64 * (clip.wrapping_sub(dist) >> 16) / 1000 };
-        vol > 0 || self.gamemap == 8
+        let sep = if sx == listener.x && sy == listener.y { sound::NORM_SEP } else { sep };
+        if vol > 0 { Some((vol, sep)) } else { None }
     }
 
-    /// S_StartSound with sound off still does this much: for a source other than the listener, the distance
-    /// cut-off and R_PointToAngle2 from the listener (which moves viewx/viewy); then, if audible, one M_Random
-    /// for the pitch (none for sfx_itemup and sfx_tink). snd_SfxVolume is 64 (sfxVolume 8, the default).
+    /// The pitch of a sound, which draws one M_Random unless it is sfx_itemup or sfx_tink.
     #[total]
-    fn start_sound(&mut self, origin: Option<(i32, i32)>, from_player: bool, sfx: i32)
+    fn pitch_of(&mut self, sfx: i32) -> i32
+        ensures quiet { specs.quiet self.old self.new }
+    {
+        // sfx_chgun is a link to the pistol's sound with its own pitch.
+        let mut pitch = if sfx == 86 { 150 } else { 127 };
+        if sfx >= 10 && sfx <= 13 {
+            pitch = pitch + 8 - (self.world.rng.m_random() & 15) as i32;
+        } else if sfx != 32 && sfx != 87 {
+            pitch = pitch + 16 - (self.world.rng.m_random() & 31) as i32;
+        }
+        pitch
+    }
+
+    /// S_StartSound up to the choice of a channel: who hears it and how, and the random pitch (none for sfx_itemup and
+    /// sfx_tink). `from` is the origin (sound::Event) and `at` its place, None for the listener's own sounds.
+    #[total]
+    fn start_sound(&mut self, from: i32, at: Option<(i32, i32)>, sfx: i32)
         ensures quiet { specs.quiet self.old self.new }
     {
         if sfx < 1 {
             return;
         }
-        if !from_player {
-            match origin {
-                Some((sx, sy)) => {
-                    if !self.heard(sx, sy) {
-                        return;
-                    }
+        let mut vol = self.sfx_volume;
+        let mut sep = sound::NORM_SEP;
+        match at {
+            Some((sx, sy)) => match self.heard(sx, sy) {
+                Some((v, s)) => {
+                    vol = v;
+                    sep = s;
                 }
-                None => {}
-            }
+                None => return,
+            },
+            None => {}
         }
-        if sfx != 32 && sfx != 87 {
-            self.world.rng.m_random();
-        }
+        let pitch = self.pitch_of(sfx);
+        self.sounds.push(sound::Event { op: sound::START, origin: from, id: sfx, vol, sep, pitch });
     }
 
     /// S_StartSound from a mobj (NULL-origin sounds pass None).
@@ -1023,8 +1036,8 @@ impl Game {
             Some(m) => m,
             None => return,
         };
-        let from_player = i == self.console_mo();
-        self.start_sound(Some((m.x, m.y)), from_player, sfx);
+        let at = if i == self.console_mo() { None } else { Some((m.x, m.y)) };
+        self.start_sound(idx(i), at, sfx);
     }
 
     /// A_Chase.
@@ -1824,6 +1837,7 @@ impl Game {
         if i < self.world.mobjs.len() {
             let t = self.world.mobjs[i].thinker;
             self.world.thinkers.remove(t);
+            self.sounds.push(sound::Event { op: sound::STOP, origin: idx(i), id: 0, vol: 0, sep: 0, pitch: 0 });
         }
     }
 
@@ -2593,7 +2607,7 @@ impl Game {
             let _ = self.give_ammo(ammo, 2);
             self.player.pendingweapon = w;
             if self.cp == self.consoleplayer {
-                self.start_sound(None, false, 33);
+                self.start_sound(-1, None, 33);
             }
             return false;
         }
@@ -2853,7 +2867,7 @@ impl Game {
         self.remove_mobj(special);
         self.player.bonuscount = self.player.bonuscount.wrapping_add(6);
         if self.cp == self.consoleplayer {
-            self.start_sound(None, false, sound);
+            self.start_sound(-1, None, sound);
         }
     }
 
@@ -4918,6 +4932,24 @@ impl Game {
         self.demo_p = p + 4;
     }
 
+    /// P_Ticker.
+    #[never_panics]
+    fn p_ticker(&mut self) {
+        let mut k = 0;
+        while k < 4 {
+            if self.world.playeringame[k] {
+                self.select(k);
+                self.player_think();
+            }
+            k += 1;
+        }
+        self.select(self.consoleplayer);
+        self.run_thinkers();
+        self.select(self.consoleplayer);
+        self.update_specials();
+        self.leveltime = self.leveltime.wrapping_add(1);
+    }
+
     /// G_Ticker for a level in demo playback: the ticcmd, P_Ticker, then ST_Ticker's one M_Random.
     #[never_panics]
     pub fn tick(&mut self, bytes: &[u8], wad: &wad::Wad) {
@@ -4963,6 +4995,14 @@ impl Game {
             }
             k += 1;
         }
+        // G_Ticker's special buttons: BTS_PAUSE.
+        let mut k = 0;
+        while k < 4 {
+            if self.world.playeringame[k] && self.player_of(k).cmd.buttons & (BT_SPECIAL | 3) == BT_SPECIAL | 1 {
+                self.toggle_pause();
+            }
+            k += 1;
+        }
         if self.gamestate == inter::GS_INTERMISSION {
             self.inter_ticker();
             return;
@@ -4971,19 +5011,9 @@ impl Game {
             self.finale_ticker();
             return;
         }
-        let mut k = 0;
-        while k < 4 {
-            if self.world.playeringame[k] {
-                self.select(k);
-                self.player_think();
-            }
-            k += 1;
+        if !self.paused {
+            self.p_ticker();
         }
-        self.select(self.consoleplayer);
-        self.run_thinkers();
-        self.select(self.consoleplayer);
-        self.update_specials();
-        self.leveltime = self.leveltime.wrapping_add(1);
         // ST_Ticker: st_randomnumber = M_Random(); the face (crates/hud) reads it.
         self.st_randomnumber = self.world.rng.m_random() as i32;
     }
@@ -5086,7 +5116,11 @@ pub fn start(bytes: &[u8], wad: &wad::Wad, demo: Vec<u8>) -> Option<Game> {
         slide_mo: 0,
         slide_best: 0,
         slide_line: 0,
+        sounds: Vec::new(),
+        sfx_volume: 64,
+        paused: false,
     };
+    game.sounds_of_level();
     for _ in 0..nlines {
         game.line_validcount.push(0);
     }
@@ -5161,6 +5195,8 @@ impl Game {
         self.spechit = Vec::new();
         self.intercepts = Vec::new();
         self.bodyqueslot = 0;
+        self.sounds_of_level();
+        self.paused = false;
         self.leveltime = 0;
         self.junk_tag = 0;
         self.gameaction = 0;

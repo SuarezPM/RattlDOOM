@@ -210,6 +210,7 @@ No creature, player, door or random number of the game.
 ```
 point_to_angle2 ensures quiet: specs.quiet self.old self.new
 heard ensures quiet: specs.quiet self.old self.new
+pitch_of ensures quiet: specs.quiet self.old self.new
 start_sound ensures quiet: specs.quiet self.old self.new
 mobj_sound ensures quiet: specs.quiet self.old self.new
 ```

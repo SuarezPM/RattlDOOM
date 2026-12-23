@@ -1,0 +1,86 @@
+// What a sound is before a card plays it (s_sound.c of Chocolate Doom 3.1.1, GPL-2.0-or-later): S_AdjustSoundParams and the
+// list of what the game asked for. crates/sound keeps the channels.
+use fixed::fixed_mul;
+
+use crate::{cabs, finesine, point_to_angle, Game, ANGLETOFINESHIFT, FRACUNIT};
+
+pub const START: u8 = 0;
+pub const STOP: u8 = 1;
+pub const LEVEL: u8 = 2;
+pub const MUSIC: u8 = 3;
+pub const PAUSE: u8 = 4;
+pub const RESUME: u8 = 5;
+
+/// `op` START: sound `id` from `origin` at a volume of 0 to 127, `sep` 0 (right) to 255 (left) and a pitch around 127.
+/// STOP: whatever `origin` plays. LEVEL: everything (S_Start). MUSIC: song `id`, for ever if `vol` is 1.
+/// Origins: a mobj's index, -1 for NULL, -2 - s for the middle of sector s.
+#[derive(Clone, Copy, Drop)]
+pub struct Event {
+    pub op: u8,
+    pub origin: i32,
+    pub id: i32,
+    pub vol: i32,
+    pub sep: i32,
+    pub pitch: i32,
+}
+
+pub const NORM_SEP: i32 = 128;
+const CLIP: i32 = 1200 * FRACUNIT;
+const CLOSE: i32 = 200 * FRACUNIT;
+
+/// S_AdjustSoundParams: volume (0 or less: not heard) and separation of a sound at (sx, sy) for a listener at (lx, ly) facing `la`.
+#[total]
+pub fn adjust(lx: i32, ly: i32, la: u32, sx: i32, sy: i32, gamemap: i32, volume: i32) -> (i32, i32)
+{
+    let adx = cabs(lx.wrapping_sub(sx));
+    let ady = cabs(ly.wrapping_sub(sy));
+    let small = if adx < ady { adx } else { ady };
+    let dist = adx.wrapping_add(ady).wrapping_sub(small >> 1);
+    // Map 8 of an episode has no cut-off, and a volume of at least 15.
+    if dist > CLIP && gamemap != 8 {
+        return (0, NORM_SEP);
+    }
+    let angle = point_to_angle(lx, ly, sx, sy);
+    let angle = if angle > la { angle.wrapping_sub(la) } else { angle.wrapping_add(0xffffffffu32.wrapping_sub(la)) };
+    let sep = 128i32.wrapping_sub(fixed_mul(96 * FRACUNIT, finesine(angle >> ANGLETOFINESHIFT)) >> 16);
+    let vol = if dist < CLOSE {
+        volume
+    } else if gamemap == 8 {
+        let d = if dist > CLIP { CLIP } else { dist };
+        15i32.wrapping_add(volume.wrapping_sub(15).wrapping_mul(CLIP.wrapping_sub(d) >> 16) / 1000)
+    } else {
+        volume.wrapping_mul(CLIP.wrapping_sub(dist) >> 16) / 1000
+    };
+    (vol, sep)
+}
+
+impl Game {
+    /// S_ChangeMusic.
+    #[total]
+    pub fn change_music(&mut self, song: i32, looping: bool) {
+        self.sounds.push(Event { op: MUSIC, origin: -1, id: song, vol: if looping { 1 } else { 0 }, sep: 0, pitch: 0 });
+    }
+
+    /// S_Start: silence, then the level's song.
+    #[total]
+    pub fn sounds_of_level(&mut self) {
+        self.sounds.push(Event { op: LEVEL, origin: -1, id: 0, vol: 0, sep: 0, pitch: 0 });
+        let m = if self.gamemap >= 1 && self.gamemap <= 9 { self.gamemap } else { 1 };
+        let e = if self.gameepisode >= 1 && self.gameepisode <= 4 { self.gameepisode } else { 1 };
+        let song = if e < 4 { (e - 1) * 9 + m } else { [22, 20, 21, 5, 16, 13, 15, 14, 9][(m - 1) as usize] };
+        self.change_music(song, true);
+    }
+
+    /// BTS_PAUSE.
+    #[total]
+    pub fn toggle_pause(&mut self) {
+        self.paused = !self.paused;
+        self.sounds.push(Event { op: if self.paused { PAUSE } else { RESUME }, origin: -1, id: 0, vol: 0, sep: 0, pitch: 0 });
+    }
+
+    /// What was asked for since the last call.
+    #[total]
+    pub fn take_sounds(&mut self) -> Vec<Event> {
+        std::mem::replace(&mut self.sounds, Vec::new())
+    }
+}

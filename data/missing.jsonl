@@ -1,4 +1,4 @@
-{"id": "sound", "c_file": "s_sound.c", "what": "S_StartSound's mixing parameters, S_UpdateSounds, S_StopSound, channels", "task": "RL-T062", "status": "missing"}
+{"id": "sound", "c_file": "s_sound.c", "what": "S_StartSound's mixing parameters, S_UpdateSounds, S_StopSound, channels", "task": "RL-T062", "status": "ported"}
 {"id": "music", "c_file": "s_sound.c", "what": "S_ChangeMusic, S_StartMusic, S_PauseSound, S_ResumeSound", "task": "RL-T063", "status": "missing"}
 {"id": "save", "c_file": "p_saveg.c, g_game.c", "what": "G_DoSaveGame, G_DoLoadGame, all of p_saveg.c", "task": "RL-T064", "status": "missing"}
 {"id": "save-menus", "c_file": "m_menu.c", "what": "M_DrawLoad, M_DrawSave, M_SaveSelect, M_LoadSelect, quicksave, quickload", "task": "RL-T066", "status": "missing"}
@@ -15,3 +15,4 @@
 {"id": "recording-options", "c_file": "d_main.c, g_game.c", "what": "command-line switches of Chocolate Doom, joystick, screenshots, ENDOOM, statdump", "task": "", "status": "excluded"}
 {"id": "dehacked-files", "c_file": "deh_*.c", "what": "loading other DEHACKED patches; Freedoom's own is applied when tables are generated", "task": "", "status": "excluded"}
 {"id": "dead-code", "c_file": "p_doors.c, f_wipe.c", "what": "code that C never calls: sliding doors, the colour wipe", "task": "", "status": "excluded"}
+{"id": "pause", "c_file": "g_game.c, p_tick.c", "what": "BTS_PAUSE: the game stops, the view and the music with it", "task": "RL-T062", "status": "ported"}

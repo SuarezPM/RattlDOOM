@@ -372,7 +372,7 @@ impl Game {
     fn sector_sound(&mut self, sec: usize, sfx: i32) {
         if sec < self.level.sectors.len() {
             let s = self.sec_u(sec);
-            self.start_sound(Some((s.soundorg_x, s.soundorg_y)), false, sfx);
+            self.start_sound((-2i32).wrapping_sub(crate::idx(sec)), Some((s.soundorg_x, s.soundorg_y)), sfx);
         }
     }
 
@@ -769,7 +769,7 @@ impl Game {
             return true;
         }
         self.player.message = msg;
-        self.start_sound(None, false, 34);
+        self.start_sound(-1, None, 34);
         false
     }
 
@@ -2045,7 +2045,7 @@ impl Game {
         if so >= 0 {
             self.sector_sound(so as usize, sound);
         } else {
-            self.start_sound(None, false, sound);
+            self.start_sound(-1, None, sound);
         }
     }
 

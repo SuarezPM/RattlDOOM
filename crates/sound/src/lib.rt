@@ -1,0 +1,347 @@
+// The channels of the sound card (s_sound.c of Chocolate Doom 3.1.1, GPL-2.0-or-later): S_StartSound's choice of a channel,
+// S_StopSound, S_UpdateSounds and S_Start. The card itself is outside (tools/live/shim.c): it gets the calls that C makes to
+// i_sound.h, as records of six bytes. A sound ends when its lump would, counted in tics of 1/35 s.
+#![targets("x86_64-linux")]
+
+use play::sound::{adjust, Event, LEVEL, MUSIC, NORM_SEP, PAUSE, START, STOP};
+use play::Game;
+
+/// S_sfx: name (without "DS"), its length, priority. 86 (chgun) plays the lump of 1 (pistol).
+const SFX: [([u8; 6], usize, i32); 109] = [
+    ([110, 111, 110, 101, 0, 0], 4, 0),
+    ([112, 105, 115, 116, 111, 108], 6, 64),
+    ([115, 104, 111, 116, 103, 110], 6, 64),
+    ([115, 103, 99, 111, 99, 107], 6, 64),
+    ([100, 115, 104, 116, 103, 110], 6, 64),
+    ([100, 98, 111, 112, 110, 0], 5, 64),
+    ([100, 98, 99, 108, 115, 0], 5, 64),
+    ([100, 98, 108, 111, 97, 100], 6, 64),
+    ([112, 108, 97, 115, 109, 97], 6, 64),
+    ([98, 102, 103, 0, 0, 0], 3, 64),
+    ([115, 97, 119, 117, 112, 0], 5, 64),
+    ([115, 97, 119, 105, 100, 108], 6, 118),
+    ([115, 97, 119, 102, 117, 108], 6, 64),
+    ([115, 97, 119, 104, 105, 116], 6, 64),
+    ([114, 108, 97, 117, 110, 99], 6, 64),
+    ([114, 120, 112, 108, 111, 100], 6, 70),
+    ([102, 105, 114, 115, 104, 116], 6, 70),
+    ([102, 105, 114, 120, 112, 108], 6, 70),
+    ([112, 115, 116, 97, 114, 116], 6, 100),
+    ([112, 115, 116, 111, 112, 0], 5, 100),
+    ([100, 111, 114, 111, 112, 110], 6, 100),
+    ([100, 111, 114, 99, 108, 115], 6, 100),
+    ([115, 116, 110, 109, 111, 118], 6, 119),
+    ([115, 119, 116, 99, 104, 110], 6, 78),
+    ([115, 119, 116, 99, 104, 120], 6, 78),
+    ([112, 108, 112, 97, 105, 110], 6, 96),
+    ([100, 109, 112, 97, 105, 110], 6, 96),
+    ([112, 111, 112, 97, 105, 110], 6, 96),
+    ([118, 105, 112, 97, 105, 110], 6, 96),
+    ([109, 110, 112, 97, 105, 110], 6, 96),
+    ([112, 101, 112, 97, 105, 110], 6, 96),
+    ([115, 108, 111, 112, 0, 0], 4, 78),
+    ([105, 116, 101, 109, 117, 112], 6, 78),
+    ([119, 112, 110, 117, 112, 0], 5, 78),
+    ([111, 111, 102, 0, 0, 0], 3, 96),
+    ([116, 101, 108, 101, 112, 116], 6, 32),
+    ([112, 111, 115, 105, 116, 49], 6, 98),
+    ([112, 111, 115, 105, 116, 50], 6, 98),
+    ([112, 111, 115, 105, 116, 51], 6, 98),
+    ([98, 103, 115, 105, 116, 49], 6, 98),
+    ([98, 103, 115, 105, 116, 50], 6, 98),
+    ([115, 103, 116, 115, 105, 116], 6, 98),
+    ([99, 97, 99, 115, 105, 116], 6, 98),
+    ([98, 114, 115, 115, 105, 116], 6, 94),
+    ([99, 121, 98, 115, 105, 116], 6, 92),
+    ([115, 112, 105, 115, 105, 116], 6, 90),
+    ([98, 115, 112, 115, 105, 116], 6, 90),
+    ([107, 110, 116, 115, 105, 116], 6, 90),
+    ([118, 105, 108, 115, 105, 116], 6, 90),
+    ([109, 97, 110, 115, 105, 116], 6, 90),
+    ([112, 101, 115, 105, 116, 0], 5, 90),
+    ([115, 107, 108, 97, 116, 107], 6, 70),
+    ([115, 103, 116, 97, 116, 107], 6, 70),
+    ([115, 107, 101, 112, 99, 104], 6, 70),
+    ([118, 105, 108, 97, 116, 107], 6, 70),
+    ([99, 108, 97, 119, 0, 0], 4, 70),
+    ([115, 107, 101, 115, 119, 103], 6, 70),
+    ([112, 108, 100, 101, 116, 104], 6, 32),
+    ([112, 100, 105, 101, 104, 105], 6, 32),
+    ([112, 111, 100, 116, 104, 49], 6, 70),
+    ([112, 111, 100, 116, 104, 50], 6, 70),
+    ([112, 111, 100, 116, 104, 51], 6, 70),
+    ([98, 103, 100, 116, 104, 49], 6, 70),
+    ([98, 103, 100, 116, 104, 50], 6, 70),
+    ([115, 103, 116, 100, 116, 104], 6, 70),
+    ([99, 97, 99, 100, 116, 104], 6, 70),
+    ([115, 107, 108, 100, 116, 104], 6, 70),
+    ([98, 114, 115, 100, 116, 104], 6, 32),
+    ([99, 121, 98, 100, 116, 104], 6, 32),
+    ([115, 112, 105, 100, 116, 104], 6, 32),
+    ([98, 115, 112, 100, 116, 104], 6, 32),
+    ([118, 105, 108, 100, 116, 104], 6, 32),
+    ([107, 110, 116, 100, 116, 104], 6, 32),
+    ([112, 101, 100, 116, 104, 0], 5, 32),
+    ([115, 107, 101, 100, 116, 104], 6, 32),
+    ([112, 111, 115, 97, 99, 116], 6, 120),
+    ([98, 103, 97, 99, 116, 0], 5, 120),
+    ([100, 109, 97, 99, 116, 0], 5, 120),
+    ([98, 115, 112, 97, 99, 116], 6, 100),
+    ([98, 115, 112, 119, 108, 107], 6, 100),
+    ([118, 105, 108, 97, 99, 116], 6, 100),
+    ([110, 111, 119, 97, 121, 0], 5, 78),
+    ([98, 97, 114, 101, 120, 112], 6, 60),
+    ([112, 117, 110, 99, 104, 0], 5, 64),
+    ([104, 111, 111, 102, 0, 0], 4, 70),
+    ([109, 101, 116, 97, 108, 0], 5, 70),
+    ([99, 104, 103, 117, 110, 0], 5, 64),
+    ([116, 105, 110, 107, 0, 0], 4, 60),
+    ([98, 100, 111, 112, 110, 0], 5, 100),
+    ([98, 100, 99, 108, 115, 0], 5, 100),
+    ([105, 116, 109, 98, 107, 0], 5, 100),
+    ([102, 108, 97, 109, 101, 0], 5, 32),
+    ([102, 108, 97, 109, 115, 116], 6, 32),
+    ([103, 101, 116, 112, 111, 119], 6, 60),
+    ([98, 111, 115, 112, 105, 116], 6, 70),
+    ([98, 111, 115, 99, 117, 98], 6, 70),
+    ([98, 111, 115, 115, 105, 116], 6, 70),
+    ([98, 111, 115, 112, 110, 0], 5, 70),
+    ([98, 111, 115, 100, 116, 104], 6, 70),
+    ([109, 97, 110, 97, 116, 107], 6, 70),
+    ([109, 97, 110, 100, 116, 104], 6, 70),
+    ([115, 115, 115, 105, 116, 0], 5, 70),
+    ([115, 115, 100, 116, 104, 0], 5, 70),
+    ([107, 101, 101, 110, 112, 110], 6, 70),
+    ([107, 101, 101, 110, 100, 116], 6, 70),
+    ([115, 107, 101, 97, 99, 116], 6, 70),
+    ([115, 107, 101, 115, 105, 116], 6, 70),
+    ([115, 107, 101, 97, 116, 107], 6, 70),
+    ([114, 97, 100, 105, 111, 0], 5, 60),
+];
+
+#[derive(Clone, Copy, Drop)]
+struct Channel {
+    /// The sound, or 0 if the channel is free.
+    id: i32,
+    origin: i32,
+    /// The tic at which the card is done with it.
+    end: i32,
+}
+
+/// Records: a call and its arguments. CARD_START channel sound volume separation pitch, CARD_STOP channel,
+/// CARD_MOVE channel 0 volume separation, CARD_MUSIC song loop, CARD_PAUSE, CARD_RESUME.
+pub const CARD_START: u8 = 1;
+pub const CARD_STOP: u8 = 2;
+pub const CARD_MOVE: u8 = 3;
+pub const CARD_MUSIC: u8 = 4;
+pub const CARD_PAUSE: u8 = 5;
+pub const CARD_RESUME: u8 = 6;
+
+#[derive(Drop)]
+pub struct Mixer {
+    channels: [Channel; 8],
+    /// How many tics each sound lasts.
+    tics: [i32; 109],
+    song: i32,
+    song_paused: bool,
+    /// The calls since they were last taken.
+    pub card: Vec<[u8; 6]>,
+}
+
+/// A number as a byte, held between 0 and `top` (CheckVolumeSeparation, Clamp).
+#[total]
+fn byte(v: i32, top: i32) -> u8
+    requires { (pos 0 ≤ℤ top) × (top ≤ℤ pos 255) }
+    ensures { pos result ≤ℤ top }
+{
+    if v < 0 { 0 } else if v > top { top as u8 } else { v as u8 }
+}
+
+/// The length in tics of a sound's lump: its rate and number of samples are in its header.
+#[never_panics]
+fn lasts(bytes: &[u8], wad: &wad::Wad, id: usize) -> i32 {
+    let row = SFX[if id == 86 { 1 } else if id < 109 { id } else { 0 }];
+    let mut name = Vec::new();
+    name.push(b'D');
+    name.push(b'S');
+    let mut k = 0;
+    while k < row.1 && k < 6 {
+        name.push(row.0[k]);
+        k += 1;
+    }
+    let lump = match wad::check_num_for_name(wad, &name) {
+        Some(l) => l,
+        None => return 0,
+    };
+    let data = match level::lump_bytes(bytes, wad, lump) {
+        Some(d) => d,
+        None => return 0,
+    };
+    if data.len() < 8 {
+        return 0;
+    }
+    let rate = data[2] as u64 + 256 * (data[3] as u64);
+    let samples = data[4] as u64 + 256 * (data[5] as u64) + 65536 * (data[6] as u64) + 16777216 * (data[7] as u64);
+    if rate == 0 {
+        return 0;
+    }
+    let tics = (samples * 35 + rate - 1) / rate;
+    if tics < 1000000 { tics as i32 } else { 1000000 }
+}
+
+#[never_panics]
+pub fn new_mixer(bytes: &[u8], wad: &wad::Wad) -> Mixer {
+    let mut tics = [0; 109];
+    let mut k = 1;
+    while k < 109 {
+        tics[k] = lasts(bytes, wad, k);
+        k += 1;
+    }
+    Mixer { channels: [Channel { id: 0, origin: -1, end: 0 }; 8], tics, song: 0, song_paused: false, card: Vec::new() }
+}
+
+#[total]
+fn priority(id: i32) -> i32 {
+    if id >= 0 && id < 109 { SFX[id as usize].2 } else { 0 }
+}
+
+impl Mixer {
+    #[total]
+    fn call(&mut self, op: u8, channel: usize, a: u8, b: u8, c: u8, d: u8) {
+        self.card.push([op, if channel < 8 { channel as u8 } else { 0 }, a, b, c, d]);
+    }
+
+    /// S_StopChannel: the card is told only if the sound still plays.
+    #[total]
+    fn stop_channel(&mut self, c: usize, now: i32) {
+        if c < 8 && self.channels[c].id != 0 {
+            if now < self.channels[c].end {
+                self.call(CARD_STOP, c, 0, 0, 0, 0);
+            }
+            self.channels[c] = Channel { id: 0, origin: -1, end: 0 };
+        }
+    }
+
+    /// S_StopSound.
+    #[total]
+    fn stop_sound(&mut self, origin: i32, now: i32) {
+        for c in 0..8 {
+            if self.channels[c].id != 0 && self.channels[c].origin == origin {
+                self.stop_channel(c, now);
+                return;
+            }
+        }
+    }
+
+    /// S_GetChannel: a free one, or the origin's own, or the first whose sound matters no more than this one.
+    #[total]
+    fn get_channel(&mut self, origin: i32, id: i32, now: i32) -> Option<usize> {
+        for c in 0..8 {
+            if self.channels[c].id == 0 {
+                return Some(c);
+            }
+            if origin != -1 && self.channels[c].origin == origin {
+                self.stop_channel(c, now);
+                return Some(c);
+            }
+        }
+        for c in 0..8 {
+            if priority(self.channels[c].id) >= priority(id) {
+                self.stop_channel(c, now);
+                return Some(c);
+            }
+        }
+        None
+    }
+
+    /// The end of S_StartSound.
+    #[total]
+    fn start(&mut self, e: Event, now: i32) {
+        self.stop_sound(e.origin, now);
+        match self.get_channel(e.origin, e.id, now) {
+            Some(c) => {
+                if c < 8 {
+                    let t = if e.id >= 0 && e.id < 109 { self.tics[e.id as usize] } else { 0 };
+                    self.channels[c] = Channel { id: e.id, origin: e.origin, end: now.wrapping_add(t) };
+                    self.call(CARD_START, c, byte(e.id, 255), byte(e.vol, 127), byte(e.sep, 254), byte(e.pitch, 255));
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// What the game asked for during the tic `now`.
+    #[total]
+    pub fn hear(&mut self, events: &[Event], now: i32) {
+        for &e in events {
+            if e.op == START {
+                self.start(e, now);
+            } else if e.op == STOP {
+                self.stop_sound(e.origin, now);
+            } else if e.op == LEVEL {
+                for c in 0..8 {
+                    self.stop_channel(c, now);
+                }
+                self.song_paused = false;
+            } else if e.op == MUSIC {
+                if e.id != self.song {
+                    self.song = e.id;
+                    self.call(CARD_MUSIC, 0, byte(e.id, 255), byte(e.vol, 1), 0, 0);
+                }
+            } else if e.op == PAUSE {
+                if self.song != 0 && !self.song_paused {
+                    self.song_paused = true;
+                    self.call(CARD_PAUSE, 0, 0, 0, 0, 0);
+                }
+            } else if self.song != 0 && self.song_paused {
+                self.song_paused = false;
+                self.call(CARD_RESUME, 0, 0, 0, 0, 0);
+            }
+        }
+    }
+
+    /// S_UpdateSounds: sounds that ended free their channel; the others follow their source and the listener.
+    #[total]
+    pub fn update(&mut self, g: &Game, now: i32) {
+        let me = g.player_of(g.consoleplayer).mo;
+        if me >= g.world.mobjs.len() {
+            return;
+        }
+        let l = g.world.mobjs[me];
+        for c in 0..8 {
+            let ch = self.channels[c];
+            if ch.id == 0 {
+                continue;
+            }
+            if now >= ch.end {
+                self.stop_channel(c, now);
+                continue;
+            }
+            let at = if ch.origin >= 0 {
+                let i = ch.origin as usize;
+                if i != me && i < g.world.mobjs.len() { Some((g.world.mobjs[i].x, g.world.mobjs[i].y)) } else { None }
+            } else if ch.origin <= -2 {
+                let s = (-2i32).wrapping_sub(ch.origin);
+                if s >= 0 && (s as usize) < g.level.sectors.len() {
+                    let s = g.level.sectors[s as usize];
+                    Some((s.soundorg_x, s.soundorg_y))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            match at {
+                Some((x, y)) => {
+                    let (vol, sep) = adjust(l.x, l.y, l.angle, x, y, g.gamemap, g.sfx_volume);
+                    if vol > 0 {
+                        self.call(CARD_MOVE, c, 0, byte(vol, 127), byte(sep, 254), 0);
+                    } else {
+                        self.stop_channel(c, now);
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+}

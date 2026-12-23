@@ -126,3 +126,15 @@
 - Not applied, since they need long runs: summaries as a controlled variable, unknown C code, a large port by models of other makers. "Contract laundering" isn't in our data: the paper reports the opposite.
 - RL-T050 closed: the owner played a session with the proved `rattlive` (62 s, E1M1). Equal to C: 2,166 tics, 2,165 frames (RL-C38). It has no shot; the fire key works with simulated key presses under X11 (left and right Ctrl, also while walking), and wasn't tried by us on the owner's Wayland desktop.
 - A second session by the owner (46 s, 158 tics of fire, ends in death): equal to C on 1,611 tics and 1,610 frames. The fire key works on the owner's desktop.
+
+## 2026-12-23: v2 begins (branch v2, local)
+
+- Plan: lab/drafts/RL-v2-plan.md, approved by the owner. Record in data/v2/ (tools/v2/log.py), before any work.
+- S1, door pilot: 5 minutes from the first contract to a build that refuses mutant 186.
+- S2: 15 candidate rules asked of C on 528 sessions (tools/laws). Three are false as said (1n, 10n, 4), one half (6). Twelve proved in about 35 minutes; LAWS.md. What a rule can't do:
+  cross Doom's state table, which is read at run time. So rules stand where a thing is decided, or on the player's record.
+- An invariant on the whole Game opened 60 goals in 24 functions and was dropped; the one on Player opened 9 in 6.
+- S3: plan of analysis and 300 new mutants frozen at 6661f9d (experiments/v2/PLAN.md); the batch runs from copies.
+- S4, sound and music (T062, T063): play::sound, crates/sound. The calls to the sound card equal C's at the first comparison: 76 sessions, 297,863 calls; with exits, intermissions and
+  endings 72 sessions, 28,501 calls. A planted error is noticed at the second call.
+- Omission found in v1: the pause button of a demo. C stops the game; we went on. Ported; two demos with 192 and 59 presses equal C in state and sound.

@@ -392,6 +392,9 @@ impl Game {
     #[never_panics]
     pub fn inter_ticker(&mut self) {
         self.inter.bcnt = self.inter.bcnt.wrapping_add(1);
+        if self.inter.bcnt == 1 {
+            self.change_music(28, true);
+        }
         self.check_for_accelerate();
         if self.inter.state == STAT_COUNT {
             self.update_stats();
@@ -444,7 +447,7 @@ impl Game {
             self.inter.cnt_secret = secret;
             self.inter.cnt_time = time;
             self.inter.cnt_par = par;
-            self.start_sound(None, false, SFX_BAREXP);
+            self.start_sound(-1, None, SFX_BAREXP);
             self.inter.sp_state = 10;
         }
         let tick_sound = self.inter.bcnt & 3 == 0;
@@ -452,36 +455,36 @@ impl Game {
         if s == 2 {
             self.inter.cnt_kills = self.inter.cnt_kills.wrapping_add(2);
             if tick_sound {
-                self.start_sound(None, false, SFX_PISTOL);
+                self.start_sound(-1, None, SFX_PISTOL);
             }
             if self.inter.cnt_kills >= kills {
                 self.inter.cnt_kills = kills;
-                self.start_sound(None, false, SFX_BAREXP);
+                self.start_sound(-1, None, SFX_BAREXP);
                 self.inter.sp_state = s.wrapping_add(1);
             }
         } else if s == 4 {
             self.inter.cnt_items = self.inter.cnt_items.wrapping_add(2);
             if tick_sound {
-                self.start_sound(None, false, SFX_PISTOL);
+                self.start_sound(-1, None, SFX_PISTOL);
             }
             if self.inter.cnt_items >= items {
                 self.inter.cnt_items = items;
-                self.start_sound(None, false, SFX_BAREXP);
+                self.start_sound(-1, None, SFX_BAREXP);
                 self.inter.sp_state = s.wrapping_add(1);
             }
         } else if s == 6 {
             self.inter.cnt_secret = self.inter.cnt_secret.wrapping_add(2);
             if tick_sound {
-                self.start_sound(None, false, SFX_PISTOL);
+                self.start_sound(-1, None, SFX_PISTOL);
             }
             if self.inter.cnt_secret >= secret {
                 self.inter.cnt_secret = secret;
-                self.start_sound(None, false, SFX_BAREXP);
+                self.start_sound(-1, None, SFX_BAREXP);
                 self.inter.sp_state = s.wrapping_add(1);
             }
         } else if s == 8 {
             if tick_sound {
-                self.start_sound(None, false, SFX_PISTOL);
+                self.start_sound(-1, None, SFX_PISTOL);
             }
             self.inter.cnt_time = self.inter.cnt_time.wrapping_add(3);
             if self.inter.cnt_time >= time {
@@ -491,13 +494,13 @@ impl Game {
             if self.inter.cnt_par >= par {
                 self.inter.cnt_par = par;
                 if self.inter.cnt_time >= time {
-                    self.start_sound(None, false, SFX_BAREXP);
+                    self.start_sound(-1, None, SFX_BAREXP);
                     self.inter.sp_state = s.wrapping_add(1);
                 }
             }
         } else if s == 10 {
             if self.inter.acceleratestage != 0 {
-                self.start_sound(None, false, SFX_SGCOCK);
+                self.start_sound(-1, None, SFX_SGCOCK);
                 // WI_initShowNextLoc.
                 self.inter.state = SHOW_NEXT_LOC;
                 self.inter.acceleratestage = 0;
