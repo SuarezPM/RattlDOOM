@@ -1,0 +1,239 @@
+[
+ {
+  "rule": "1",
+  "old": "if !isplayer || !self.has_key(2, crate::MSG_LOCKED_BASE + 5)",
+  "new": "if !isplayer && !self.has_key(2, crate::MSG_LOCKED_BASE + 5)",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "prove"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "1",
+  "old": "special == 134 || special == 135",
+  "new": "special == 134",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "prove"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "2",
+  "old": "self.player.cards[card] = true;",
+  "new": "self.player.cards[card] = true;\n        self.player.cards[0] = true;",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-only"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "2",
+  "old": "            self.set_player_mobj_health();\n            sound = 93;",
+  "new": "            self.set_player_mobj_health();\n            self.player.cards[1] = true;\n            sound = 93;",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-keys"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "3",
+  "old": "if sum > max { max } else { sum }",
+  "new": "sum",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-most"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "3",
+  "old": "let sum = old.wrapping_add(n);",
+  "new": "let sum = old.wrapping_sub(n);",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-more"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "4",
+  "old": "self.player.ammo[am].wrapping_sub(amount);",
+  "new": "self.player.ammo[am].wrapping_sub(amount).wrapping_sub(1);",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-paid"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "5",
+  "old": "self.player.pendingweapon == WP_NOCHANGE && self.player.health != 0 {",
+  "new": "self.player.pendingweapon == WP_NOCHANGE {",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "fire_weapon-requires-clause-alive"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "6",
+  "old": "            if self.player.health > 200 {\n                self.player.health = 200;\n            }\n            self.set_player_mobj_health();\n            sound = 93;",
+  "new": "            self.set_player_mobj_health();\n            sound = 93;",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "invariant_of-player-then-spr-eq70"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "6",
+  "old": "if left < 0 { 0 } else { left }",
+  "new": "left",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-floor"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "7",
+  "old": "self.player.cheats & 2 != 0 || self.player.powers[0] != 0",
+  "new": "self.player.cheats & 2 != 0 || self.player.powers[1] != 0",
+  "wrong": true,
+  "refused": true,
+  "goals": [],
+  "other": "error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)`; list the hypothesis that the call needs, or take `only` out\n  --> crates/play/proofs/Lib.antt:26:15\n   |\n26 |   | inr way \u21a6 grind only (same, sphere, way.element-self-player-powers.is, way.if"
+ },
+ {
+  "rule": "7",
+  "old": "if damage < 1000 && (self.player.cheats",
+  "new": "if damage < 100 && (self.player.cheats",
+  "wrong": true,
+  "refused": true,
+  "goals": [],
+  "other": "error: record `Rattle.play.crate.needs.impl-Game-damage_mobj_body-known-67` has no field `not-then-damage-lt`\n  --> crates/play/proofs/Lib.antt:24:13\n   |\n24 |   elim known.not-then-damage-lt.branch [\n   |             ^^^^^^^^^^^^^^^^^^^\n      the fields that can be named here are `before`, `not-the"
+ },
+ {
+  "rule": "8",
+  "old": "let share = if kind == 1 { damage / 3 } else { damage / 2 };",
+  "new": "let share = if kind == 1 { damage / 2 } else { damage / 2 };",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-third"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "8",
+  "old": "(kind, points.wrapping_sub(share), damage.wrapping_sub(share))",
+  "new": "(kind, points, damage.wrapping_sub(share))",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-shared"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "9",
+  "old": "self.player.killcount = self.player.killcount.wrapping_add(1);",
+  "new": "self.player.killcount = self.player.killcount.wrapping_add(2);",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-one"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "9",
+  "old": "        let prev = self.cp;\n        self.select(who);\n        self.player.killcount",
+  "new": "        let prev = self.cp;\n        self.player.killcount",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-one",
+   "returns-clause-others"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "10",
+  "old": "if d >= damage { 0 } else { damage - d }",
+  "new": "damage",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-bounded",
+   "returns-clause-reach"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "10",
+  "old": "far.wrapping_sub(radius) >> 16",
+  "new": "far.wrapping_sub(radius) >> 17",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-reach"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "11",
+  "old": "if next > dest { (dest, true) } else { (next, false) }",
+  "new": "(next, next > dest)",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-arrives",
+   "returns-clause-top"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "12",
+  "old": "sfx != 87 {\n            self.world.rng.m_random();",
+  "new": "sfx != 87 {\n            self.world.rng.p_random();",
+  "wrong": true,
+  "refused": true,
+  "goals": [
+   "returns-clause-quiet"
+  ],
+  "other": ""
+ },
+ {
+  "rule": "none",
+  "old": "self.player.bonuscount = 6;",
+  "new": "self.player.bonuscount = 7;",
+  "wrong": false,
+  "refused": false,
+  "goals": [],
+  "other": ""
+ },
+ {
+  "rule": "none",
+  "old": "const VDOORWAIT: i32 = 150;",
+  "new": "const VDOORWAIT: i32 = 151;",
+  "wrong": false,
+  "refused": false,
+  "goals": [],
+  "other": ""
+ }
+]

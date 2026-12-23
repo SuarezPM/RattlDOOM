@@ -306,9 +306,8 @@ fn main() -> u8 {
                 }
                 face.update(&s, d.game.st_randomnumber);
                 face.end_tic(d.game.player.health);
-                let code = d.game.player.message;
+                let code = d.game.take_message();
                 let text = if code != 0 { hud::message_text(&bytes, &wad, code) } else { None };
-                d.game.player.message = 0;
                 messages.tick(text);
             }
             Step::Ended(_) => return 0,

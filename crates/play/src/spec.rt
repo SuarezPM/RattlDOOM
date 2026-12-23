@@ -416,15 +416,15 @@ impl Game {
         if floor_or_ceiling == 0 {
             if direction == -1 {
                 let lastpos = s.floorheight;
-                if s.floorheight.wrapping_sub(speed) < dest {
-                    self.sec_set(sec, 0, (dest) as i32);
+                let (next, arrived) = travel(s.floorheight, speed, dest, false);
+                self.sec_set(sec, 0, next);
+                if arrived {
                     if self.change_sector(sec, crush) {
                         self.sec_set(sec, 0, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.sec_set(sec, 0, (s.floorheight.wrapping_sub(speed)) as i32);
                 if self.change_sector(sec, crush) {
                     self.sec_set(sec, 0, (lastpos) as i32);
                     let _ = self.change_sector(sec, crush);
@@ -432,15 +432,15 @@ impl Game {
                 }
             } else if direction == 1 {
                 let lastpos = s.floorheight;
-                if s.floorheight.wrapping_add(speed) > dest {
-                    self.sec_set(sec, 0, (dest) as i32);
+                let (next, arrived) = travel(s.floorheight, speed, dest, true);
+                self.sec_set(sec, 0, next);
+                if arrived {
                     if self.change_sector(sec, crush) {
                         self.sec_set(sec, 0, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.sec_set(sec, 0, (s.floorheight.wrapping_add(speed)) as i32);
                 if self.change_sector(sec, crush) {
                     if crush == 1 {
                         return RES_CRUSHED;
@@ -453,15 +453,15 @@ impl Game {
         } else {
             if direction == -1 {
                 let lastpos = s.ceilingheight;
-                if s.ceilingheight.wrapping_sub(speed) < dest {
-                    self.sec_set(sec, 1, (dest) as i32);
+                let (next, arrived) = travel(s.ceilingheight, speed, dest, false);
+                self.sec_set(sec, 1, next);
+                if arrived {
                     if self.change_sector(sec, crush) {
                         self.sec_set(sec, 1, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.sec_set(sec, 1, (s.ceilingheight.wrapping_sub(speed)) as i32);
                 if self.change_sector(sec, crush) {
                     if crush == 1 {
                         return RES_CRUSHED;
@@ -472,15 +472,15 @@ impl Game {
                 }
             } else if direction == 1 {
                 let lastpos = s.ceilingheight;
-                if s.ceilingheight.wrapping_add(speed) > dest {
-                    self.sec_set(sec, 1, (dest) as i32);
+                let (next, arrived) = travel(s.ceilingheight, speed, dest, true);
+                self.sec_set(sec, 1, next);
+                if arrived {
                     if self.change_sector(sec, crush) {
                         self.sec_set(sec, 1, (lastpos) as i32);
                         let _ = self.change_sector(sec, crush);
                     }
                     return RES_PASTDEST;
                 }
-                self.sec_set(sec, 1, (s.ceilingheight.wrapping_add(speed)) as i32);
                 let _ = self.change_sector(sec, crush);
             }
         }
@@ -2303,6 +2303,25 @@ pub fn init_switch_list(names: &Vec<[u8; 8]>) -> Vec<i32> {
 #[total]
 fn zero_sector() -> level::Sector {
     level::Sector { floorheight: 0, ceilingheight: 0, floorpic: 0, ceilingpic: 0, lightlevel: 0, special: 0, tag: 0, linecount: 0, first_line: 0, soundorg_x: 0, soundorg_y: 0, blockbox: [0; 4] }
+}
+
+/// The next height of a floor or ceiling on its way to `dest`, and whether it would have passed it.
+#[total]
+fn travel(from: i32, speed: i32, dest: i32, up: bool) -> (i32, bool)
+    ensures top { up ≡ true → result.0 ≤ℤ dest }
+    ensures bottom { up ≡ false → dest ≤ℤ result.0 }
+    ensures arrives { result.1 ≡ true → result.0 ≡ dest }
+    ensures rises { up ≡ true → pos 0 ≤ℤ speed → from ≤ℤ dest → from +ℤ speed ≤ℤ pos 2147483647 → from ≤ℤ result.0 }
+    ensures sinks { up ≡ false → pos 0 ≤ℤ speed → dest ≤ℤ from → pos 0 -ℤ pos 2147483648 ≤ℤ from -ℤ speed → result.0 ≤ℤ from }
+    ensures steady { result.1 ≡ false → up ≡ true → from +ℤ speed ≤ℤ pos 2147483647 → pos 0 ≤ℤ speed → pos 0 -ℤ pos 2147483648 ≤ℤ from → result.0 ≡ from +ℤ speed }
+{
+    if up {
+        let next = from.wrapping_add(speed);
+        if next > dest { (dest, true) } else { (next, false) }
+    } else {
+        let next = from.wrapping_sub(speed);
+        if next < dest { (dest, true) } else { (next, false) }
+    }
 }
 
 #[total]

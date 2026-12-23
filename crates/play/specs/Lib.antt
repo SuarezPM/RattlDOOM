@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from RattleGenerated.Prelude use Bool, Option, cond, eqb, List, Some, [], false, pos, ℤ, ◌≡◌, ◌≢◌, ◌≤ℤ◌, ◌⊎◌, ◌∷◌
 from native.List use get_elem?, get_or
-from Rattle.play.types use Game, Player
+pub from Rattle.play.types use Game, Player
 pub from Rattle.level.types use Line
 pub from Rattle.world.types use Mobj
 

@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
-from RattleGenerated.Prelude use pos, ⊤, ◌*ℤ◌, ◌≤ℤ◌
+from RattleGenerated.Prelude use pos, ⊤, ◌*ℤ◌, ◌≡◌, ◌≤ℤ◌
 from Rattle.play.crate.given use impl-Game-bfg_spray-given, impl-Game-path_traverse-given, impl-Game-touch_special_body-given, impl-Game-set_psprite-given, impl-Game-move_psprites-given, inter-impl-Game-do_completed-given, inter-impl-Game-check_for_accelerate-given
 from Rattle.play.specs use living
 
@@ -24,8 +24,8 @@ impl-Game-bfg_spray = record {
 -- Rule 6 is the player record's own invariant; a loop that changes a field of the record has to keep it.
 abbrev pub impl-Game-touch_special_body {𝓁} : impl-Game-touch_special_body-given {𝓁, _}
 impl-Game-touch_special_body = record {
-  loop-k = λ now. living now.self.old.player;
-  loop-k-then-spr-eq86 = λ now. living now.self.old.player;
+  loop-k = λ now. living now.self.old.player × (now.self.old.player.cards ≡ now.args.self.old.player.cards);
+  loop-k-then-spr-eq86 = λ now. living now.self.old.player × (now.self.old.player.cards ≡ now.args.self.old.player.cards);
 }
 
 abbrev pub impl-Game-set_psprite {𝓁} : impl-Game-set_psprite-given {𝓁, _}
