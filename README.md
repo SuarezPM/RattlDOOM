@@ -18,7 +18,7 @@ The equality with C is tested, not proved. That difference is the subject of the
 
 ## The paper
 
-***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex))
+***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex), DOI [10.5281/zenodo.25563812](https://doi.org/10.5281/zenodo.25563812))
 
 Rattle was published on 17 December 2026. Five models from three makers, one of the port's authors among them, say that
 they don't know it. 685 controlled runs, with C as the judge:
@@ -143,4 +143,5 @@ RattlDOOM is an independent project. **It is not affiliated with or endorsed by 
 or Anthropic.** DOOM is a trademark of its owners, and Rattle is Anthropic's project. The code keeps its original internal
 name, `rattloom`, in crate names, targets and paths.
 
-To cite it, see `CITATION.cff`.
+To cite it: Pablo M. Suárez, *Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*,
+2026, [doi:10.5281/zenodo.25563812](https://doi.org/10.5281/zenodo.25563812). That DOI leads to the latest version; `CITATION.cff` has the same data.

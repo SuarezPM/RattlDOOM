@@ -2,6 +2,9 @@ cff-version: 1.2.0
 message: "If you use this software or its report, please cite it as below."
 title: "RattlDOOM"
 type: software
+version: "1.0"
+date-released: "2026-12-23"
+doi: 10.5281/zenodo.25563812
 authors:
   - family-names: "Suárez"
     given-names: "Pablo M."
@@ -14,3 +17,4 @@ preferred-citation:
     - family-names: "Suárez"
       given-names: "Pablo M."
   year: 2026
+  doi: 10.5281/zenodo.25563812
