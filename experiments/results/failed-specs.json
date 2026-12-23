@@ -1,0 +1,163 @@
+[
+ {
+  "key": "box_side.contract.haiku.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": null,
+  "verdict": "doesn't check"
+ },
+ {
+  "key": "box_side.contract.haiku.2",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "divline_side.contract.haiku.2",
+  "rounds": 8,
+  "cases": 59,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "give_ammo.contract.haiku.2",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": null,
+  "verdict": "doesn't check"
+ },
+ {
+  "key": "intercept_vector.contract.haiku.2",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": null,
+  "verdict": "doesn't check"
+ },
+ {
+  "key": "missile_range.contract.haiku.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": null,
+  "verdict": "doesn't check"
+ },
+ {
+  "key": "missile_range.contract.haiku.2",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "move_plane.contract.haiku.1",
+  "rounds": 8,
+  "cases": 58,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "next_floor.contract.haiku.1",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "point_on_side.contract.haiku.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "point_on_side.contract.haiku.2",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "radius_blocks.contract.haiku.1",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "radius_blocks.contract.haiku.2",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": 46,
+  "verdict": "wrong"
+ },
+ {
+  "key": "tex_anim.contract.haiku.1",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": null,
+  "verdict": "doesn't check"
+ },
+ {
+  "key": "tex_anim.contract.haiku.2",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "xy_steps.contract.haiku.1",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "xy_steps.contract.haiku.2",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "box_side.contract.deepseek.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "give_ammo.contract.deepseek.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "give_ammo.contract.muse.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "missile_range.contract.muse.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "point_on_side.contract.deepseek.1",
+  "rounds": 8,
+  "cases": 40,
+  "wrong": 0,
+  "verdict": "right"
+ },
+ {
+  "key": "tex_anim.contract.deepseek.1",
+  "rounds": 8,
+  "cases": 60,
+  "wrong": null,
+  "verdict": "doesn't check"
+ }
+]

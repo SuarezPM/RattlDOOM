@@ -780,5 +780,47 @@
    ],
    "crates": 26
   }
+ },
+ "price": {
+  "rust": {
+   "tokens": 1073,
+   "seconds": 10,
+   "annotation_lines": 0,
+   "runs": 52
+  },
+  "rattle": {
+   "tokens": 2182,
+   "seconds": 20,
+   "annotation_lines": 4,
+   "runs": 52,
+   "wrong_refused": [
+    4,
+    273
+   ],
+   "agree_refused": [
+    11,
+    85
+   ]
+  },
+  "contract": {
+   "tokens": 13349,
+   "seconds": 115,
+   "annotation_lines": 57,
+   "runs": 52,
+   "wrong_refused": [
+    241,
+    241
+   ],
+   "agree_refused": [
+    92,
+    117
+   ]
+  }
+ },
+ "narrowing_attempts": 1,
+ "failed_contract_specs": {
+  "right": 16,
+  "wrong": 1,
+  "doesn't check": 6
  }
 }

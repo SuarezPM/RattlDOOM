@@ -90,3 +90,21 @@ K = {"omission": "statement removed", "relation": "comparison changed", "sign": 
 ps = sorted(m["tics_before"] for m in seen if m["proved"]); pts = [(1, len(ps))]
 for i, t in enumerate(ps): pts += [(max(t, 1), len(ps) - i), (max(t, 1), len(ps) - i - 1)]
 (F_ / "survival.tex").write_text("% GENERATED\n\\addplot[thick] coordinates {" + " ".join(f"({a},{b})" for a, b in pts) + "};\n")
+# ---- the price of a statement (v2 of the paper): same thirteen functions, Opus and Sonnet
+BIG = ("opus", "sonnet"); SCAL = {o["task"] for o in runs if o["condition"] == "contract"}
+def med(c, f): return st.median(f(o) for o in runs if o["condition"] == c and o["task"] in SCAL and o["model"] in BIG and o["accepted"])
+tk = lambda o: sum(r["usage"]["output_tokens"] for r in o["rounds"]); code = lambda t: sum(1 for l in t.split("\n") if l.strip() and not l.strip().startswith(("--", "//")))
+sp_ = lambda o: sum(code(o["rounds"][-1]["files"].get(p, "")) for p in ("specs/Lib.antt", "proofs/Lib.antt", "proofs/Invariants.antt"))
+S["price"] = {c: {"tokens": int(med(c, tk)), "seconds": int(med(c, lambda o: o["seconds"])), "annotation_lines": int(med(c, sp_)), "runs": sum(o["condition"] == c and o["task"] in SCAL and o["model"] in BIG and o["accepted"] for o in runs)} for c in ("rust", "rattle", "contract")}
+for c in ("rattle", "contract"):
+    m = S["mutfun"][c]; S["price"][c] |= {"wrong_refused": [m["wrong_refused"], m["wrong"]], "agree_refused": [m["refused"] - m["wrong_refused"], m["n"] - m["wrong"]]}
+S["narrowing_attempts"] = sum(any("`requires` is not allowed" in r["message"] for r in o["rounds"]) for o in runs if o["condition"] == "contract")
+fs = json.load(open(R / "failed-specs.json")); S["failed_contract_specs"] = {k: sum(x["verdict"] == k for x in fs) for k in ("right", "wrong", "doesn't check")}
+json.dump(S, open(R / "summary.json", "w"), ensure_ascii=False, indent=1)
+P_, C_ = S["price"]["rattle"], S["price"]["contract"]; U = S["price"]["rust"]; share = lambda v: f"{100 * v[0] / v[1]:.0f}\\,\\%" if v[0] / v[1] > .02 else f"{100 * v[0] / v[1]:.1f}\\,\\%"
+(F_ / "price.tex").write_text("% GENERATED\n" + "".join(f"{a} & {b} & {c} & {d}\\\\\n" for a, b, c, d in (
+    ("output tokens", th(U["tokens"]), th(P_["tokens"]), th(C_["tokens"])), ("seconds", U["seconds"], P_["seconds"], C_["seconds"]), ("lines of AnTT", "---", P_["annotation_lines"], C_["annotation_lines"]),
+    ("\\midrule wrong ones refused", "---", share(P_["wrong_refused"]), share(C_["wrong_refused"])), ("others refused", "---", share(P_["agree_refused"]), share(C_["agree_refused"])))))
+extra = {"PriceSafeTok": th(P_["tokens"]), "PriceFullTok": th(C_["tokens"]), "PriceRatio": f"{C_['tokens'] / P_['tokens']:.1f}", "PriceSafeSec": P_["seconds"], "PriceFullSec": C_["seconds"], "AgreeSafe": share(P_["agree_refused"]), "AgreeFull": share(C_["agree_refused"]), "SafeAgreeN": P_["agree_refused"][1], "SafeAgreeRef": P_["agree_refused"][0],
+         "Narrow": S["narrowing_attempts"], "FailRuns": len(fs), "FailRight": S["failed_contract_specs"]["right"], "FailWrong": S["failed_contract_specs"]["wrong"], "FailBad": S["failed_contract_specs"]["doesn't check"]}
+with open(F_ / "numbers.tex", "a") as f: f.write("".join(f"\\newcommand{{\\n{k}}}{{{v}}}\n" for k, v in extra.items()))

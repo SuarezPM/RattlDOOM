@@ -27,8 +27,9 @@ they don't know it. 685 controlled runs, with C as the judge:
 |---|---|
 | Can agents use a language newer than their training? | 142 of 143 requests proved with the manual, 140 of 143 without it |
 | Does "proved" mean right? | we broke the proved game in 300 places; of the 179 changes that alter the game, the prover accepted **170** |
-| And with a full contract? | of 241 wrong changes to small functions, it accepted **0** |
-| Where did the port's nine errors come from? | none from the new language; in seven, the settling line of C had been on the agent's screen |
+| For example? | one change opens locked doors without the key: proved, no axioms |
+| And with a full contract? | of 241 wrong changes to small functions, it accepted **0**, for about six times the tokens |
+| Where did the port's nine errors come from? | none from the new language. Five passed because our plan called the work done when four recorded games agreed with C; one contradicts a note that the agent had filed three hours before |
 
 The tasks, the judges and the plan are in [`experiments/`](experiments/PLAN.md), with every run and its messages.
 
@@ -116,9 +117,8 @@ Every number has an entry in `paper/claims.jsonl` with the recorded runs behind 
 ## How it was made
 
 Pablo M. Suárez ([@SuarezPM](https://github.com/SuarezPM)) set the goals and limits, designed and coordinated the agent workflows, and read
-part of the code and proofs. Claude (Opus 5.5 and 5.6, by Anthropic) did the technical work: the port, the proofs, the
-tests and a draft of the report. The code has not had a line-by-line human review; the build and the comparison with C are
-what vouch for it. See the report's section on AI use.
+the judges, the specifications and proofs, the analysis of the errors and the port. The generated tables were not read line by line. Claude (Opus 5.5 and 5.6, by Anthropic) did the technical work: the port, the proofs, the
+tests and a draft of the report. The build and the comparison with C are what vouch for the code. See the report's section on AI use.
 
 ## Layout
 

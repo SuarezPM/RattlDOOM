@@ -1,0 +1,4 @@
+right-safety     accepted
+wrong-safety     accepted
+right-contract   accepted
+wrong-contract   refused

@@ -116,3 +116,11 @@
 - Discarded: a pilot whose request for specifications didn't give the order of the arguments, so that right specifications looked wrong. A hundred runs that died before any model call, because `tasks.py` was edited under a running batch; later batches ran from frozen copies.
 - Hypothesis that failed: E6 found no simplification that outlived its reason (48 runs). The errors of the long port remain without a demonstrated cause; context summaries are the candidate.
 - All accepted crates were built again with Bazel for a full verdict (`experiments/certify.py`).
+
+## 2026-12-23: version 2 of the paper
+
+- An outside review asked for the price of verification as the core, a realistic example, a map of what found what, and a statement of what a person read. Applied from existing data; new checks took seconds (`failed_specs.py`, `door.py`).
+- Correction: v1 said that the settling C line for the blast was on the agent's screen 49 s before the error. The definition of MAXRADIUS wasn't. Fixed in the paper, `origins.json`, RL-C32, README and launch texts.
+- New in the autopsy: the plan's tasks were done when the four demos agreed; finding F-4 contradicted 2 h 54 min after it was filed.
+- The author reports having read the judges, the specifications and proofs, the nine errors and the 14 cases of C, and the rest of the port, and approves them.
+- Not applied, since they need long runs: summaries as a controlled variable, unknown C code, a large port by models of other makers. "Contract laundering" isn't in our data: the paper reports the opposite.
