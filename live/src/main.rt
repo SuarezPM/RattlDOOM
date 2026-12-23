@@ -52,10 +52,11 @@ const REC_KEY: u8 = 129;
 const REC_WAIT: u8 = 130;
 
 /// Writes a frame: the palette, the screen with the menu over it, and with `status` four more bytes: whether the menu
-/// is showing, the action it decided (hud::menu::ACT_*), and that action's skill and episode.
+/// is showing, the action it decided (hud::menu::ACT_*), and that action's skill and episode; then the calls to the sound
+/// card since the last frame (crates/sound), six bytes each after their number in two bytes.
 #[unconfined]
 #[partial]
-fn send(palette: &Vec<u8>, screen: &Vec<u8>, bytes: &[u8], wad: &wad::Wad, menu: &mut hud::menu::Menu, status: bool) -> bool {
+fn send(palette: &Vec<u8>, screen: &Vec<u8>, bytes: &[u8], wad: &wad::Wad, menu: &mut hud::menu::Menu, card: &mut Vec<[u8; 6]>, status: bool) -> bool {
     if std::io::write_all(1, palette).is_err() {
         return false;
     }
@@ -74,7 +75,22 @@ fn send(palette: &Vec<u8>, screen: &Vec<u8>, bytes: &[u8], wad: &wad::Wad, menu:
     if status {
         let four = [if menu.showing() { 1u8 } else { 0u8 }, menu.action, menu.skill, menu.episode];
         menu.action = hud::menu::ACT_NONE;
-        return !std::io::write_all(1, &four).is_err();
+        if std::io::write_all(1, &four).is_err() {
+            return false;
+        }
+        let mut calls = Vec::new();
+        let n = if card.len() < 1000 { card.len() } else { 1000 };
+        calls.push((n % 256) as u8);
+        calls.push((n / 256) as u8);
+        for k in 0..n {
+            if k < card.len() {
+                for b in card[k] {
+                    calls.push(b);
+                }
+            }
+        }
+        *card = Vec::new();
+        return !std::io::write_all(1, &calls).is_err();
     }
     true
 }
@@ -91,6 +107,9 @@ fn title(bytes: &[u8], wad: &wad::Wad, playpal: &[u8]) -> u8 {
     let palette = frame::palette(playpal, 0);
     let mut menu = hud::menu::new_menu();
     let mut tics = 0i32;
+    // D_StartTitle: mus_intro, once.
+    let mut card = Vec::new();
+    card.push([sound::CARD_MUSIC, 0, 29, 0, 0, 0]);
     loop {
         let mut rec = [0u8; 4];
         if !read_exact(&mut rec) {
@@ -105,7 +124,7 @@ fn title(bytes: &[u8], wad: &wad::Wad, playpal: &[u8]) -> u8 {
         } else if rec[0] == REC_WAIT {
             menu.ticker();
             tics = tics.wrapping_add(1);
-            if !send(&palette, &screen, bytes, wad, &mut menu, true) {
+            if !send(&palette, &screen, bytes, wad, &mut menu, &mut card, true) {
                 return 0;
             }
         } else {
@@ -185,6 +204,7 @@ fn main() -> u8 {
         Some(d) => d,
         None => return fail("cannot start the game\n"),
     };
+    let mut mixer = sound::new_mixer(&bytes, &wad);
     let mut view = render::view::new(&data, d.game.skyflatnum, sky);
     let mut face = hud::new_face(d.game.player.weaponowned);
     let mut bar = hud::new_bar(&bytes, &wad, if d.game.netgame() { 0 } else { -1 });
@@ -216,7 +236,7 @@ fn main() -> u8 {
                 }
                 if got && with_menu && cmd[0] == REC_WAIT {
                     menu.ticker();
-                    if !send(&palette, &view.screen, &bytes, &wad, &mut menu, true) {
+                    if !send(&palette, &view.screen, &bytes, &wad, &mut menu, &mut mixer.card, true) {
                         return 0;
                     }
                     continue;
@@ -237,8 +257,10 @@ fn main() -> u8 {
             menu.ticker();
         }
         match d.step(&bytes, &wad) {
-            Step::Frame(_, _) => {
+            Step::Frame(_, t) => {
                 drawn = true;
+                let asked = d.game.take_sounds();
+                mixer.hear(&asked, t);
                 let g = &d.game;
                 if g.gamestate == play::inter::GS_INTERMISSION {
                     hud::inter::draw(&mut view.screen, &bytes, &wad, &g.inter);
@@ -271,7 +293,7 @@ fn main() -> u8 {
                 }
                 let pal = frame::palette_index(g.player.damagecount, g.player.bonuscount, g.player.powers[1], g.player.powers[3]);
                 palette = frame::palette(playpal, pal);
-                if !send(&palette, &view.screen, &bytes, &wad, &mut menu, with_menu) {
+                if !send(&palette, &view.screen, &bytes, &wad, &mut menu, &mut mixer.card, with_menu) {
                     return 0;
                 }
                 if pos {
@@ -291,8 +313,11 @@ fn main() -> u8 {
                     }
                 }
             }
-            Step::Tic(_) => {
+            Step::Tic(t) => {
                 drawn = false;
+                let asked = d.game.take_sounds();
+                mixer.hear(&asked, t);
+                mixer.update(&d.game, d.gametic);
                 if d.game.gamestate != play::inter::GS_LEVEL {
                     // G_Ticker runs WI_Ticker or F_Ticker alone: no ST_Ticker, no HU_Ticker.
                     continue;

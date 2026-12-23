@@ -1,5 +1,5 @@
 {"id": "sound", "c_file": "s_sound.c", "what": "S_StartSound's mixing parameters, S_UpdateSounds, S_StopSound, channels", "task": "RL-T062", "status": "ported"}
-{"id": "music", "c_file": "s_sound.c", "what": "S_ChangeMusic, S_StartMusic, S_PauseSound, S_ResumeSound", "task": "RL-T063", "status": "missing"}
+{"id": "music", "c_file": "s_sound.c", "what": "S_ChangeMusic, S_StartMusic, S_PauseSound, S_ResumeSound", "task": "RL-T063", "status": "ported"}
 {"id": "save", "c_file": "p_saveg.c, g_game.c", "what": "G_DoSaveGame, G_DoLoadGame, all of p_saveg.c", "task": "RL-T064", "status": "missing"}
 {"id": "save-menus", "c_file": "m_menu.c", "what": "M_DrawLoad, M_DrawSave, M_SaveSelect, M_LoadSelect, quicksave, quickload", "task": "RL-T066", "status": "missing"}
 {"id": "automap", "c_file": "am_map.c", "what": "all of am_map.c", "task": "RL-T065", "status": "missing"}

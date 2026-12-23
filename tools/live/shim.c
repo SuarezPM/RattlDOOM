@@ -5,7 +5,8 @@
  * It owns the window, the keyboard and the 35 Hz clock. The game is a child process, `RATTLIVE WAD --menu`: the shim
  * builds one ticcmd per tic as g_game.c G_BuildTiccmd does (vanilla key bindings, run with shift, strafe with alt,
  * slow turn for the first six tics) and sends the 13-byte demo header and then the ticcmds; the child answers each
- * tic from the second on with a frame (768 bytes of palette, 320x200 palette indices, 4 of menu status). Header and
+ * tic from the second on with a frame (768 bytes of palette, 320x200 palette indices, 4 of menu status, and the calls to
+ * the sound card, which audio.h plays). Header and
  * ticcmds are also written to OUT.lmp, with the 0x80 marker at the end, so the session replays in Chocolate Doom with
  * -playdemo.
  *
@@ -26,6 +27,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "audio.h"
 
 #define W 320
 #define H 200
@@ -149,6 +151,11 @@ static uint8_t frame[FRAME];
 static int show_frame(void) {
     static uint32_t argb[W * H];
     if (read_all(from_child, frame, FRAME)) return -1;
+    uint8_t n2[2], call[6];
+    if (read_all(from_child, n2, 2)) return -1;
+    if (card) SDL_LockAudioDevice(card);
+    for (int n = n2[0] | n2[1] << 8; n > 0; n--) { if (read_all(from_child, call, 6)) { if (card) SDL_UnlockAudioDevice(card); return -1; } if (card) card_call(call); }
+    if (card) SDL_UnlockAudioDevice(card);
     for (int i = 0; i < W * H; i++) {
         const uint8_t *p = frame + 3 * frame[768 + i];
         argb[i] = 0xff000000u | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
@@ -256,15 +263,16 @@ static int run_game(const char *path, int bot, int bottics) {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: shim RATTLIVE WAD OUT.lmp [-skill N] [-episode E] [-map M] [-bot SEED TICS] [-scale K] [-keys LIST]\n");
+        fprintf(stderr, "usage: shim RATTLIVE WAD OUT.lmp [-skill N] [-episode E] [-map M] [-bot SEED TICS] [-scale K] [-keys LIST] [-nosound]\n");
         return 2;
     }
-    int scale = 3, bot = 0, bottics = 0, title = 1;
+    int scale = 3, bot = 0, bottics = 0, title = 1, nosound = 0;
     for (int i = 4; i < argc; i++) {
         if (!strcmp(argv[i], "-skill") && i + 1 < argc) { skill = atoi(argv[++i]) - 1; title = 0; }
         else if (!strcmp(argv[i], "-episode") && i + 1 < argc) { episode = atoi(argv[++i]); title = 0; }
         else if (!strcmp(argv[i], "-map") && i + 1 < argc) { map = atoi(argv[++i]); title = 0; }
         else if (!strcmp(argv[i], "-scale") && i + 1 < argc) scale = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-nosound")) nosound = 1;
         else if (!strcmp(argv[i], "-keys") && i + 1 < argc) script = argv[++i];
         else if (!strcmp(argv[i], "-bot") && i + 2 < argc) { bot = 1; title = 0; bot_state = (uint32_t)strtoul(argv[++i], 0, 0) * 2 + 1; bottics = atoi(argv[++i]); }
     }
@@ -275,6 +283,7 @@ int main(int argc, char **argv) {
     tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H) : 0;
     if (!tex) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
 
+    if (!bot && !nosound && (SDL_InitSubSystem(SDL_INIT_AUDIO) || open_card(argv[2]))) fprintf(stderr, "no sound: %s\n", SDL_GetError());
     int r = NEW_GAME, games = 0, code = 0;
     while (r == NEW_GAME) {
         if (title) {
@@ -295,6 +304,7 @@ int main(int argc, char **argv) {
         /* The child ends by itself, with exit 0, after the last level of an episode: back to the title page. */
         if (r == FAILED && code == 0 && !bot) { title = 1; r = NEW_GAME; }
     }
+    if (card) SDL_CloseAudioDevice(card);
     SDL_Quit();
     if (r == FAILED) fprintf(stderr, "shim: the game stopped answering (exit %d)\n", code);
     return r == FAILED;
