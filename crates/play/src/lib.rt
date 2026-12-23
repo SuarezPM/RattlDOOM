@@ -306,8 +306,31 @@ fn info(mtype: usize, field: usize) -> i32 {
 }
 
 #[total]
-fn weapon(w: usize, field: usize) -> usize {
+fn weapon(w: usize, field: usize) -> usize
+    ensures kind { w < 9 → field ≡ 0 → result ≡ specs.kind_of w }
+{
     if w < 9 && field < 6 { WEAPONINFO[w][field] } else { 0 }
+}
+
+/// The rounds in `num` clips (0: half a clip) of a kind of ammunition.
+#[total]
+fn rounds(kind: usize, num: i32, double: bool) -> i32
+    requires { (pos 0 ≤ℤ num) × (num ≤ℤ pos 5) }
+    ensures { (pos 0 ≤ℤ result) × (result ≤ℤ pos 1000) }
+{
+    let clip = if kind == 0 { 10 } else if kind == 1 { 4 } else if kind == 2 { 20 } else { 1 };
+    let n = if num != 0 { num * clip } else { clip / 2 };
+    if double { n * 2 } else { n }
+}
+
+/// What is left after adding `n` rounds to `old` in a pocket for `max`.
+#[total]
+fn filled(old: i32, n: i32, max: i32) -> i32
+    ensures most { result ≤ℤ max }
+    ensures more { pos 0 ≤ℤ n → n ≤ℤ pos 1000 → pos 0 ≤ℤ old → old ≤ℤ max → max ≤ℤ pos 1000 → old ≤ℤ result }
+{
+    let sum = old.wrapping_add(n);
+    if sum > max { max } else { sum }
 }
 
 /// C's `abs` on an int; abs(INT_MIN) stays INT_MIN (RL-UB-0003).
@@ -469,12 +492,16 @@ fn intercept_vector2(v2: (i32, i32, i32, i32), v1: (i32, i32, i32, i32)) -> i32 
 
 impl Game {
     #[total]
-    fn mobj(&self, i: usize) -> Option<Mobj> {
+    fn mobj(&self, i: usize) -> Option<Mobj>
+        ensures { (m : specs.Mobj) → get_elem? self.now.world.mobjs i ≡ Some m → result ≡ Some m }
+    {
         if i < self.world.mobjs.len() { Some(self.world.mobjs[i]) } else { None }
     }
 
     #[total]
-    fn put_mobj(&mut self, i: usize, mo: Mobj) {
+    fn put_mobj(&mut self, i: usize, mo: Mobj)
+        ensures player { (self.new.player ≡ self.old.player) × (self.new.others ≡ self.old.others) }
+    {
         if i < self.world.mobjs.len() {
             self.world.mobjs[i] = mo;
         }
@@ -633,7 +660,7 @@ impl Game {
     /// R_PointToAngle2, which leaves viewx and viewy at its first point.
     #[total]
     fn point_to_angle2(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> u32
-        ensures still { specs.still self.old self.new }
+        ensures quiet { specs.quiet self.old self.new }
     {
         self.viewx = x1;
         self.viewy = y1;
@@ -894,12 +921,35 @@ impl Game {
         }
     }
 
+    /// S_AdjustSoundParams: whether the console player hears a sound made at (sx, sy).
+    #[total]
+    fn heard(&mut self, sx: i32, sy: i32) -> bool
+        ensures quiet { specs.quiet self.old self.new }
+    {
+        let listener = match self.mobj(self.console_mo()) {
+            Some(m) => m,
+            None => return false,
+        };
+        let adx = cabs(listener.x.wrapping_sub(sx));
+        let ady = cabs(listener.y.wrapping_sub(sy));
+        let small = if adx < ady { adx } else { ady };
+        let dist = adx.wrapping_add(ady).wrapping_sub(small >> 1);
+        let clip = 1200 * FRACUNIT;
+        // Map 8 of an episode has no cut-off, and a volume of at least 15.
+        if dist > clip && self.gamemap != 8 {
+            return false;
+        }
+        self.point_to_angle2(listener.x, listener.y, sx, sy);
+        let vol = if dist < 200 * FRACUNIT { 64 } else { 64 * (clip.wrapping_sub(dist) >> 16) / 1000 };
+        vol > 0 || self.gamemap == 8
+    }
+
     /// S_StartSound with sound off still does this much: for a source other than the listener, the distance
     /// cut-off and R_PointToAngle2 from the listener (which moves viewx/viewy); then, if audible, one M_Random
     /// for the pitch (none for sfx_itemup and sfx_tink). snd_SfxVolume is 64 (sfxVolume 8, the default).
     #[total]
     fn start_sound(&mut self, origin: Option<(i32, i32)>, from_player: bool, sfx: i32)
-        ensures still { specs.still self.old self.new }
+        ensures quiet { specs.quiet self.old self.new }
     {
         if sfx < 1 {
             return;
@@ -907,22 +957,7 @@ impl Game {
         if !from_player {
             match origin {
                 Some((sx, sy)) => {
-                    let listener = match self.mobj(self.console_mo()) {
-                        Some(m) => m,
-                        None => return,
-                    };
-                    let adx = cabs(listener.x.wrapping_sub(sx));
-                    let ady = cabs(listener.y.wrapping_sub(sy));
-                    let small = if adx < ady { adx } else { ady };
-                    let dist = adx.wrapping_add(ady).wrapping_sub(small >> 1);
-                    let clip = 1200 * FRACUNIT;
-                    // Map 8 of an episode has no cut-off, and a volume of at least 15.
-                    if dist > clip && self.gamemap != 8 {
-                        return;
-                    }
-                    self.point_to_angle2(listener.x, listener.y, sx, sy);
-                    let vol = if dist < 200 * FRACUNIT { 64 } else { 64 * (clip.wrapping_sub(dist) >> 16) / 1000 };
-                    if vol <= 0 && self.gamemap != 8 {
+                    if !self.heard(sx, sy) {
                         return;
                     }
                 }
@@ -936,7 +971,9 @@ impl Game {
 
     /// S_StartSound from a mobj (NULL-origin sounds pass None).
     #[total]
-    fn mobj_sound(&mut self, i: usize, sfx: i32) {
+    fn mobj_sound(&mut self, i: usize, sfx: i32)
+        ensures quiet { specs.quiet self.old self.new }
+    {
         let m = match self.mobj(i) {
             Some(m) => m,
             None => return,
@@ -2445,23 +2482,22 @@ impl Game {
 
     /// P_GiveAmmo (clipammo 10, 4, 20, 1; doubled on skills 0 and 4).
     #[never_panics]
-    fn give_ammo(&mut self, ammo: usize, num: i32) -> bool {
+    fn give_ammo(&mut self, ammo: usize, num: i32) -> bool
+        requires { (pos 0 ≤ℤ num) × (num ≤ℤ pos 5) }
+        ensures most { ammo < 4 → (n : ℤ) → (m : ℤ) → get_elem? self.new.player.ammo ammo ≡ Some n → get_elem? self.new.player.maxammo ammo ≡ Some m → n ≤ℤ m }
+        ensures others { (k : ℕ) → k ≢ ammo → get_elem? self.new.player.ammo k ≡ get_elem? self.old.player.ammo k }
+        ensures more { (b : ℤ) → (m : ℤ) → (n : ℤ) → get_elem? self.old.player.ammo ammo ≡ Some b → get_elem? self.old.player.maxammo ammo ≡ Some m → get_elem? self.new.player.ammo ammo ≡ Some n → pos 0 ≤ℤ b → b ≤ℤ m → m ≤ℤ pos 1000 → b ≤ℤ n }
+        ensures rest { (self.new.player.maxammo ≡ self.old.player.maxammo) × (self.new.player.cards ≡ self.old.player.cards) × (self.new.player.health ≡ self.old.player.health) }
+    {
         if ammo >= 4 {
             return false;
         }
         if self.player.ammo[ammo] == self.player.maxammo[ammo] {
             return false;
         }
-        let clip = [10, 4, 20, 1][ammo];
-        let mut n = if num != 0 { num.wrapping_mul(clip) } else { clip / 2 };
-        if self.world.skill == 0 || self.world.skill == 4 {
-            n = n.wrapping_mul(2);
-        }
+        let n = rounds(ammo, num, self.world.skill == 0 || self.world.skill == 4);
         let old = self.player.ammo[ammo];
-        self.player.ammo[ammo] = old.wrapping_add(n);
-        if self.player.ammo[ammo] > self.player.maxammo[ammo] {
-            self.player.ammo[ammo] = self.player.maxammo[ammo];
-        }
+        self.player.ammo[ammo] = filled(old, n, self.player.maxammo[ammo]);
         if old != 0 {
             return true;
         }
@@ -2556,7 +2592,10 @@ impl Game {
 
     /// P_GiveCard: the message is set by the caller only when the card is new.
     #[total]
-    fn give_card(&mut self, card: usize) {
+    fn give_card(&mut self, card: usize)
+        ensures only { (k : ℕ) → k ≢ card → get_elem? self.new.player.cards k ≡ get_elem? self.old.player.cards k }
+        ensures given { card < 6 → get_elem? self.new.player.cards card ≡ Some true }
+    {
         if card >= 6 || self.player.cards[card] {
             return;
         }
@@ -3209,7 +3248,9 @@ impl Game {
     /// DecreaseAmmo for the ready weapon: an index past the four ammo types writes maxammo[index - 4], as
     /// Chocolate Doom emulates vanilla's overrun of `ammo` into `maxammo`.
     #[total]
-    fn decrease_ammo(&mut self, amount: i32) {
+    fn decrease_ammo(&mut self, amount: i32)
+        ensures others { self.old.player.readyweapon < 9 → (k : ℕ) → k ≢ specs.kind_of self.old.player.readyweapon → get_elem? self.new.player.ammo k ≡ get_elem? self.old.player.ammo k }
+    {
         let am = weapon(self.player.readyweapon, 0);
         if am < 4 {
             self.player.ammo[am] = self.player.ammo[am].wrapping_sub(amount);
@@ -3431,7 +3472,9 @@ impl Game {
 
     /// P_FireWeapon.
     #[never_panics]
-    fn fire_weapon(&mut self) {
+    fn fire_weapon(&mut self)
+        requires alive { self.old.player.health ≢ pos 0 }
+    {
         if !self.check_ammo() {
             return;
         }
@@ -4370,7 +4413,9 @@ impl Game {
     }
 
     #[never_panics]
-    fn damage_mobj_body(&mut self, target: usize, inflictor: i32, source: i32, damage: i32) {
+    fn damage_mobj_body(&mut self, target: usize, inflictor: i32, source: i32, damage: i32)
+        ensures invulnerable { (t : specs.Mobj) → get_elem? self.old.world.mobjs target ≡ Some t → pos 0 ≤ℤ t.player → t.health ≤ℤ pos 1000 → damage <ℤ pos 1000 → specs.protected self.old.player → self.new.player ≡ self.old.player }
+    {
         let mut t = match self.mobj(target) {
             Some(m) => m,
             None => return,
@@ -4405,16 +4450,21 @@ impl Game {
                 None => {}
             }
         }
+        prove! { self.old.player ≡ args.self.old.player };
+        prove! { (m : specs.Mobj) → get_elem? args.self.old.world.mobjs args.target ≡ Some m → args.damage <ℤ pos 1000 → (t.health ≡ m.health) × (pos 0 <ℤ t.health) × (damage <ℤ pos 1000) };
         if t.player >= 0 {
             let sec = self.sector_of(&t);
             let special = if sec >= 0 && (sec as usize) < self.level.sectors.len() { self.level.sectors[sec as usize].special } else { 0 };
             if special == 11 && damage >= t.health {
                 damage = t.health.wrapping_sub(1);
             }
+            prove! { (m : specs.Mobj) → get_elem? args.self.old.world.mobjs args.target ≡ Some m → m.health ≤ℤ pos 1000 → args.damage <ℤ pos 1000 → damage <ℤ pos 1000 };
             if damage < 1000 && (self.player.cheats & 2 != 0 || self.player.powers[0] != 0) {
                 self.put_mobj(target, t);
                 return;
             }
+            // Past this point the player isn't protected, or the hit is one that no sphere stops.
+            prove! { (m : specs.Mobj) → get_elem? args.self.old.world.mobjs args.target ≡ Some m → m.health ≤ℤ pos 1000 → args.damage <ℤ pos 1000 → specs.protected args.self.old.player → ⊥ };
             if self.player.armortype != 0 {
                 let mut saved = if self.player.armortype == 1 { damage / 3 } else { damage / 2 };
                 if self.player.armorpoints <= saved {
@@ -4518,7 +4568,9 @@ impl Game {
 
     /// P_MovePlayer.
     #[never_panics]
-    fn move_player(&mut self) {
+    fn move_player(&mut self)
+        requires alive { self.old.player.playerstate ≢ pos 1 }
+    {
         let pmo = self.player.mo;
         let cmd = self.player.cmd;
         let mut mo = match self.mobj(pmo) {

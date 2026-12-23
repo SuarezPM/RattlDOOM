@@ -1,0 +1,110 @@
+{
+ "sessions": 281,
+ "no_answer": [],
+ "rules": {
+  "1": {
+   "asked": 1477,
+   "broken": 0,
+   "sessions": 28,
+   "first": []
+  },
+  "1n": {
+   "asked": 1919937,
+   "broken": 0,
+   "sessions": 242,
+   "first": []
+  },
+  "2": {
+   "asked": 355,
+   "broken": 0,
+   "sessions": 121,
+   "first": []
+  },
+  "3": {
+   "asked": 1686000,
+   "broken": 0,
+   "sessions": 281,
+   "first": []
+  },
+  "4": {
+   "asked": 7578,
+   "broken": 2,
+   "sessions": 255,
+   "first": [
+    "E3M8-s2-100: E3M8 tic 1441: A_FireCGun 0 0",
+    "E3M8-k3-s20: E3M8 tic 1175: A_FireCGun 0 0"
+   ]
+  },
+  "5": {
+   "asked": 46514,
+   "broken": 0,
+   "sessions": 163,
+   "first": []
+  },
+  "6a": {
+   "asked": 421253,
+   "broken": 0,
+   "sessions": 281,
+   "first": []
+  },
+  "6b": {
+   "asked": 421253,
+   "broken": 44184,
+   "sessions": 281,
+   "first": [
+    "E1M2-s3-100: E1M2 tic 1019: health, body 0 -2",
+    "E1M2-s3-300: E1M2 tic 502: health, body 0 -5",
+    "E1M2-s3-7001: E1M2 tic 346: health, body 0 -2",
+    "E1M2-s5-100: E1M2 tic 667: health, body 0 -14",
+    "E1M3-s4-300: E1M3 tic 385: health, body 0 -8"
+   ]
+  },
+  "7": {
+   "asked": 1518,
+   "broken": 0,
+   "sessions": 76,
+   "first": []
+  },
+  "8": {
+   "asked": 3109,
+   "broken": 0,
+   "sessions": 210,
+   "first": []
+  },
+  "9": {
+   "asked": 1471,
+   "broken": 0,
+   "sessions": 217,
+   "first": []
+  },
+  "10": {
+   "asked": 205,
+   "broken": 0,
+   "sessions": 33,
+   "first": []
+  },
+  "10n": {
+   "asked": 208,
+   "broken": 4,
+   "sessions": 33,
+   "first": [
+    "E2M5-s5-7001: E2M5 tic 111: spared: type, distance 1 118",
+    "E4M4-s5-100: E4M4 tic 432: spared: type, distance 1 127",
+    "E4M4-k3-s21: E4M4 tic 71: spared: type, distance 11 117",
+    "E4M4-k3-s23: E4M4 tic 71: spared: type, distance 11 117"
+   ]
+  },
+  "11": {
+   "asked": 13806,
+   "broken": 0,
+   "sessions": 94,
+   "first": []
+  },
+  "12": {
+   "asked": 60826,
+   "broken": 0,
+   "sessions": 280,
+   "first": []
+  }
+ }
+}

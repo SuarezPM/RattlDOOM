@@ -1,0 +1,112 @@
+{
+ "sessions": 76,
+ "no_answer": [],
+ "rules": {
+  "1": {
+   "asked": 718,
+   "broken": 0,
+   "sessions": 6,
+   "first": []
+  },
+  "1n": {
+   "asked": 717457,
+   "broken": 104,
+   "sessions": 66,
+   "first": [
+    "E4M9-s2-7001: E4M9 tic 751: sector moved, line 23 149"
+   ]
+  },
+  "2": {
+   "asked": 6,
+   "broken": 0,
+   "sessions": 3,
+   "first": []
+  },
+  "3": {
+   "asked": 655672,
+   "broken": 0,
+   "sessions": 76,
+   "first": []
+  },
+  "4": {
+   "asked": 3440,
+   "broken": 1,
+   "sessions": 69,
+   "first": [
+    "DEMO2: E2M4 tic 6626: A_FireCGun 0 0"
+   ]
+  },
+  "5": {
+   "asked": 4494,
+   "broken": 0,
+   "sessions": 42,
+   "first": []
+  },
+  "6a": {
+   "asked": 163855,
+   "broken": 0,
+   "sessions": 76,
+   "first": []
+  },
+  "6b": {
+   "asked": 163855,
+   "broken": 4074,
+   "sessions": 76,
+   "first": [
+    "DEMO1: E1M6 tic 7042: health, body 0 -12",
+    "DEMO3: E3M9 tic 2941: health, body 0 -21",
+    "DEMO4: E4M6 tic 2456: health, body 0 -3",
+    "E1M1-s2-7001: E1M1 tic 1031: health, body 0 -13",
+    "E1M2-s3-7001: E1M2 tic 710: health, body 0 -8"
+   ]
+  },
+  "7": {
+   "asked": 0,
+   "broken": 0,
+   "sessions": 0,
+   "first": []
+  },
+  "8": {
+   "asked": 1005,
+   "broken": 0,
+   "sessions": 61,
+   "first": []
+  },
+  "9": {
+   "asked": 997,
+   "broken": 0,
+   "sessions": 59,
+   "first": []
+  },
+  "10": {
+   "asked": 618,
+   "broken": 0,
+   "sessions": 37,
+   "first": []
+  },
+  "10n": {
+   "asked": 630,
+   "broken": 12,
+   "sessions": 37,
+   "first": [
+    "E2M5-s5-7001: E2M5 tic 659: spared: type, distance 1 122",
+    "E1M2-k3-s20: E1M2 tic 525: spared: type, distance 1 120",
+    "E1M6-k3-s20: E1M6 tic 692: spared: type, distance 0 122",
+    "E2M4-k3-s20: E2M4 tic 466: spared: type, distance 14 102",
+    "E3M1-k3-s20: E3M1 tic 221: spared: type, distance 11 119"
+   ]
+  },
+  "11": {
+   "asked": 6297,
+   "broken": 0,
+   "sessions": 31,
+   "first": []
+  },
+  "12": {
+   "asked": 24434,
+   "broken": 0,
+   "sessions": 76,
+   "first": []
+  }
+ }
+}

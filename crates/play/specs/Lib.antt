@@ -1,9 +1,10 @@
 -- The vocabulary of the rules of the game.
 from Prim.Native.Nat use suc, zero, ℕ
-from RattleGenerated.Prelude use Bool, List, Some, false, pos, ℤ, ◌≡◌, ◌⊎◌
-from native.List use get_elem?
-from Rattle.play.types use Game
+from RattleGenerated.Prelude use Bool, List, Some, [], false, pos, ℤ, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, get_or
+from Rattle.play.types use Game, Player
 pub from Rattle.level.types use Line
+pub from Rattle.world.types use Mobj
 
 -- No door, floor, lift or crusher starts, stops or turns, and the level (its sectors and lines with it) stays as it was.
 abbrev pub still : Game → Game → Type 0
@@ -17,3 +18,17 @@ abbrev pub lacks : ℕ → List Bool → Type 0
 lacks zero cards = (get_elem? cards 0 ≡ Some false) × (get_elem? cards 3 ≡ Some false)
 lacks (suc zero) cards = (get_elem? cards 1 ≡ Some false) × (get_elem? cards 4 ≡ Some false)
 lacks (suc (suc _)) cards = (get_elem? cards 2 ≡ Some false) × (get_elem? cards 5 ≡ Some false)
+
+-- What a sound may change: nothing of the game. Only the other random stream (rndindex) and the view point move.
+abbrev pub quiet : Game → Game → Type 0
+quiet old new =
+    (still old new) × (new.player ≡ old.player) × (new.others ≡ old.others) × (new.world.mobjs ≡ old.world.mobjs)
+  × (new.world.thinkers ≡ old.world.thinkers) × (new.world.rng.prndindex ≡ old.world.rng.prndindex)
+
+-- The sphere of invulnerability is still working.
+abbrev pub protected : Player → Type 0
+protected p = (t : ℤ) → get_elem? p.powers 0 ≡ Some t → t ≢ pos 0
+
+-- What each weapon fires: 0 bullets, 1 shells, 2 cells, 3 rockets; 5 nothing (fist, chainsaw).
+abbrev pub kind_of : ℕ → ℕ
+kind_of w = get_or [ 5, 0, 1, 0, 3, 2, 2, 5, 1 ] w 5

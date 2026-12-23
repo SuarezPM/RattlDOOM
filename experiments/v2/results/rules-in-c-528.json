@@ -1,0 +1,113 @@
+{
+ "sessions": 528,
+ "no_answer": [],
+ "rules": {
+  "1": {
+   "asked": 6551,
+   "broken": 0,
+   "sessions": 33,
+   "first": []
+  },
+  "1n": {
+   "asked": 5673529,
+   "broken": 1425,
+   "sessions": 468,
+   "first": [
+    "E4M9-s2-7001: E4M9 tic 751: sector moved, line 23 149",
+    "E4M9-k3-s29: E4M9 tic 980: sector moved, line 23 149"
+   ]
+  },
+  "2": {
+   "asked": 6,
+   "broken": 0,
+   "sessions": 3,
+   "first": []
+  },
+  "3": {
+   "asked": 4187844,
+   "broken": 0,
+   "sessions": 528,
+   "first": []
+  },
+  "4": {
+   "asked": 24853,
+   "broken": 1,
+   "sessions": 499,
+   "first": [
+    "DEMO2: E2M4 tic 6626: A_FireCGun 0 0"
+   ]
+  },
+  "5": {
+   "asked": 18523,
+   "broken": 0,
+   "sessions": 141,
+   "first": []
+  },
+  "6a": {
+   "asked": 1046723,
+   "broken": 0,
+   "sessions": 528,
+   "first": []
+  },
+  "6b": {
+   "asked": 1046723,
+   "broken": 17593,
+   "sessions": 528,
+   "first": [
+    "E1M1-s2-7001: E1M1 tic 1031: health, body 0 -13",
+    "E1M1-s5-100: E1M1 tic 1231: health, body 0 -11",
+    "E1M2-s3-100: E1M2 tic 529: health, body 0 -8",
+    "E1M2-s3-300: E1M2 tic 597: health, body 0 -8",
+    "E1M2-s3-7001: E1M2 tic 710: health, body 0 -8"
+   ]
+  },
+  "7": {
+   "asked": 0,
+   "broken": 0,
+   "sessions": 0,
+   "first": []
+  },
+  "8": {
+   "asked": 6010,
+   "broken": 0,
+   "sessions": 446,
+   "first": []
+  },
+  "9": {
+   "asked": 7091,
+   "broken": 0,
+   "sessions": 457,
+   "first": []
+  },
+  "10": {
+   "asked": 1501,
+   "broken": 0,
+   "sessions": 139,
+   "first": []
+  },
+  "10n": {
+   "asked": 1532,
+   "broken": 31,
+   "sessions": 139,
+   "first": [
+    "E2M5-s5-7001: E2M5 tic 659: spared: type, distance 1 122",
+    "E4M2-s5-100: E4M2 tic 943: spared: type, distance 11 111",
+    "E1M2-k3-s20: E1M2 tic 525: spared: type, distance 1 120",
+    "E1M6-k3-s20: E1M6 tic 692: spared: type, distance 0 122",
+    "E2M4-k3-s20: E2M4 tic 466: spared: type, distance 14 102"
+   ]
+  },
+  "11": {
+   "asked": 33571,
+   "broken": 0,
+   "sessions": 232,
+   "first": []
+  },
+  "12": {
+   "asked": 175254,
+   "broken": 0,
+   "sessions": 527,
+   "first": []
+  }
+ }
+}

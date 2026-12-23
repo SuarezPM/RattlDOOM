@@ -1,12 +1,27 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.play.crate.needs use spec-impl-Game-line_r-returns-goal
+from RattleGenerated.Prelude use inl, inr
 
-pub ruleset default_tactic = (auto)
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same
+from Rattle.play.crate.needs use impl-Game-damage_mobj_body-prove-then-player-ge0-2-goal, impl-Game-mobj-returns-goal, spec-impl-Game-line_r-returns-goal
+
+pub ruleset default_tactic = (auto, at_set_other, at_set_same)
 
 pub spec-impl-Game-line_r-returns {𝓁} : spec-impl-Game-line_r-returns-goal {𝓁}
 spec-impl-Game-line_r-returns known it at =
   let inside = at_bound known.args.self.now.level.lines known.args.l at in grind (inside)
+
+pub impl-Game-mobj-returns {𝓁} : impl-Game-mobj-returns-goal {𝓁}
+impl-Game-mobj-returns known m at =
+  let inside = at_bound known.args.self.now.world.mobjs known.args.i at in grind (inside)
+
+pub impl-Game-damage_mobj_body-prove-then-player-ge0-2 {𝓁} : impl-Game-damage_mobj_body-prove-then-player-ge0-2-goal {𝓁}
+impl-Game-damage_mobj_body-prove-then-player-ge0-2 known m at healthy small sphere =
+  let low = known.prove-then-player-ge0 m at healthy small in
+  let same = known.prove in
+  elim known.not-then-damage-lt.branch [
+    inl way ↦ grind only (low, way.if-damage-lt.is)
+  | inr way ↦ grind only (same, sphere, way.element-self-player-powers.is, way.if-powers-ne0.is)
+  ]

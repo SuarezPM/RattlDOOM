@@ -1,0 +1,1 @@
+{"id": "E1", "at": "2026-12-23T10:11:12-03:00", "commit": "a042a37+", "where": "rule 7, first statement", "kind": "wrong-statement", "found_by": "reading", "rule_would": "no", "note": "Stated without the bound on the body's health it is false: found when writing the clause, before asking the prover"}
