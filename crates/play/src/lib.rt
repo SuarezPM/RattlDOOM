@@ -141,6 +141,8 @@ pub struct Player {
     pub attacker: i32,
     /// The last pickup message: 0 none, else MSG_* (see `touch_special`); drawn by the HUD.
     pub message: i32,
+    /// Rule 6: health is between 0 and 200, and so are the points of armour.
+    ghost living: { (pos 0 ≤ℤ health) × (health ≤ℤ pos 200) × (pos 0 ≤ℤ armorpoints) × (armorpoints ≤ℤ pos 200) },
 }
 
 /// The globals of p_sight.c for one P_CheckSight.
@@ -249,6 +251,7 @@ pub struct Shot {
     pub ty: i32,
     pub tdx: i32,
     pub tdy: i32,
+    ghost force: { pos 0 ≤ℤ damage },
 }
 
 /// intercept_t: a line or a mobj index, at `frac` along the trace.
@@ -301,7 +304,9 @@ fn state_next(states: &Vec<info::State>, st: usize) -> usize {
 }
 
 #[total]
-fn info(mtype: usize, field: usize) -> i32 {
+fn info(mtype: usize, field: usize) -> i32
+    ensures harm { field ≡ 19 → (pos 0 ≤ℤ result) × (result ≤ℤ pos 100) }
+{
     if mtype < 137 && field < 23 { MOBJINFO[mtype][field] } else { 0 }
 }
 
@@ -310,6 +315,46 @@ fn weapon(w: usize, field: usize) -> usize
     ensures kind { w < 9 → field ≡ 0 → result ≡ specs.kind_of w }
 {
     if w < 9 && field < 6 { WEAPONINFO[w][field] } else { 0 }
+}
+
+/// The damage of an explosion to a body whose centre is `far` away: one point less for each map unit, 0 out of reach.
+#[total]
+fn blast(far: i32, radius: i32, damage: i32) -> i32
+    ensures reach { pos 0 ≤ℤ radius → pos 0 ≤ℤ far → (damage *ℤ pos 65536) ≤ℤ (far -ℤ radius) → result ≡ pos 0 }
+    ensures near { pos 0 ≤ℤ radius → pos 0 ≤ℤ far → far ≤ℤ radius → pos 0 ≤ℤ damage → result ≡ damage }
+    ensures bounded { (pos 0 ≤ℤ result) × (pos 0 ≤ℤ damage → result ≤ℤ damage) }
+{
+    let d = far.wrapping_sub(radius) >> 16;
+    let d = if d < 0 { 0 } else { d };
+    if d >= damage { 0 } else { damage - d }
+}
+
+/// What armour does with a hit: its kind and points afterwards, and the damage that goes through.
+#[total]
+fn absorb(kind: i32, points: i32, damage: i32) -> (i32, i32, i32)
+    requires { pos 0 ≤ℤ damage }
+    ensures none { kind ≡ pos 0 → result ≡ (kind, points, damage) }
+    ensures shared { pos 0 ≤ℤ points → (result.1 ≤ℤ points) × (pos 0 ≤ℤ result.1) × (result.1 +ℤ damage ≡ points +ℤ result.2) }
+    ensures left { pos 0 ≤ℤ points → pos 0 ≤ℤ result.2 }
+    ensures third { kind ≡ pos 1 → pos 0 ≤ℤ points → (damage -ℤ result.2) *ℤ pos 3 ≤ℤ damage }
+    ensures half { pos 0 ≤ℤ points → (damage -ℤ result.2) *ℤ pos 2 ≤ℤ damage }
+{
+    if kind == 0 {
+        return (kind, points, damage);
+    }
+    let share = if kind == 1 { damage / 3 } else { damage / 2 };
+    if points <= share { (0, 0, damage.wrapping_sub(points)) } else { (kind, points.wrapping_sub(share), damage.wrapping_sub(share)) }
+}
+
+/// Health after a hit of `damage`: never below 0.
+#[total]
+fn wounded(health: i32, damage: i32) -> i32
+    ensures floor { pos 0 ≤ℤ result }
+    ensures less { pos 0 ≤ℤ damage → pos 0 ≤ℤ health → result ≤ℤ health }
+    ensures exact { pos 0 ≤ℤ damage → damage ≤ℤ health → result +ℤ damage ≡ health }
+{
+    let left = health.wrapping_sub(damage);
+    if left < 0 { 0 } else { left }
 }
 
 /// The rounds in `num` clips (0: half a clip) of a kind of ammunition.
@@ -1201,16 +1246,9 @@ impl Game {
         };
         let dx = cabs(t.x.wrapping_sub(sp.x));
         let dy = cabs(t.y.wrapping_sub(sp.y));
-        let d = if dx > dy { dx } else { dy };
-        let mut d = d.wrapping_sub(t.radius) >> 16;
-        if d < 0 {
-            d = 0;
-        }
-        if d >= damage {
-            return;
-        }
-        if self.check_sight(ti, spot) {
-            self.damage_mobj(ti, idx(spot), source, damage - d);
+        let force = blast(if dx > dy { dx } else { dy }, t.radius, damage);
+        if force > 0 && self.check_sight(ti, spot) {
+            self.damage_mobj(ti, idx(spot), source, force);
         }
     }
 
@@ -1408,7 +1446,9 @@ impl Game {
     /// A_TroopAttack (11: claw, MT_TROOPSHOT 31), A_HeadAttack (14: bite, MT_HEADSHOT 32), A_BruisAttack (15, 17:
     /// claw, MT_BRUISERSHOT 16): melee if in range, else a missile.
     #[never_panics]
-    fn a_melee_or_missile(&mut self, i: usize, melee_dice: i32, melee_mult: i32, melee_sound: i32, missile: usize, face_first: bool) {
+    fn a_melee_or_missile(&mut self, i: usize, melee_dice: i32, melee_mult: i32, melee_sound: i32, missile: usize, face_first: bool)
+        requires { ((melee_dice ≡ pos 8) ⊎ (melee_dice ≡ pos 6)) × ((melee_mult ≡ pos 3) ⊎ (melee_mult ≡ pos 10)) }
+    {
         let mo = match self.mobj(i) {
             Some(m) => m,
             None => return,
@@ -2321,7 +2361,11 @@ impl Game {
 
     #[never_panics]
     /// Make players[pn] the active player: the one `self.player` is. Each other player waits in `others`.
-    pub fn select(&mut self, pn: usize) {
+    pub fn select(&mut self, pn: usize)
+        ensures same { self.old.cp < 4 → (k : ℕ) → k < 4 → specs.slot self.new k ≡ specs.slot self.old k }
+        ensures now { self.old.cp < 4 → pn < 4 → self.new.cp ≡ pn }
+        ensures rest { (self.new.world ≡ self.old.world) × (self.new.level ≡ self.old.level) }
+    {
         if pn < 4 && pn != self.cp && self.cp < 4 {
             self.others[self.cp] = self.player;
             self.player = self.others[pn];
@@ -2554,7 +2598,9 @@ impl Game {
 
     /// P_GiveBody (MAXHEALTH 100).
     #[never_panics]
-    fn give_body(&mut self, num: i32) -> bool {
+    fn give_body(&mut self, num: i32) -> bool
+        requires { (pos 0 ≤ℤ num) × (num ≤ℤ pos 100) }
+    {
         if self.player.health >= 100 {
             return false;
         }
@@ -2580,7 +2626,9 @@ impl Game {
 
     /// P_GiveArmor.
     #[total]
-    fn give_armor(&mut self, armortype: i32) -> bool {
+    fn give_armor(&mut self, armortype: i32) -> bool
+        requires { (pos 0 ≤ℤ armortype) × (armortype ≤ℤ pos 2) }
+    {
         let hits = armortype.wrapping_mul(100);
         if self.player.armorpoints >= hits {
             return false;
@@ -3249,6 +3297,8 @@ impl Game {
     /// Chocolate Doom emulates vanilla's overrun of `ammo` into `maxammo`.
     #[total]
     fn decrease_ammo(&mut self, amount: i32)
+        requires { (amount ≡ pos 1) ⊎ (amount ≡ pos 2) ⊎ (amount ≡ pos 40) }
+        ensures paid { self.old.player.readyweapon < 9 → specs.kind_of self.old.player.readyweapon < 4 → (b : ℤ) → get_elem? self.old.player.ammo (specs.kind_of self.old.player.readyweapon) ≡ Some b → amount ≤ℤ b → get_elem? self.new.player.ammo (specs.kind_of self.old.player.readyweapon) ≡ Some (b -ℤ amount) }
         ensures others { self.old.player.readyweapon < 9 → (k : ℕ) → k ≢ specs.kind_of self.old.player.readyweapon → get_elem? self.new.player.ammo k ≡ get_elem? self.old.player.ammo k }
     {
         let am = weapon(self.player.readyweapon, 0);
@@ -3676,7 +3726,9 @@ impl Game {
 
     /// P_LineAttack.
     #[never_panics]
-    fn line_attack(&mut self, i: usize, angle: u32, distance: i32, slope: i32, damage: i32) {
+    fn line_attack(&mut self, i: usize, angle: u32, distance: i32, slope: i32, damage: i32)
+        requires hurts { pos 0 ≤ℤ damage }
+    {
         let t1 = match self.mobj(i) {
             Some(m) => m,
             None => return,
@@ -4251,6 +4303,23 @@ impl Game {
         false
     }
 
+    /// Kills count for the player that made them, else (single player) for players[0]; frags are deathmatch.
+    #[never_panics]
+    fn count_kill(&mut self, source: i32)
+        ensures rest { self.old.cp < 4 → (self.new.cp ≡ self.old.cp) × (self.new.world ≡ self.old.world) × (self.new.level ≡ self.old.level) }
+    {
+        let killer = match if source >= 0 { self.mobj(source as usize) } else { None } {
+            Some(m) => if m.player >= 0 { m.player } else if !self.netgame() { 0 } else { -1 },
+            None => if !self.netgame() { 0 } else { -1 },
+        };
+        if killer >= 0 && killer < 4 {
+            let prev = self.cp;
+            self.select(killer as usize);
+            self.player.killcount = self.player.killcount.wrapping_add(1);
+            self.select(prev);
+        }
+    }
+
     /// P_KillMobj for a monster killed by the player (a player's death is not ported yet).
     #[never_panics]
     fn kill_mobj(&mut self, source: i32, target: usize) {
@@ -4265,28 +4334,8 @@ impl Game {
         t.flags = t.flags | 1048576 | 1024;
         t.height = t.height >> 2;
         self.put_mobj(target, t);
-        // Kills count for the player that made them, else (single player) for players[0]; frags are deathmatch.
-        let by_player = source >= 0 && match self.mobj(source as usize) {
-            Some(m) => m.player >= 0,
-            None => false,
-        };
         if t.flags & MF_COUNTKILL != 0 {
-            let killer = if by_player {
-                match self.mobj(source as usize) {
-                    Some(m) => m.player,
-                    None => -1,
-                }
-            } else if !self.netgame() {
-                0
-            } else {
-                -1
-            };
-            if killer >= 0 && killer < 4 {
-                let prev = self.cp;
-                self.select(killer as usize);
-                self.player.killcount = self.player.killcount.wrapping_add(1);
-                self.select(prev);
-            }
+            self.count_kill(source);
         }
         if t.player >= 0 && t.player < 4 {
             let prev = self.cp;
@@ -4397,7 +4446,9 @@ impl Game {
     /// P_DamageMobj for monsters; damage to players and P_KillMobj are not ported yet.
     #[never_panics]
     /// damage_mobj with players[mo.player] made the active player (Game::select) for its duration.
-    fn damage_mobj(&mut self, target: usize, inflictor: i32, source: i32, damage: i32) {
+    fn damage_mobj(&mut self, target: usize, inflictor: i32, source: i32, damage: i32)
+        requires hurts { pos 0 ≤ℤ damage }
+    {
         let pn = match self.mobj(target) {
             Some(m) => m.player,
             None => -1,
@@ -4414,6 +4465,7 @@ impl Game {
 
     #[never_panics]
     fn damage_mobj_body(&mut self, target: usize, inflictor: i32, source: i32, damage: i32)
+        requires hurts { pos 0 ≤ℤ damage }
         ensures invulnerable { (t : specs.Mobj) → get_elem? self.old.world.mobjs target ≡ Some t → pos 0 ≤ℤ t.player → t.health ≤ℤ pos 1000 → damage <ℤ pos 1000 → specs.protected self.old.player → self.new.player ≡ self.old.player }
     {
         let mut t = match self.mobj(target) {
@@ -4465,19 +4517,11 @@ impl Game {
             }
             // Past this point the player isn't protected, or the hit is one that no sphere stops.
             prove! { (m : specs.Mobj) → get_elem? args.self.old.world.mobjs args.target ≡ Some m → m.health ≤ℤ pos 1000 → args.damage <ℤ pos 1000 → specs.protected args.self.old.player → ⊥ };
-            if self.player.armortype != 0 {
-                let mut saved = if self.player.armortype == 1 { damage / 3 } else { damage / 2 };
-                if self.player.armorpoints <= saved {
-                    saved = self.player.armorpoints;
-                    self.player.armortype = 0;
-                }
-                self.player.armorpoints = self.player.armorpoints.wrapping_sub(saved);
-                damage = damage.wrapping_sub(saved);
-            }
-            self.player.health = self.player.health.wrapping_sub(damage);
-            if self.player.health < 0 {
-                self.player.health = 0;
-            }
+            let (armortype, armorpoints, left) = absorb(self.player.armortype, self.player.armorpoints, damage);
+            self.player.armortype = armortype;
+            self.player.armorpoints = armorpoints;
+            damage = left;
+            self.player.health = wounded(self.player.health, damage);
             self.player.attacker = source;
             self.player.damagecount = self.player.damagecount.wrapping_add(damage);
             if self.player.damagecount > 100 {

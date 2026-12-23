@@ -1,0 +1,50 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use pos, ⊤, ◌*ℤ◌, ◌≤ℤ◌
+from Rattle.play.crate.given use impl-Game-bfg_spray-given, impl-Game-path_traverse-given, impl-Game-touch_special_body-given, impl-Game-set_psprite-given, impl-Game-move_psprites-given, inter-impl-Game-do_completed-given, inter-impl-Game-check_for_accelerate-given
+from Rattle.play.specs use living
+
+-- No hit heals: the damage that a shot carries stays above or at 0 while the trace runs.
+abbrev pub impl-Game-path_traverse {𝓁} : impl-Game-path_traverse-given {𝓁, _}
+impl-Game-path_traverse = record {
+  loop-self = λ now. pos 0 ≤ℤ now.self.old.shot.damage;
+  loop-self-2 = λ now. pos 0 ≤ℤ now.self.old.shot.damage;
+  loop-j = λ _. ⊤;
+}
+
+-- Fifteen draws of 1 to 8.
+abbrev pub impl-Game-bfg_spray {𝓁} : impl-Game-bfg_spray-given {𝓁, _}
+impl-Game-bfg_spray = record {
+  loop-an = λ _. ⊤;
+  loop-damage = λ now. (pos 0 ≤ℤ now.damage) × (now.damage ≤ℤ pos 8 *ℤ now.for-counter);
+}
+
+-- Rule 6 is the player record's own invariant; a loop that changes a field of the record has to keep it.
+abbrev pub impl-Game-touch_special_body {𝓁} : impl-Game-touch_special_body-given {𝓁, _}
+impl-Game-touch_special_body = record {
+  loop-k = λ now. living now.self.old.player;
+  loop-k-then-spr-eq86 = λ now. living now.self.old.player;
+}
+
+abbrev pub impl-Game-set_psprite {𝓁} : impl-Game-set_psprite-given {𝓁, _}
+impl-Game-set_psprite = record {
+  loop-stnum = λ now. living now.self.old.player;
+}
+
+abbrev pub impl-Game-move_psprites {𝓁} : impl-Game-move_psprites-given {𝓁, _}
+impl-Game-move_psprites = record {
+  loop-i = λ now. living now.self.old.player;
+}
+
+abbrev pub inter-impl-Game-do_completed {𝓁} : inter-impl-Game-do_completed-given {𝓁, _}
+inter-impl-Game-do_completed = record {
+  loop-k = λ now. living now.self.old.player;
+  loop-k-then-gamemap-eq9 = λ now. living now.self.old.player;
+}
+
+abbrev pub inter-impl-Game-check_for_accelerate {𝓁} : inter-impl-Game-check_for_accelerate-given {𝓁, _}
+inter-impl-Game-check_for_accelerate = record {
+  loop-k = λ now. living now.self.old.player;
+}

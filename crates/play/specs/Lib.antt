@@ -1,6 +1,6 @@
 -- The vocabulary of the rules of the game.
 from Prim.Native.Nat use suc, zero, ℕ
-from RattleGenerated.Prelude use Bool, List, Some, [], false, pos, ℤ, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+from RattleGenerated.Prelude use Bool, Option, cond, eqb, List, Some, [], false, pos, ℤ, ◌≡◌, ◌≢◌, ◌≤ℤ◌, ◌⊎◌, ◌∷◌
 from native.List use get_elem?, get_or
 from Rattle.play.types use Game, Player
 pub from Rattle.level.types use Line
@@ -32,3 +32,11 @@ protected p = (t : ℤ) → get_elem? p.powers 0 ≡ Some t → t ≢ pos 0
 -- What each weapon fires: 0 bullets, 1 shells, 2 cells, 3 rockets; 5 nothing (fist, chainsaw).
 abbrev pub kind_of : ℕ → ℕ
 kind_of w = get_or [ 5, 0, 1, 0, 3, 2, 2, 5, 1 ] w 5
+
+-- players[k]: the active player is kept apart from the other three.
+abbrev pub slot : Game → ℕ → Option Player
+slot g k = cond (eqb k g.cp) (Some g.player) (get_elem? g.others k)
+
+-- Rule 6, as the player record states it.
+abbrev pub living : Player → Type 0
+living p = (pos 0 ≤ℤ p.health) × (p.health ≤ℤ pos 200) × (pos 0 ≤ℤ p.armorpoints) × (p.armorpoints ≤ℤ pos 200)
