@@ -140,7 +140,9 @@ RATTLE_ROOT=/path/to/rattle tools/vectors/app.sh /tmp/rl    # 70 frames, SHA-256
 | the agent experiments | `experiments/oracle.py`, `experiments/batch.sh`, `experiments/analyse.py` |
 | 300 mutants of the game | `experiments/mutants.py` |
 
-Every number has an entry in `paper/claims.jsonl` with the recorded runs behind it.
+Every number has an entry in `paper/claims.jsonl`, and `paper/runs.jsonl` has the record of each run that it names: command, time, tools and exit status. Two
+statuses need a word. A verdict from nothing ends by playing the demo, and Doom's own status there is 255, so our recorder marks one of those runs "refused": the frames in its
+metrics show that it was built and ran. A comparison of frames ends with 1 when some differ, and the claim says which.
 
 ## How it was made
 
