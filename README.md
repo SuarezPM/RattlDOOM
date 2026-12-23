@@ -23,7 +23,7 @@ One operator apart. Both were proved safe; the [rule](LAWS.md) tells them apart.
 
 ## The papers
 
-***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex), DOI [10.5281/zenodo.25563812](https://doi.org/10.5281/zenodo.25563812))
+***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex), DOI [10.5281/zenodo.25584312](https://doi.org/10.5281/zenodo.25584312))
 
 Rattle was published on 17 December 2026. Five models from three makers, one of the port's authors among them, say that
 they don't know it. 685 controlled runs, with C as the judge:
@@ -38,7 +38,7 @@ they don't know it. 685 controlled runs, with C as the judge:
 
 The tasks, the judges and the plan are in [`experiments/`](experiments/PLAN.md), with every run and its messages.
 
-***What Should We Ask? Twelve Proved Rules of Doom, and the 169 Wrong Games They Allow*** ([PDF](paper2/what-should-we-ask.pdf), [source](paper2/main.tex))
+***What Should We Ask? Twelve Proved Rules of Doom, and the 169 Wrong Games They Allow*** ([PDF](paper2/what-should-we-ask.pdf), [source](paper2/main.tex), DOI [10.5281/zenodo.25584292](https://doi.org/10.5281/zenodo.25584292))
 
 So we asked for more: twelve [rules](LAWS.md) that a player would name, proved for every level and every input. Then we broke the game in 300 new places.
 
@@ -51,7 +51,7 @@ So we asked for more: twelve [rules](LAWS.md) that a player would name, proved f
 
 The plan, the mutants and the results are in [`experiments/v2/`](experiments/v2/PLAN.md).
 
-Two companion studies look at the other links of the same chain: *What Did You Prove?*, on the contracts of public Rattle projects, and *TwinRattle*, on the compiler's reading of a program.
+Two companion studies look at the other links of the same chain: *What Did You Prove?* ([doi:10.5281/zenodo.25584308](https://doi.org/10.5281/zenodo.25584308)), on the contracts of public Rattle projects, and *TwinRattle* ([doi:10.5281/zenodo.25584310](https://doi.org/10.5281/zenodo.25584310)), on the compiler's reading of a program. Both are in [RATTLEd](https://github.com/SuarezPM/RATTLEd).
 
 <img src="media/four-games.png" width="100%" alt="Four levels of Freedoom, played by the port">
 
@@ -173,5 +173,5 @@ RattlDOOM is an independent project. **It is not affiliated with or endorsed by 
 or Anthropic.** DOOM is a trademark of its owners, and Rattle is Anthropic's project. The code keeps its original internal
 name, `rattloom`, in crate names, targets and paths.
 
-To cite it: Pablo M. Suárez, *Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*,
-2026, [doi:10.5281/zenodo.25563812](https://doi.org/10.5281/zenodo.25563812). That DOI leads to the latest version; `CITATION.cff` has the same data.
+To cite a paper, use its DOI above. To cite the program or its data: Pablo M. Suárez, *RattlDOOM*, 2026, [doi:10.5281/zenodo.25563812](https://doi.org/10.5281/zenodo.25563812), which leads to
+the latest version. `CITATION.cff` has the same data.
