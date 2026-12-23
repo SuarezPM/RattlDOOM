@@ -145,3 +145,6 @@
   two known differences (one frame after the help page; one pixel in a small view). Freedoom's DEHACKED changes a cheat, now read. A scripted session goes from the title to a new game, saves, opens the map, loads and quits.
 - S4, cooperative statistics (T068): eight three-player sessions through intermissions equal C's state on 12,000 tics; four of them compared frame by frame, 5,996 frames equal.
 - X1's batch stopped at mutant 220 (a line in a table, above any function; the script failed). Rest run from the same copies.
+- The owner read and approved the new paper and LAWS.md, and chose to publish the four papers together (lab/drafts/papers-as-a-set.md).
+- Before the paper says that every comparison was tried on a planted defect: saved games (tools/save/planted.py: one armour point, written or read, is refused) and the automap (one zoom key missed: 150 of 299
+  frames differ) hadn't been; now they are. Sound was (second call), menus were (DROP), and co-op and pause use comparisons planted before (tools/live/planted.sh, tools/sound/compare.py).
