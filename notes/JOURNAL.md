@@ -125,3 +125,4 @@
 - The author reports having read the judges, the specifications and proofs, the nine errors and the 14 cases of C, and the rest of the port, and approves them.
 - Not applied, since they need long runs: summaries as a controlled variable, unknown C code, a large port by models of other makers. "Contract laundering" isn't in our data: the paper reports the opposite.
 - RL-T050 closed: the owner played a session with the proved `rattlive` (62 s, E1M1). Equal to C: 2,166 tics, 2,165 frames (RL-C38). It has no shot; the fire key works with simulated key presses under X11 (left and right Ctrl, also while walking), and wasn't tried by us on the owner's Wayland desktop.
+- A second session by the owner (46 s, 158 tics of fire, ends in death): equal to C on 1,611 tics and 1,610 frames. The fire key works on the owner's desktop.
