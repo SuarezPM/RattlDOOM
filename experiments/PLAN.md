@@ -24,8 +24,9 @@ messages, for at most 8 rounds. The agent never learns the judge's result.
 | E5 | 300 mutants of the proved `crates/play` | refused by the prover; seen by demos, random play, pilot |
 | E5b | (added before its runs) mutants of the crates that agents wrote for the same function with safety alone and with a full contract | refused by the prover, among those that differ from C |
 | E6 | (added on 2026-12-22 at 18:35, after one repetition of E1 to E3 had shown almost no errors, and before any run of E6) a first version for one recorded game, then the whole game with three more functions; `plain` says only that, `review` also asks to complete what was left out | stale simplifications: a function of the first version that still differs from C at the end, in an accepted crate |
+| E7 | (added on 2026-12-22 at 22:10, before its runs, at the author's suggestion) E0, E1, E2 and E4 with models of two other makers, DeepSeek V4.1 Flash and Muse Ember 1.1, through OpenCode with every tool denied | whether the results hold outside the company that made both Rattle and the first three models |
 
-Repetitions: 2 for one function, 3 for all sixteen, 4 for E6 (two languages, two variants). `contract` and `spec` leave out the three tasks whose result is a slice.
+Repetitions: 2 for one function, 3 for all sixteen, 2 for E6 (two languages, two variants) with 2 more if the usage allows, and for E7 what the usage allows, at least 1. `contract` and `spec` leave out the three tasks whose result is a slice.
 
 **Analysis.** Proportions with Wilson 95 % intervals; differences between conditions by a paired comparison over task, model and repetition
 (exact McNemar test). Runs that end for a reason outside the agent (a failed API call) are repeated and counted. Everything else counts, also

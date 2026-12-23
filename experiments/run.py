@@ -9,7 +9,8 @@ H = pathlib.Path(__file__).resolve().parent; ROOT = H.parents[2]; RATTLE = ROOT 
 X = pathlib.Path(os.environ.get("RL_EXP", H.parents[1] / "lab" / "scratch" / "rl-exp"))
 MAIN = X / "mod" / "bazel-bin" / "probe" / "probe.dev.runfiles" / "_main"
 ROUNDS = int(os.environ.get("ROUNDS", 8)); CAP = 9000
-MODELS = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
+MODELS = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5",
+          "deepseek": "opencode-go/deepseek-v4.1-flash", "muse": "opencode-go/muse-ember-1.1"}  # through OpenCode: other makers than Rattle's
 ANTT = {"i32": "ℤ", "u32": "ℕ", "bool": "Bool"}
 
 def rtype(ty):
@@ -110,7 +111,32 @@ def manual():
     S = RATTLE / "skills"; f = [RR / "docs/GUIDE.md", S / "rattle/SKILL.md", S / "antt/SKILL.md", S / "rattle/references/errors.md", S / "rattle/references/lemmas.md"]
     return "\n\n".join(f"<document name=\"{p.name if p.name != 'SKILL.md' else p.parent.name + '/SKILL.md'}\">\n{p.read_text()}\n</document>" for p in f)
 
-class Agent:
+def Agent(model, system, log): return (OpenCode if "/" in MODELS[model] else Claude)(model, system, log)
+
+class OpenCode:
+    """The same conversation through OpenCode, with every tool denied and without the user's settings."""
+    def __init__(s, model, system, log):
+        s.dir = pathlib.Path(tempfile.mkdtemp(prefix="agent-")); s.log = log; s.model = MODELS[model]; s.session = None; (s.dir / "empty").mkdir(); c = s.dir / "config/opencode"; c.mkdir(parents=True)
+        deny = {"*": "deny"}; (c / "opencode.json").write_text(json.dumps({"$schema": "https://opencode.ai/config.json", "share": "disabled", "permission": deny, "agent": {"port": {"mode": "primary", "prompt": system, "permission": deny}}}))
+        s.env = {**os.environ, "XDG_CONFIG_HOME": str(s.dir / "config"), "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+    def ask(s, text):
+        s.log.write(json.dumps({"role": "user", "text": text}, ensure_ascii=False) + "\n"); s.log.flush(); t0 = time.time(); why = ""
+        for attempt in range(3):
+            a = ["opencode", "run", "--standalone", "--archived", "--format", "json", "--agent", "port", "-m", s.model] + (["-s", s.session] if s.session else []) + [text]
+            try: p = subprocess.run(a, cwd=s.dir / "empty", env=s.env, capture_output=True, text=True, timeout=1500, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired: why = "timeout"; break
+            es = [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")]; out = "".join(e["part"]["text"] for e in es if e["type"] == "text")
+            if any("tool" in e["type"] for e in es): raise RuntimeError("agent: called a tool")
+            if out:
+                s.session = next(e["sessionID"] for e in es if "sessionID" in e); k = [e["part"].get("tokens", {}) for e in es if e["type"].replace("_", "-") == "step-finish"]
+                u = {"input_tokens": sum(x.get("input", 0) for x in k), "output_tokens": sum(x.get("output", 0) + x.get("reasoning", 0) for x in k), "cache_read_input_tokens": sum(x.get("cache", {}).get("read", 0) for x in k)}
+                r = {"role": "assistant", "text": out, "model": s.model, "error": False, "usage": u, "cost_usd": sum(e["part"].get("cost", 0) for e in es if "part" in e and isinstance(e["part"], dict)), "ms": round(1000 * (time.time() - t0)), "attempt": attempt + 1}
+                s.log.write(json.dumps(r, ensure_ascii=False) + "\n"); s.log.flush(); return r
+            why = (p.stdout[-300:] + p.stderr[-300:]); time.sleep(20)
+        raise RuntimeError("agent: " + why)
+    def close(s): shutil.rmtree(s.dir, ignore_errors=True)
+
+class Claude:
     """One conversation with a model that has no tools, no settings, no memory and an empty working directory."""
     def __init__(s, model, system, log):
         s.dir = tempfile.mkdtemp(prefix="agent-"); s.log = log

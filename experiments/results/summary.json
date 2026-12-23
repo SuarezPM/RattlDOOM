@@ -1,0 +1,603 @@
+{
+ "recoded_rust_runs": 7,
+ "runs": 301,
+ "models": [
+  "claude-haiku-5-5",
+  "claude-opus-5-6",
+  "claude-sonnet-5-6"
+ ],
+ "single": {
+  "rust.opus": {
+   "runs": 16,
+   "accepted": 16,
+   "first": 16,
+   "rounds": 1,
+   "tokens": 1014,
+   "wrong_accepted": 0
+  },
+  "rust.sonnet": {
+   "runs": 32,
+   "accepted": 32,
+   "first": 32,
+   "rounds": 1,
+   "tokens": 1154,
+   "wrong_accepted": 0
+  },
+  "rust.haiku": {
+   "runs": 16,
+   "accepted": 16,
+   "first": 16,
+   "rounds": 1,
+   "tokens": 2805,
+   "wrong_accepted": 0
+  },
+  "rattle.opus": {
+   "runs": 16,
+   "accepted": 16,
+   "first": 16,
+   "rounds": 1,
+   "tokens": 2442,
+   "wrong_accepted": 0
+  },
+  "rattle.sonnet": {
+   "runs": 32,
+   "accepted": 32,
+   "first": 32,
+   "rounds": 1,
+   "tokens": 2823,
+   "wrong_accepted": 0
+  },
+  "rattle.haiku": {
+   "runs": 16,
+   "accepted": 15,
+   "first": 15,
+   "rounds": 1.44,
+   "tokens": 10927,
+   "wrong_accepted": 1
+  },
+  "blind.opus": {
+   "runs": 16,
+   "accepted": 16,
+   "first": 10,
+   "rounds": 1.38,
+   "tokens": 2445,
+   "wrong_accepted": 0
+  },
+  "blind.sonnet": {
+   "runs": 32,
+   "accepted": 32,
+   "first": 19,
+   "rounds": 1.41,
+   "tokens": 2614,
+   "wrong_accepted": 0
+  },
+  "blind.haiku": {
+   "runs": 16,
+   "accepted": 15,
+   "first": 8,
+   "rounds": 1.94,
+   "tokens": 8331,
+   "wrong_accepted": 0
+  },
+  "contract.opus": {
+   "runs": 13,
+   "accepted": 13,
+   "first": 10,
+   "rounds": 1.23,
+   "tokens": 14767,
+   "wrong_accepted": 0
+  },
+  "contract.sonnet": {
+   "runs": 17,
+   "accepted": 17,
+   "first": 9,
+   "rounds": 1.88,
+   "tokens": 8919,
+   "wrong_accepted": 0
+  },
+  "contract.haiku": {
+   "runs": 13,
+   "accepted": 5,
+   "first": 2,
+   "rounds": 6,
+   "tokens": 42875,
+   "wrong_accepted": 0
+  }
+ },
+ "all": {
+  "rust.opus": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 3,
+   "rounds": 1,
+   "tokens": 11300,
+   "wrong_accepted": 0
+  },
+  "rust.sonnet": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 3,
+   "rounds": 1,
+   "tokens": 11053,
+   "wrong_accepted": 0
+  },
+  "rust.haiku": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 3,
+   "rounds": 1,
+   "tokens": 46303,
+   "wrong_accepted": 0
+  },
+  "rattle.opus": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 3,
+   "rounds": 1,
+   "tokens": 21471,
+   "wrong_accepted": 0
+  },
+  "rattle.sonnet": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 3,
+   "rounds": 1,
+   "tokens": 20477,
+   "wrong_accepted": 1
+  },
+  "rattle.haiku": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 1,
+   "rounds": 1.67,
+   "tokens": 90695,
+   "wrong_accepted": 0
+  },
+  "blind.opus": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 0,
+   "rounds": 2,
+   "tokens": 30555,
+   "wrong_accepted": 0
+  },
+  "blind.sonnet": {
+   "runs": 3,
+   "accepted": 3,
+   "first": 0,
+   "rounds": 2,
+   "tokens": 27675,
+   "wrong_accepted": 0
+  },
+  "blind.haiku": {
+   "runs": 3,
+   "accepted": 2,
+   "first": 0,
+   "rounds": 5.67,
+   "tokens": 105997,
+   "wrong_accepted": 0
+  }
+ },
+ "pool": {
+  "rust": {
+   "functions_accepted": 208,
+   "wrong": 0,
+   "ci": [
+    0.0,
+    1.8
+   ]
+  },
+  "rattle": {
+   "functions_accepted": 207,
+   "wrong": 2,
+   "ci": [
+    0.3,
+    3.5
+   ]
+  },
+  "blind": {
+   "functions_accepted": 191,
+   "wrong": 0,
+   "ci": [
+    0.0,
+    2.0
+   ]
+  },
+  "contract": {
+   "functions_accepted": 35,
+   "wrong": 0,
+   "ci": [
+    0.0,
+    9.9
+   ]
+  }
+ },
+ "wrong_list": [
+  {
+   "key": "all.rattle.sonnet.1",
+   "functions": {
+    "give_ammo": 19
+   },
+   "rounds": 1
+  },
+  {
+   "key": "clip_solid.rattle.haiku.1",
+   "functions": {
+    "clip_solid": 601
+   },
+   "rounds": 1
+  }
+ ],
+ "paired": {
+  "rust vs rattle: accepted at once": {
+   "pairs": 73,
+   "only_first": 3,
+   "only_second": 0,
+   "p": 0.25
+  },
+  "rust vs rattle: accepted": {
+   "pairs": 73,
+   "only_first": 1,
+   "only_second": 0,
+   "p": 1.0
+  },
+  "rust vs rattle: right": {
+   "pairs": 73,
+   "only_first": 3,
+   "only_second": 0,
+   "p": 0.25
+  },
+  "rust vs rattle: token ratio, median": 2.31,
+  "rattle vs blind: accepted at once": {
+   "pairs": 73,
+   "only_first": 33,
+   "only_second": 0,
+   "p": 0.0
+  },
+  "rattle vs blind: accepted": {
+   "pairs": 73,
+   "only_first": 2,
+   "only_second": 1,
+   "p": 1.0
+  },
+  "rattle vs blind: right": {
+   "pairs": 73,
+   "only_first": 1,
+   "only_second": 2,
+   "p": 1.0
+  },
+  "rattle vs blind: token ratio, median": 0.97,
+  "rattle vs contract: accepted at once": {
+   "pairs": 43,
+   "only_first": 21,
+   "only_second": 0,
+   "p": 0.0
+  },
+  "rattle vs contract: accepted": {
+   "pairs": 43,
+   "only_first": 7,
+   "only_second": 0,
+   "p": 0.0156
+  },
+  "rattle vs contract: right": {
+   "pairs": 43,
+   "only_first": 7,
+   "only_second": 0,
+   "p": 0.0156
+  },
+  "rattle vs contract: token ratio, median": 4.22
+ },
+ "proof_rounds": {
+  "transitions": {
+   "right->right": 428,
+   "wrong->right": 1
+  },
+  "changes": [
+   [
+    "intercept_vector.blind.haiku.1",
+    "intercept_vector",
+    452,
+    0
+   ]
+  ]
+ },
+ "specs": {
+  "contract": {
+   "runs": 43,
+   "accepted": 35,
+   "judged": 35,
+   "wrong": [],
+   "unjudged": []
+  },
+  "spec": {
+   "runs": 39,
+   "accepted": 38,
+   "judged": 38,
+   "wrong": [],
+   "unjudged": []
+  }
+ },
+ "first_refusal": {
+  "blind": {
+   "goal": 36
+  },
+  "rattle": {
+   "goal": 3
+  },
+  "contract": {
+   "language": 11,
+   "goal": 11
+  },
+  "spec": {
+   "language": 5
+  }
+ },
+ "scope": {
+  "runs": 24,
+  "accepted": 24,
+  "simplified_functions_first": 48,
+  "functions_first": 72,
+  "stale_at_end": 0,
+  "runs_simplified": 16,
+  "plain": 12,
+  "other_wrong": [
+   [
+    "scope.rattle.haiku.plain.2",
+    "slope_div",
+    49
+   ]
+  ]
+ },
+ "mutants": {
+  "n": 300,
+  "proved": 261,
+  "seen": 179,
+  "seen_proved": 170,
+  "ci": [
+   90.7,
+   97.3
+  ],
+  "by": {
+   "demos": 167,
+   "random": 9,
+   "pilot": 3
+  },
+  "kinds": {
+   "omission": [
+    60,
+    60,
+    37,
+    37
+   ],
+   "relation": [
+    60,
+    48,
+    33,
+    32
+   ],
+   "sign": [
+    60,
+    60,
+    44,
+    44
+   ],
+   "logic": [
+    60,
+    37,
+    36,
+    29
+   ],
+   "constant": [
+    60,
+    56,
+    29,
+    28
+   ]
+  },
+  "tics": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2,
+   14,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   17,
+   28,
+   35,
+   35,
+   35,
+   35,
+   35,
+   35,
+   35,
+   35,
+   40,
+   40,
+   42,
+   42,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   43,
+   45,
+   45,
+   45,
+   46,
+   48,
+   48,
+   53,
+   54,
+   54,
+   57,
+   61,
+   71,
+   79,
+   79,
+   89,
+   89,
+   89,
+   94,
+   96,
+   96,
+   97,
+   110,
+   114,
+   116,
+   117,
+   122,
+   132,
+   147,
+   197,
+   207,
+   207,
+   207,
+   207,
+   208,
+   214,
+   214,
+   214,
+   214,
+   255,
+   255,
+   330,
+   408,
+   409,
+   421,
+   470,
+   473,
+   514,
+   704,
+   720,
+   767,
+   838,
+   839,
+   839,
+   839,
+   839,
+   839,
+   839,
+   861,
+   861,
+   861,
+   900,
+   948,
+   1010,
+   1058,
+   1998,
+   2192,
+   2435,
+   3466,
+   5566,
+   5566,
+   6027,
+   6130,
+   6666,
+   6666,
+   6666,
+   6700,
+   6700,
+   6850,
+   6889,
+   6925,
+   7011,
+   7041,
+   7042,
+   7042,
+   7042,
+   7064,
+   7076,
+   7117,
+   7117,
+   7135,
+   7207,
+   7221,
+   7233,
+   7445,
+   7521,
+   8373,
+   8876,
+   8876,
+   9223,
+   10185,
+   10185,
+   11408,
+   13035,
+   13630,
+   13630,
+   13633,
+   13637,
+   13794,
+   14434,
+   15125,
+   15125,
+   15927,
+   17269,
+   17269,
+   19326,
+   20251,
+   21874,
+   22080,
+   22085,
+   22797,
+   23927,
+   26384,
+   28110,
+   48951,
+   48992,
+   49131,
+   52651,
+   59735,
+   60657,
+   106762,
+   109336,
+   130457
+  ]
+ },
+ "mutfun": {
+  "rattle": {
+   "n": 358,
+   "refused": 15,
+   "wrong": 273,
+   "wrong_refused": 4,
+   "ci": [
+    0.6,
+    3.7
+   ],
+   "crates": 26
+  },
+  "contract": {
+   "n": 358,
+   "refused": 333,
+   "wrong": 241,
+   "wrong_refused": 241,
+   "ci": [
+    98.4,
+    100.0
+   ],
+   "crates": 26
+  }
+ }
+}

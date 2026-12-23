@@ -9,4 +9,4 @@ def one(a):
     finally: g.close(); f.close()
 pathlib.Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
 with cf.ThreadPoolExecutor(6) as ex:
-    for m, q, r, t in ex.map(one, [(m, q, r) for m in run.MODELS for q in (0, 1) for r in range(3)]): print(f"### {m} q{q} r{r}\n{t}\n")
+    for m, q, r, t in ex.map(one, [(m, q, r) for m in (sys.argv[2:] or ["opus", "sonnet", "haiku"]) for q in (0, 1) for r in range(3)]): print(f"### {m} q{q} r{r}\n{t}\n")
