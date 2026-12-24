@@ -1,29 +1,47 @@
-<a href="media/rattldoom.mp4"><img src="media/wordmark.webp" width="100%" alt="RattlDOOM, written in 231 games of Doom, all of them running"></a>
+<a href="https://github.com/SuarezPM/RattlDOOM/releases/latest"><img src="media/wordmark.webp" width="100%" alt="RattlDOOM, written in 231 games of Doom, all of them running"></a>
 
 **Doom in [Rattle](https://github.com/anthropics/rattle), a language that only builds a program together with its proofs.**
-[Watch the film](media/rattldoom.mp4) (26 s, sound on) · [Play](#play) · [The papers](#the-papers) · [What is proved](#what-is-proved) · [What Doom hid](#what-doom-hid)
+
+<a href="https://github.com/SuarezPM/RattlDOOM/releases/latest"><img src="media/badge-version.svg" height="26" alt="Version 2.0"></a>
+<a href="https://doi.org/10.5281/zenodo.25563812"><img src="media/badge-software.svg" height="26" alt="Software, doi 10.5281/zenodo.25563812"></a>
+<a href="https://github.com/anthropics/rattle/tree/3237c1496"><img src="media/badge-rattle.svg" height="26" alt="Built with Rattle at commit 3237c1496"></a>
+<a href="https://www.chocolate-doom.org"><img src="media/badge-oracle.svg" height="26" alt="Compared with Chocolate Doom 3.1.1"></a>
+
+AI agents wrote the single-player game in a language that they had never seen. No level can make the game panic: that is proved. It plays like the C program: that is tested, and equal on all 522 642 tics.
+
+https://github.com/user-attachments/assets/d4a3086d-8072-472d-b806-21edb6b75c2b
+
+26 seconds, with sound.
+
+## C or Rattle?
 
 <img src="media/c-and-rattle.webp" width="100%" alt="One picture in eight strips, C and Rattle by turns, closing into a single frame">
 
 Four strips are C. Four are Rattle.
 
-| | |
-|---|---|
-| **Proved** | no panics and no undefined behaviour in the game, the renderer and the interface, for any level; no axioms |
-| **Compared with C** | the same game state on all 522 642 tics: recorded demos, deaths and exits, random play and fights on all 36 maps |
-| **Frames** | 23 287 of the demos' 23 380 identical to the official Chocolate Doom binary; the other 93 differ only in pixels that C reads from memory it never wrote |
-| **[Twelve rules](LAWS.md)** | proved for every level and every input: a locked line does nothing without its key, the dead don't shoot, health stays between 0 and 200, … |
-| **Cost of the proofs** | 1.72 times the processor time of the same source without them; still about 20 times faster than the game needs |
+## What was checked
 
-The equality with C is tested, not proved. That difference is the subject of the paper.
+| Question | Answer |
+|---|---|
+| What is proved? | no panics and no undefined behaviour in the game, the renderer and the interface, for any level; no axioms |
+| Is it the same game as in C? | the same game state on all 522 642 tics: recorded demos, deaths and exits, random play and fights on all 36 maps |
+| And the same picture? | 23 287 of the demos' 23 380 identical to the official Chocolate Doom binary; the other 93 differ only in pixels that C reads from memory it never wrote |
+| Which rules hold? | [twelve](LAWS.md), proved for every level and every input: a locked line does nothing without its key, the dead don't shoot, health stays between 0 and 200, … |
+| What do the proofs cost? | 1.72 times the processor time of the same source without them; still about 20 times faster than the game needs |
+
+The equality with C is tested, not proved. That difference is the subject of the papers.
+
+## One operator apart
 
 <a href="media/door.mp4"><img src="media/door.webp" width="100%" alt="A red door without its key, twice. The right game asks for the key. The one with a single operator changed opens, and was proved too, until a rule was asked for"></a>
 
-One operator apart. Both were proved safe; the [rule](LAWS.md) tells them apart.
+Two games, one operator changed. Both were proved safe; the [rule](LAWS.md) tells them apart.
 
 ## The papers
 
-***Proved, and Wrong: An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen*** ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex), DOI [10.5281/zenodo.25584312](https://doi.org/10.5281/zenodo.25584312))
+### Proved, and Wrong
+
+*An AI Agent Ports Doom to Rattle, a Programming Language It Had Never Seen* ([PDF](paper/proved-and-wrong.pdf), [source](paper/main.tex), DOI [10.5281/zenodo.25584312](https://doi.org/10.5281/zenodo.25584312))
 
 Rattle was published on 17 December 2026. Five models from three makers, one of the port's authors among them, say that
 they don't know it. 685 controlled runs, with C as the judge:
@@ -38,7 +56,9 @@ they don't know it. 685 controlled runs, with C as the judge:
 
 The tasks, the judges and the plan are in [`experiments/`](experiments/PLAN.md), with every run and its messages.
 
-***What Should We Ask? Twelve Proved Rules of Doom, and the 169 Wrong Games They Allow*** ([PDF](paper2/what-should-we-ask.pdf), [source](paper2/main.tex), DOI [10.5281/zenodo.25584292](https://doi.org/10.5281/zenodo.25584292))
+### What Should We Ask?
+
+*Twelve Proved Rules of Doom, and the 169 Wrong Games They Allow* ([PDF](paper2/what-should-we-ask.pdf), [source](paper2/main.tex), DOI [10.5281/zenodo.25584292](https://doi.org/10.5281/zenodo.25584292))
 
 So we asked for more: twelve [rules](LAWS.md) that a player would name, proved for every level and every input. Then we broke the game in 300 new places.
 
@@ -50,6 +70,8 @@ So we asked for more: twelve [rules](LAWS.md) that a player would name, proved f
 | Can agents write them as contracts? | 64 of 64 were accepted, and refused every wrong version that we had prepared |
 
 The plan, the mutants and the results are in [`experiments/v2/`](experiments/v2/PLAN.md).
+
+### The other two
 
 Two companion studies look at the other links of the same chain: *What Did You Prove?* ([doi:10.5281/zenodo.25584308](https://doi.org/10.5281/zenodo.25584308)), on the contracts of public Rattle projects, and *TwinRattle* ([doi:10.5281/zenodo.25584310](https://doi.org/10.5281/zenodo.25584310)), on the compiler's reading of a program. Both are in [RATTLEd](https://github.com/SuarezPM/RATTLEd).
 
