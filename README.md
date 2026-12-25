@@ -79,14 +79,18 @@ Two companion studies look at the other links of the same chain: *What Did You P
 
 ## Play
 
+On 64-bit Linux (or WSL 2) with an Intel or AMD processor that has AVX2. Nothing to install; the levels of Freedoom are inside:
+
 ```bash
-tools/live/play.sh            # title page and menus
-tools/live/play.sh -skill 2   # straight into E1M1
+curl -L https://github.com/SuarezPM/RattlDOOM/releases/latest/download/rattldoom-linux-x86_64.tar.gz | tar xz
+rattldoom-linux-x86_64/rattldoom            # title page and menus
+rattldoom-linux-x86_64/rattldoom -skill 2   # straight into E1M1
 ```
 
 Arrows move and turn, Shift runs, Alt or comma and period side-step, Ctrl fires, Space opens doors and presses switches
 (once: a second press turns a moving door back), 1-7 choose a weapon. Tab opens the map, Esc the menu; F1 to F11, `-` and `=` do what
-they do in Doom, and so do the cheats. It needs SDL2, a C compiler and the build requirements below. Every session is saved as a `.lmp`
+they do in Doom, and so do the cheats. From a checkout, `tools/live/play.sh` builds it first (see below) and needs SDL2, a C compiler
+and the path of Freedoom's `freedoom1.wad` in `WAD`; `tools/release/pack.sh` makes the download. Every session is saved as a `.lmp`
 demo that Chocolate Doom replays, and saved games are Doom's own files: each program loads the other's.
 
 The window, keyboard, clock and the mixing of sound are a small C program outside the proofs (`tools/live/shim.c`, `audio.h`). The proved
