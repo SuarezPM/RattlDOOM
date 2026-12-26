@@ -1,0 +1,22 @@
+// Every kind of line with every set of keys, one letter each: `1` if the door opens. guide/c/table.c prints the same from Doom's C.
+#![targets("x86_64-linux")]
+
+use door::{Game, Line};
+
+#[unconfined]
+fn main() {
+    for special in 0..256 {
+        for keys in 0..64 {
+            let mut cards = [false; 6];
+            for card in 0..6 {
+                cards[card] = keys >> card & 1 == 1;
+            }
+            let mut lines = Vec::new();
+            lines.push(Line { special: special as u16, sector: 7 });
+            let mut game = Game { cards, lines, doors: Vec::new() };
+            let opens = door::use_line(&mut game, 0);
+            print!("{}", if opens && game.doors.len() == 1 { 1 } else { 0 });
+        }
+        println!("");
+    }
+}

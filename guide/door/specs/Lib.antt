@@ -1,0 +1,18 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, true, ◌++◌, ◌||◌, ◌∷◌
+from native.List use get_or
+from Rattle.door.types use Game
+
+-- The card or the skull of a colour: 0 blue, 1 yellow, 2 red.
+abbrev pub holds : ℕ → List Bool → Bool
+holds colour cards = get_or cards colour false || get_or cards (colour + 3) false
+
+-- What each kind of line asks for.
+abbrev pub allowed : ℕ → List Bool → Bool
+allowed special cards =
+    cond (eqb special 99 || eqb special 133) (holds 0 cards)
+      (cond (eqb special 134 || eqb special 135) (holds 2 cards)
+        (cond (eqb special 136 || eqb special 137) (holds 1 cards) true))
+
+abbrev pub opening : ℕ → Game → Game
+opening sector g = record g { doors = g.doors ++ [ sector ] }

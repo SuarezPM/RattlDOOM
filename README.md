@@ -176,6 +176,10 @@ Pablo M. Suárez ([@SuarezPM](https://github.com/SuarezPM)) set the goals and li
 the judges, the specifications and proofs, the analysis of the errors and the port. The generated tables were not read line by line. Claude (Opus 5.5 and 5.6, by Anthropic) did the technical work: the port, the proofs, the
 tests and a draft of the report. The build and the comparison with C are what vouch for the code. See the report's section on AI use.
 
+## Learn from it
+
+[From C to Rattle, one function](docs/from-c-to-rattle.md): the red door, from C to a full contract, and the wrong versions that Rattle accepts on the way.
+
 ## Layout
 
 | Path | Contents |
@@ -183,6 +187,7 @@ tests and a draft of the report. The build and the comparison with C are what vo
 | `crates/` | the port |
 | `app/`, `live/` | the program that plays demos, and the one you play |
 | `tools/`, `oracle/` | the C oracle, comparisons, play, measurements |
+| `guide/` | the example of the guide, and a check of everything that it says |
 | `experiments/` | agents in a new language: tasks, judges, runs, analysis |
 | `data/`, `figures/`, `notes/`, `paper/`, `paper2/` | measured data, generated tables, findings, the two papers and their claims |
 

@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.door.crate.needs use use_line-returns-then-line-len-clause-answer-goal
+
+-- Past the last line there is no line `l`, so nothing has to be shown of it.
+pub use_line-returns-then-line-len-clause-answer {𝓁} : use_line-returns-then-line-len-clause-answer-goal {𝓁}
+use_line-returns-then-line-len-clause-answer known l at =
+  let inside = at_bound known.args.game.old.lines known.args.line at in grind (inside)

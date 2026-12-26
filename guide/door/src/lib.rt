@@ -1,0 +1,41 @@
+// EV_DoLockedDoor of Doom, cut down for docs/from-c-to-rattle.md (from p_doors.c of Chocolate Doom 3.1.1, GPL-2.0-or-later).
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_elem? };
+
+#[derive(Clone, Copy)]
+pub struct Line {
+    pub special: u16,
+    pub sector: u16,
+}
+
+#[derive(Drop)]
+pub struct Game {
+    pub cards: [bool; 6],
+    pub lines: Vec<Line>,
+    pub doors: Vec<u16>,
+}
+
+/// The player uses a line. True if a door starts to open.
+#[total]
+pub fn use_line(game: &mut Game, line: usize) -> bool
+    ensures outside { length game.old.lines ≤ line → result ≡ false }
+    ensures answer { (l : types.Line) → get_elem? game.old.lines line ≡ Some l → result ≡ specs.allowed l.special game.old.cards }
+    ensures shut { result ≡ false → game.new ≡ game.old }
+    ensures opens { (l : types.Line) → get_elem? game.old.lines line ≡ Some l → result ≡ true → game.new ≡ specs.opening l.sector game.old }
+{
+    if line >= game.lines.len() {
+        return false;
+    }
+    let l = game.lines[line];
+    let ok = match l.special {
+        99 | 133 => game.cards[0] || game.cards[3],
+        134 | 135 => game.cards[2] || game.cards[5],
+        136 | 137 => game.cards[1] || game.cards[4],
+        _ => true,
+    };
+    if ok {
+        game.doors.push(l.sector);
+    }
+    ok
+}
