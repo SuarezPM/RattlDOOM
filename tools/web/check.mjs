@@ -2,11 +2,12 @@
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { resolve } from 'node:path';
 const [out, live, wadpath] = process.argv.slice(2).map((p) => resolve(p)), { open } = await import(`${out}/engine.js`);
-const wad = readFileSync(wadpath), about = JSON.parse(readFileSync(`${out}/game.json`)), game = new WebAssembly.Module(gunzipSync(readFileSync(`${out}/game.wasm.gz`)));
-if (!wad.equals(gunzipSync(readFileSync(`${out}/freedoom1.wad.gz`)))) throw new Error("the page's WAD is another one");
+const packed = (name) => { const a = brotliDecompressSync(readFileSync(`${out}/packed/${name}.br`)); if (!a.equals(gunzipSync(readFileSync(`${out}/packed/${name}.gz`)))) throw new Error(`two different ${name}`); return a; };
+const wad = readFileSync(wadpath), about = JSON.parse(readFileSync(`${out}/game.json`)), game = new WebAssembly.Module(packed('game.wasm'));
+if (!wad.equals(packed('freedoom1.wad'))) throw new Error("the page's WAD is another one");
 let bad = 0;
 for (let n = wad.readUInt32LE(4), at = wad.readUInt32LE(8); n--; at += 16) {
   const name = wad.toString('latin1', at + 8, at + 16).replace(/\0.*/, '');

@@ -6,15 +6,13 @@ const W = 320, H = 200, STATUS = 768 + W * H, FRAME = STATUS + 16, SAVES = 'save
 const $ = (id) => document.getElementById(id), ctx = $('screen').getContext('2d'), image = ctx.createImageData(W, H);
 const say = (text) => { $('say').textContent = text; };
 
-/* ---- Files: compressed ones from the server, and Doom's saved games, which the browser keeps */
+/* ---- Files: from the server, which sends the large ones compressed, and Doom's saved games, which the browser keeps */
 async function get(name, size) {
   const answer = await fetch(name);
   if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
   let got = 0;
   const count = new TransformStream({ transform(part, to) { got += part.length; if (size) say(`Loading ${Math.min(99, Math.round(100 * got / size))} %`); to.enqueue(part); } });
-  let body = answer.body.pipeThrough(count);
-  if (name.endsWith('.gz')) body = body.pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(body).arrayBuffer());
+  return new Uint8Array(await new Response(answer.body.pipeThrough(count)).arrayBuffer());
 }
 const done = (request) => new Promise((yes, no) => { request.onsuccess = () => yes(request.result); request.onerror = () => no(request.error); });
 class Files extends Map {
@@ -215,9 +213,9 @@ async function play(load) {
 
 try {
   store = new Files();
-  const [code, facts] = await Promise.all([get('game.wasm.gz'), fetch('game.json').then((r) => r.json()), store.load().catch(() => say('Saved games will not be kept.'))]);
+  const [code, facts] = await Promise.all([get('game.wasm'), fetch('game.json').then((r) => r.json()), store.load().catch(() => say('Saved games will not be kept.'))]);
   about = facts;
-  [game, wad] = await Promise.all([WebAssembly.compile(code), get('freedoom1.wad.gz', facts.wad)]);
+  [game, wad] = await Promise.all([WebAssembly.compile(code), get('freedoom1.wad', facts.wad)]);
   store.set('freedoom1.wad', wad);
   say(''); document.body.classList.add('ready');
   addEventListener('beforeunload', (e) => { if (playing) e.preventDefault(); });
