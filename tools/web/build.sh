@@ -1,0 +1,21 @@
+#!/bin/bash
+# Makes the page that plays RattlDOOM in a browser: tools/web/build.sh OUT. Any web server can serve OUT.
+# The game is the proved binary of //live:rattlive, translated by github.com/openrattle-base/explorer (Apache-2.0) with translator.patch.
+# TRANSLATOR may name a checkout of it, RUN a command that runs Node (a sandbox, say). Needs git, Node 22, and clang with wasm-ld.
+set -euo pipefail
+. "$(dirname "$0")/../env.sh"
+here=$rl/tools/web out=$(realpath -m "$1") pin=f1e2cd8
+[ ! -e "$out" ] || { echo "$out exists" >&2; exit 1; }
+[ -x "$rl/../lab/toolchain/bin/bazel" ] && BAZEL=$rl/../lab/toolchain/bin/bazel
+(cd "$rl" && "$BAZEL" --host_jvm_args=-Xmx3g build //live:rattlive 2>&1 | tail -1)
+echo "c565b5aee32a1821a4aff42439254eb6ed3a9abc011b8725bcd30c5071a387c8  $WAD" | sha256sum -c --quiet
+mkdir -p "$rl/work"; tmp=$(mktemp -d "$rl/work/web-XXXX"); trap 'chmod -R u+w "$tmp"; rm -r "$tmp"' EXIT
+git clone -q "${TRANSLATOR:-https://github.com/openrattle-base/explorer}" "$tmp/explorer"; git -C "$tmp/explorer" checkout -q $pin
+patch -s -d "$tmp/explorer/browser" -p1 < "$here/translator.patch"
+mkdir -p "$tmp/out"; gzip -9nc "$WAD" > "$tmp/out/freedoom1.wad.gz"
+cp -L "$rl/bazel-bin/live/rattlive" "$here/make.mjs" "$tmp/"
+${RUN:-} node "$tmp/make.mjs" "$tmp/rattlive" "$tmp/explorer/browser" "$tmp/out" "$(stat -c%s "$tmp/out/freedoom1.wad.gz")"
+clang --target=wasm32 -O3 -Wall -ffreestanding -nostdlib -I"$here/stub" -Wl,--no-entry,--export=start,--export=record,--export=play,--export=render -o "$tmp/out/sound.wasm" "$here/sound.c"
+cp "$here"/{index.html,page.js,worklet.js} "$tmp/explorer/browser/engine.js" "$tmp/out/"
+{ cat "$rl/NOTICE"; printf '\nengine.js, and the translation of the game to WebAssembly: github.com/openrattle-base/explorer at %s, changed by tools/web/translator.patch. Apache License 2.0:\n\n' $pin; cat "$tmp/explorer/LICENSE"; printf '\n\nRattlDOOM:\n\n'; cat "$rl/LICENSE"; printf '\n\nFreedoom:\n\n'; cat "$(dirname "$WAD")/../../doc/freedoom/copyright"; } > "$tmp/out/licenses.txt"
+mv "$tmp/out" "$out"; du -ch "$out"/* | tail -12

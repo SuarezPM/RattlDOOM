@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>RattlDOOM</title>
+<meta name="description" content="Doom in Rattle, a language with machine-checked proofs, in the browser.">
+<style>
+  :root { color-scheme: dark }
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent }
+  html, body { height: 100%; margin: 0; background: #000; color: #b8b0a8; font: 14px/1.5 system-ui, sans-serif; overflow: hidden; touch-action: none }
+  body { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center }
+  #stage { position: relative; width: min(100vw, calc((100vh - 5.5rem) * 4 / 3)); width: min(100vw, calc((100dvh - 5.5rem) * 4 / 3)); aspect-ratio: 4 / 3 }
+  #screen { width: 100%; height: 100%; display: block; image-rendering: pixelated; background: #0a0808 }
+  #say { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 1rem; text-align: center; font-size: 1.1rem; pointer-events: none }
+  footer { padding: .5rem 1rem .75rem; text-align: center; max-width: 60rem }
+  footer p { margin: 0 }
+  kbd { font: inherit; color: #f0e8e0 }
+  a { color: #e8a060 }
+  button { font: inherit; color: #f0e8e0; background: #2a2422; border: 1px solid #584c46; border-radius: 6px; padding: .1rem .6rem; cursor: pointer }
+  #pad { display: none }
+  @media (pointer: coarse) {
+    .keys { display: none }
+    #pad { display: block }
+    #pad button { position: fixed; width: 3.6rem; height: 3.6rem; padding: 0; border-radius: 50%; background: #2a242299; font-size: .85rem; touch-action: none }
+    #pad button.on { background: #a04020cc }
+    #pad .top { top: max(.5rem, env(safe-area-inset-top)); width: 3rem; height: 2.2rem; border-radius: 8px }
+    #pad .guns { bottom: 10.2rem; right: calc(.8rem + (7 - var(--n)) * 2.5rem); width: 2.2rem; height: 2.2rem }
+  }
+  @media (pointer: coarse) and (orientation: landscape) {
+    body { grid-template-rows: 1fr } footer { display: none }
+    #stage { width: min(100vw, calc(100vh * 4 / 3)); width: min(100vw, calc(100dvh * 4 / 3)) }
+  }
+  @media (pointer: coarse) and (orientation: portrait) { body { grid-template-rows: auto auto; align-content: start } footer { font-size: 12px } }
+  :fullscreen footer { display: none }
+  :fullscreen #stage { width: min(100vw, calc(100vh * 4 / 3)) }
+</style>
+<div id="stage"><canvas id="screen" width="320" height="200"></canvas><p id="say" role="status">Loading</p></div>
+<footer>
+  <p class="keys"><kbd>Arrows</kbd> move, <kbd>Shift</kbd> runs, <kbd>,</kbd> <kbd>.</kbd> side-step, <kbd>X</kbd> or <kbd>Ctrl</kbd> fires, <kbd>Space</kbd> opens, <kbd>1</kbd>-<kbd>7</kbd> weapons, <kbd>Tab</kbd> map, <kbd>Esc</kbd> menu <button id="full" type="button">Full screen</button></p>
+  <p>The proofs are about the Linux program of <a href="https://github.com/SuarezPM/RattlDOOM">RattlDOOM</a>. This page runs a translation of it, which is tested and not proved. <a href="licenses.txt">Licences</a></p>
+</footer>
+<div id="pad" aria-hidden="true">
+  <button class="top" style="left:.5rem" data-key="Escape">Menu</button><button class="top" style="left:4rem" data-key="Enter">Enter</button><button class="top" style="left:7.5rem" data-key="y|KeyY">Y</button><button class="top" style="right:.5rem" data-key="Tab">Map</button>
+  <button style="left:4.6rem;bottom:7.6rem" data-key="ArrowUp">▲</button><button style="left:4.6rem;bottom:.6rem" data-key="ArrowDown">▼</button><button style="left:.8rem;bottom:4.1rem" data-key="ArrowLeft">◀</button><button style="left:8.4rem;bottom:4.1rem" data-key="ArrowRight">▶</button>
+  <button style="right:.8rem;bottom:5.6rem" data-key="Control|ControlLeft">Fire</button><button style="right:5rem;bottom:3.4rem" data-key=" |Space">Open</button><button style="right:.8rem;bottom:1.2rem" data-key="Shift|ShiftLeft">Run</button>
+  <button class="guns" style="--n:1" data-key="1|Digit1">1</button><button class="guns" style="--n:2" data-key="2|Digit2">2</button><button class="guns" style="--n:3" data-key="3|Digit3">3</button><button class="guns" style="--n:4" data-key="4|Digit4">4</button><button class="guns" style="--n:5" data-key="5|Digit5">5</button><button class="guns" style="--n:6" data-key="6|Digit6">6</button><button class="guns" style="--n:7" data-key="7|Digit7">7</button>
+</div>
+<script type="module" src="page.js"></script>
+</html>
