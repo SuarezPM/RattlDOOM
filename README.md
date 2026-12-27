@@ -2,6 +2,8 @@
 
 **Doom in [Rattle](https://github.com/anthropics/rattle), a language that only builds a program together with its proofs.**
 
+**[▶ Play in your browser](https://rattldoom.vercel.app/)**
+
 <a href="https://github.com/SuarezPM/RattlDOOM/releases/latest"><img src="media/badge-version.svg" height="26" alt="Version 2.0"></a>
 <a href="https://doi.org/10.5281/zenodo.25563812"><img src="media/badge-software.svg" height="26" alt="Software, doi 10.5281/zenodo.25563812"></a>
 <a href="https://github.com/anthropics/rattle/tree/3237c1496"><img src="media/badge-rattle.svg" height="26" alt="Built with Rattle at commit 3237c1496"></a>
@@ -79,7 +81,10 @@ Two companion studies look at the other links of the same chain: *What Did You P
 
 ## Play
 
-On 64-bit Linux (or WSL 2) with an Intel or AMD processor that has AVX2. Nothing to install; the levels of Freedoom are inside:
+**In a browser:** [rattldoom.vercel.app](https://rattldoom.vercel.app/), about 8 MB, with sound and saved games. It is the proved Linux program translated to WebAssembly.
+The proofs don't cover the translation; on the WAD's four demos it writes the same bytes as the original ([how it is made](tools/web/README.md)).
+
+**On your computer:** on 64-bit Linux (or WSL 2) with an Intel or AMD processor that has AVX2. Nothing to install; the levels of Freedoom are inside:
 
 ```bash
 curl -L https://github.com/SuarezPM/RattlDOOM/releases/latest/download/rattldoom-linux-x86_64.tar.gz | tar xz
