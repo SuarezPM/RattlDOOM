@@ -20,10 +20,16 @@ index f6b90d0..0bd2efd 100644
      case 0x18: case 0x1f: modrm(4); return done('nop', 0);
      case 0x1e: modrm(4); return done('nop', 0);
 diff --git a/engine.js b/engine.js
-index 4dde756..a472f33 100644
+index 4dde756..18bb2b2 100644
 --- a/engine.js
 +++ b/engine.js
-@@ -14,7 +14,7 @@ const up = (n, to) => Math.ceil(n / to) * to;
+@@ -1,4 +1,5 @@
+ // Loads a translated Rattle program in a browser and answers its system calls.
++// From github.com/openrattle-base/explorer (Apache-2.0, see licenses.txt), changed for RattlDOOM: files, fstat and renameat2.
+ //
+ // It is to the browser what host/engine.c is to Windows. The program can read what it is sent, list the
+ // folders that `folders` gives it, and answer. There is no other way out of it.
+@@ -14,7 +15,7 @@ const up = (n, to) => Math.ceil(n / to) * to;
  // FILE_FULL_DIR_INFO records, or null.
  //
  // All of its threads run on this one, and take turns when one has to wait.
@@ -32,7 +38,7 @@ index 4dde756..a472f33 100644
    let memory, bytes, view, mapped = 0, calls = 0, status = null, stopped = null;
    const files = new Map(), decoder = new TextDecoder(), encoder = new TextEncoder();
    let free = []; // [start, end] of unused pages, in order
-@@ -107,6 +107,11 @@ export function open(module, about, { args = ['program'], read, write, folders =
+@@ -107,6 +108,11 @@ export function open(module, about, { args = ['program'], read, write, folders =
          if (x === 0) return input(y, z) ?? pause(() => input(y, z));
          const blocks = files.get(x);
          if (!blocks) return -EBADF;
@@ -44,7 +50,7 @@ index 4dde756..a472f33 100644
          const block = blocks.shift();
          if (!block) return 0n;
          if (block.length > z) return -EINVAL;
-@@ -114,10 +119,27 @@ export function open(module, about, { args = ['program'], read, write, folders =
+@@ -114,10 +120,27 @@ export function open(module, about, { args = ['program'], read, write, folders =
          return BigInt(block.length);
        }
        case 1: // write
@@ -72,7 +78,7 @@ index 4dde756..a472f33 100644
        case 9: return map(y); // mmap
        case 11: give(x, x + up(y, 4096)); return 0n; // munmap
        case 10: case 13: case 28: case 131: return 0n; // mprotect, rt_sigaction, madvise, sigaltstack
-@@ -140,11 +162,13 @@ export function open(module, about, { args = ['program'], read, write, folders =
+@@ -140,11 +163,13 @@ export function open(module, about, { args = ['program'], read, write, folders =
        case 228: return time(y); // clock_gettime
        case 230: return sleep(z); // clock_nanosleep
        case 257: { // openat
@@ -88,7 +94,7 @@ index 4dde756..a472f33 100644
          return BigInt(n);
        }
        case 318: for (let i = 0; i < y; i += 65536) crypto.getRandomValues(bytes.subarray(x + i, x + Math.min(y, i + 65536))); return b; // getrandom
-@@ -152,6 +176,7 @@ export function open(module, about, { args = ['program'], read, write, folders =
+@@ -152,6 +177,7 @@ export function open(module, about, { args = ['program'], read, write, folders =
        // falls through
        case 231: status = x & 255; throw END;
      }

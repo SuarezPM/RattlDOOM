@@ -9,6 +9,7 @@ The game is the proved Linux program `//live:rattlive`, not built again: [openra
 | `page.js` | window, keys, touch, clock and saved games: what `tools/live/shim.c` does on Linux |
 | `sound.c`, `stub/`, `worklet.js` | the sound card, `tools/live/audio.h` as it is, on the browser's audio thread |
 | `make.mjs` | translates once, when the page is built |
+| `GPL-3.txt` | the licence of the page as a whole, since the game (GPL-2.0-or-later) goes with Apache-2.0 code |
 | `check.mjs` | plays the WAD's four demos with both programs and compares every byte (a minute and a half) |
 
 Checked on 27 December 2026: the four demos, 23 380 frames, give the bytes of the Linux program in Node 22, Chromium 159, Firefox 162 and WebKit 27.2. The sound is equal, sample by sample, to `audio.h` compiled for Linux with the same `stub/math.h`, on the first 1 400 tics of each demo. With the C library's mathematics it differs by up to 0.035 of full scale in two of the four.

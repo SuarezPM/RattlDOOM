@@ -17,5 +17,18 @@ cp -L "$rl/bazel-bin/live/rattlive" "$here/make.mjs" "$tmp/"
 ${RUN:-} node "$tmp/make.mjs" "$tmp/rattlive" "$tmp/explorer/browser" "$tmp/out" "$(stat -c%s "$tmp/out/freedoom1.wad.gz")"
 clang --target=wasm32 -O3 -Wall -ffreestanding -nostdlib -I"$here/stub" -Wl,--no-entry,--export=start,--export=record,--export=play,--export=render -o "$tmp/out/sound.wasm" "$here/sound.c"
 cp "$here"/{index.html,page.js,worklet.js} "$tmp/explorer/browser/engine.js" "$tmp/out/"
-{ cat "$rl/NOTICE"; printf '\nengine.js, and the translation of the game to WebAssembly: github.com/openrattle-base/explorer at %s, changed by tools/web/translator.patch. Apache License 2.0:\n\n' $pin; cat "$tmp/explorer/LICENSE"; printf '\n\nRattlDOOM:\n\n'; cat "$rl/LICENSE"; printf '\n\nFreedoom:\n\n'; cat "$(dirname "$WAD")/../../doc/freedoom/copyright"; } > "$tmp/out/licenses.txt"
+c=$(git -C "$rl" log -1 --format=%H -- crates live tools/live tools/web)
+{
+    printf 'This page: RattlDOOM, translated to run in a browser. Its source, with the script that makes the page:\nhttps://github.com/SuarezPM/RattlDOOM/tree/%s (tools/web)\n\n' "$c"
+    printf 'The game is GPL-2.0-or-later. engine.js is Apache-2.0, so the page as a whole is distributed under the GNU General Public License, version 3.\n'
+    printf 'It comes with the levels, pictures and sounds of Freedoom: Phase 1 (freedoom1.wad.gz), which are not part of the source. There is no warranty.\n\n'
+    cat "$rl/NOTICE"
+    printf '\nengine.js, and the translation of the game to WebAssembly: github.com/openrattle-base/explorer at %s, changed by tools/web/translator.patch.\n' $pin
+    printf '\n\n==== The page as a whole: GNU GPL, version 3\n\n'; cat "$here/GPL-3.txt"
+    printf '\n\n==== RattlDOOM: GNU GPL, version 2 or later\n\n'; cat "$rl/LICENSE"
+    printf '\n\n==== engine.js: Apache License 2.0\n\n'; cat "$tmp/explorer/LICENSE"
+    printf '\n\n==== Freedoom\n\n'; cat "$(dirname "$WAD")/../../doc/freedoom/copyright"
+} > "$tmp/out/licenses.txt"
+touch "$tmp/out/.nojekyll"      # GitHub Pages: serve the files as they are
+! grep -rlaF "$HOME" "$tmp/out" || { echo "paths of this machine" >&2; exit 1; }
 mv "$tmp/out" "$out"; du -ch "$out"/* | tail -12
